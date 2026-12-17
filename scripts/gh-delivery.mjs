@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
+import { audit } from './delivery-audit.mjs';
 
 const repo = 'lobo1111/canopy-ext';
 const { CANOPY_SPEC_CODE: code, CANOPY_SPEC_NAME: name, CANOPY_SPEC_FILE: file,
@@ -67,13 +68,6 @@ function start(pr, state, save) {
   console.log(branch, url);
 }
 
-function audit(paths) {
-  for (const path of paths.split('\0').filter(Boolean)) {
-    check(!/(^|\/)(node_modules|\.env[^/]*|daemon\.token|\.vscode\/settings\.json)(\/|$)|\.vsix$/i.test(path)
-      && /^(?:(?:src|shared|webview-ui|test|scripts|media|doc|graphs|\.github\/workflows)\/|(?:package(?:-lock)?\.json|README\.md|LICENSE|\.gitignore|\.vscodeignore|\.vscode-test\.mjs|esbuild\.mjs|eslint\.config\.mjs|tsconfig\.json|vitest\.config\.ts|\.vscode\/(?:extensions|launch|tasks)\.json)$)/.test(path),
-    'Unexpected delivery path: ' + path);
-  }
-}
 function version(value) {
   check(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value), 'Expected stable semver');
   return value.split('.').map(Number);
