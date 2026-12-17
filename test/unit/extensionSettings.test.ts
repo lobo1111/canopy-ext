@@ -73,3 +73,26 @@ describe("extensionSettings", () => {
     );
   });
 });
+
+describe("native chat settings during Live evaluation", () => {
+  it.each(["auto", "cursor", "codex"])("preserves %s and saved models", async provider => {
+    const { readAiConfig } = await import("../../src/services/ai/config");
+    const settings = new Map<string, unknown>([
+      ["ai.provider", provider],
+      ["ai.cursor.model", "saved-cursor"],
+      ["ai.codex.model", "saved-codex"],
+    ]);
+    const config = readAiConfig({
+      get: (key: string, fallback: unknown) => settings.get(key) ?? fallback,
+    } as import("vscode").WorkspaceConfiguration);
+    expect(config).toMatchObject({
+      provider, fallbackOrder: ["cursor", "codex"],
+      cursor: { model: "saved-cursor" }, codex: { model: "saved-codex" },
+    });
+    const properties = manifest.contributes.configuration.properties;
+    expect(properties["canopy.ai.provider"]).toMatchObject({
+      default: "auto", enum: ["auto", "cursor", "codex"],
+    });
+    expect(properties["canopy.ai.fallbackOrder"].default).toEqual(["cursor", "codex"]);
+  });
+});

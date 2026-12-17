@@ -251,3 +251,18 @@ describe("ProviderRouter", () => {
     expect(result.content).toBe("custom");
   });
 });
+
+it("keeps the native picker and Auto order independent of the shell probe", async () => {
+  const calls: string[] = [];
+  const router = new ProviderRouter(["cursor", "codex"].map(id => ({
+    ...fakeProvider(id),
+    isAvailable: async () => {
+      calls.push(id);
+      return id === "codex";
+    },
+  })), baseConfig(), mockLogger());
+  expect(router.getStatus().providers.map(option => option.id)).toEqual(["auto", "cursor", "codex"]);
+  const result = await router.complete({ messages: [], tools: [], scope: { kind: "general" } });
+  expect(calls).toEqual(["cursor", "codex"]);
+  expect(result.providerId).toBe("codex");
+});
