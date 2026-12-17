@@ -6,64 +6,66 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import graph from "../../graphs/feature-to-vsix.json";
 
 const title = "FEAT-42: don't expand $(false)";
-function mockCommands() {
-  const fs: typeof import('node:fs') = require('node:fs');
-  const repo = 'https://github.com/lobo1111/canopy-ext';
-  const issue = {number: 7, url: repo + '/issues/7'};
-  const branch = 'canopy/FEAT-42';
-  const scenario = process.env.SCENARIO ?? '';
-  const has = fs.existsSync;
-  const mark = (name: string) => fs.writeFileSync(name, '');
-  require('node:child_process').spawnSync = (cmd: string, args: string[]) => {
-    const op = cmd + ' ' + args[0];
-    fs.appendFileSync('calls', JSON.stringify([cmd,...args]) + '\n');
-    let stdout = '';
-    if (op === 'git remote') stdout = repo;
-    if (op === 'git rev-parse') {
-      if (args[1] === '--git-common-dir') stdout = '.';
-      if (args[1] === '--verify') stdout = has('merged') && !args[2].endsWith(branch) ? 'merged' : 'head';
-    }
-    if (op === 'git status' && scenario === 'dirty') stdout = '?? junk';
-    if (op === 'git branch' && args[1] === '--show-current')
-      stdout = scenario === 'wrong' ? 'other' : has('local') && !has('main') ? branch : 'main';
-    if (op === 'git for-each-ref' && (args[2].includes('remotes') ? scenario === 'remote' : has('local'))) stdout = args[2];
-    if (op === 'git switch') mark(args[1] === 'main' ? 'main' : 'local');
-    if (op === 'git branch' && args[1] === '-D') fs.unlinkSync('local');
-    if (op === 'git show') stdout = '{"version":"1.0.0"}';
-    if (op === 'git diff' && scenario.includes('/')) stdout = scenario;
-    if (op === 'git diff' && args.length === 3 && !has('committed')) stdout = 'package.json';
-    if (op === 'npm version') {
-      const version = '1.0.1';
-      fs.writeFileSync('package.json', JSON.stringify({version}));
-      fs.writeFileSync('package-lock.json', JSON.stringify({version,packages:{'':{version}}}));
-    }
-    if (op === 'git commit') mark('committed');
-    if (op === 'gh issue') { mark('issue'); stdout = issue.url; }
-    if (op === 'gh api') {
-      if (args[2].includes('/issues') && has('issue')) stdout = JSON.stringify(issue);
-      if (args[2].includes('/pulls') && has('pr')) stdout = JSON.stringify({
-        number: 9, head: 'head', state:'open', title: process.env.CANOPY_SPEC_COMMIT_MESSAGE,
-        body:'Closes #7', merged_at:has('merged'), merge_commit_sha:'merged'
-      });
-      if (args[2].includes('/releases') && has('released')) stdout = '{"draft":false}';
-    }
-    if (op === 'gh pr' && args[1] === 'create') mark('pr');
-    if (op === 'gh pr' && args[1] === 'merge') {
-      if (scenario === 'reject') return {status:1, stderr:'merge rejected'};
-      mark('merged');
-    }
-    if (op === 'git ls-remote') stdout = scenario === 'collision' ? 'other' : has('released') ? 'merged' : '';
-    if (op === 'gh release') mark('released');
-    return {status:0, stdout};
-  };
-  require('node:module').syncBuiltinESMExports();
-}
+
+/** CommonJS preload written to mock.cjs — keep `require` here, not in the TS module. */
+const mockCommandsSource = String.raw`
+const fs = require('node:fs');
+const repo = 'https://github.com/lobo1111/canopy-ext';
+const issue = {number: 7, url: repo + '/issues/7'};
+const branch = 'canopy/FEAT-42';
+const scenario = process.env.SCENARIO ?? '';
+const has = fs.existsSync;
+const mark = (name) => fs.writeFileSync(name, '');
+require('node:child_process').spawnSync = (cmd, args) => {
+  const op = cmd + ' ' + args[0];
+  fs.appendFileSync('calls', JSON.stringify([cmd,...args]) + '\n');
+  let stdout = '';
+  if (op === 'git remote') stdout = repo;
+  if (op === 'git rev-parse') {
+    if (args[1] === '--git-common-dir') stdout = '.';
+    if (args[1] === '--verify') stdout = has('merged') && !args[2].endsWith(branch) ? 'merged' : 'head';
+  }
+  if (op === 'git status' && scenario === 'dirty') stdout = '?? junk';
+  if (op === 'git branch' && args[1] === '--show-current')
+    stdout = scenario === 'wrong' ? 'other' : has('local') && !has('main') ? branch : 'main';
+  if (op === 'git for-each-ref' && (args[2].includes('remotes') ? scenario === 'remote' : has('local'))) stdout = args[2];
+  if (op === 'git switch') mark(args[1] === 'main' ? 'main' : 'local');
+  if (op === 'git branch' && args[1] === '-D') fs.unlinkSync('local');
+  if (op === 'git show') stdout = '{"version":"1.0.0"}';
+  if (op === 'git diff' && scenario.includes('/')) stdout = scenario;
+  if (op === 'git diff' && args.length === 3 && !has('committed')) stdout = 'package.json';
+  if (op === 'npm version') {
+    const version = '1.0.1';
+    fs.writeFileSync('package.json', JSON.stringify({version}));
+    fs.writeFileSync('package-lock.json', JSON.stringify({version,packages:{'':{version}}}));
+  }
+  if (op === 'git commit') mark('committed');
+  if (op === 'gh issue') { mark('issue'); stdout = issue.url; }
+  if (op === 'gh api') {
+    if (args[2].includes('/issues') && has('issue')) stdout = JSON.stringify(issue);
+    if (args[2].includes('/pulls') && has('pr')) stdout = JSON.stringify({
+      number: 9, head: 'head', state:'open', title: process.env.CANOPY_SPEC_COMMIT_MESSAGE,
+      body:'Closes #7', merged_at:has('merged'), merge_commit_sha:'merged'
+    });
+    if (args[2].includes('/releases') && has('released')) stdout = '{"draft":false}';
+  }
+  if (op === 'gh pr' && args[1] === 'create') mark('pr');
+  if (op === 'gh pr' && args[1] === 'merge') {
+    if (scenario === 'reject') return {status:1, stderr:'merge rejected'};
+    mark('merged');
+  }
+  if (op === 'git ls-remote') stdout = scenario === 'collision' ? 'other' : has('released') ? 'merged' : '';
+  if (op === 'gh release') mark('released');
+  return {status:0, stdout};
+};
+require('node:module').syncBuiltinESMExports();
+`;
 
 let cwd: string;
 beforeEach(() => {
   cwd = mkdtempSync(join(tmpdir(), "delivery-"));
   writeFileSync(join(cwd, "package.json"), '{"version":"1.0.0"}');
-  writeFileSync(join(cwd, "mock.cjs"), `(${mockCommands.toString()})();`);
+  writeFileSync(join(cwd, "mock.cjs"), mockCommandsSource);
 });
 afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
