@@ -2,7 +2,7 @@
   <img src="media/canopy.png" width="128" height="128" alt="Canopy tree logo">
 </p>
 
-<h1 align="center">Canopy</h1>
+<h1 align="center">Canopy harness for VS Code</h1>
 
 <p align="center">Queue project specs and follow each graph run inside VS Code or Cursor.</p>
 

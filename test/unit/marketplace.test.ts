@@ -9,6 +9,17 @@ function hasListingHeader(bytes: Buffer) {
 }
 
 describe("Marketplace release", () => {
+  it("uses the exact Marketplace title in the manifest and README", () => {
+    expect(manifest.displayName).toBe("Canopy harness for VS Code");
+    expect(readFileSync("README.md", "utf8")).toContain(`<h1 align="center">${manifest.displayName}</h1>`);
+  });
+
+  it("keeps the Activity Bar title and rejects its case-insensitive Marketplace collision", () => {
+    const activity = manifest.contributes.viewsContainers.activitybar[0];
+    expect(activity.title).toBe("Canopy");
+    expect(manifest.displayName.toLowerCase()).not.toBe(activity.title.toLowerCase());
+  });
+
   it("uses the same identity and repository across both listings", () => {
     const id = manifest.publisher + "." + manifest.name;
     expect(id).toBe("lobo1111.canopy-ext");

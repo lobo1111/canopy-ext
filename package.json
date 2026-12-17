@@ -1,8 +1,8 @@
 {
   "name": "canopy-ext",
-  "displayName": "Canopy",
+  "displayName": "Canopy harness for VS Code",
   "description": "Queue project specs and follow each graph run inside VS Code or Cursor.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "publisher": "lobo1111",
   "repository": {
     "type": "git",
