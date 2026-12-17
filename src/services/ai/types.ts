@@ -78,6 +78,30 @@ export interface AiCompletionRequest {
   onChunk?: (chunk: string) => void;
   onReplace?: (text: string) => void;
   signal?: AbortSignal;
+  /**
+   * Codex app-server approval. The host shows the existing chat card and
+   * resolves with the user's decision. Missing means the provider must not
+   * wait.
+   */
+  onCodexApproval?: (prompt: CodexApprovalPrompt) => Promise<CodexApprovalDecision>;
+}
+
+/** Wire outcome for a Codex app-server server request that showed a card. */
+export type CodexApprovalDecision = "accept" | "decline" | "cancel";
+
+/**
+ * `decision` methods reply `{decision}`. `error` methods always reply
+ * JSON-RPC -32000, including after Approve.
+ */
+export type CodexApprovalReplyKind = "decision" | "error";
+
+export interface CodexApprovalPrompt {
+  method: string;
+  threadId: string;
+  turnId: string;
+  itemId: string;
+  title: string;
+  replyKind: CodexApprovalReplyKind;
 }
 
 export interface AiCompletionResult {

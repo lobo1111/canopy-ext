@@ -17,7 +17,10 @@ import {
   isAiUnavailableError,
   type AiAttachmentFile,
   type AiToolBridgeSession,
+  type CodexApprovalDecision,
+  type CodexApprovalPrompt,
 } from "./ai/types";
+import { applyCodexApprovalStatus } from "./ai/codexCliProvider";
 import type { ChatToolBridge } from "./ai/chatToolBridge";
 import {
   AttachmentStaging,
@@ -59,6 +62,7 @@ export interface LlmProvider {
     onChunk?: (chunk: string) => void;
     onReplace?: (text: string) => void;
     signal?: AbortSignal;
+    onCodexApproval?: (prompt: CodexApprovalPrompt) => Promise<CodexApprovalDecision>;
   }): Promise<LlmResponse>;
 }
 
@@ -538,6 +542,8 @@ export class ChatService {
         signal: abortController.signal,
         onChunk: chunk => updateText(chunk, "append"),
         onReplace: text => updateText(text, "replace"),
+        onCodexApproval: (prompt) =>
+          this.requestCodexApproval(thread, assistantMessage, prompt),
       });
     } catch (err) {
       if (!this.isLive(thread)) return;
@@ -575,6 +581,7 @@ export class ChatService {
       if (bridgeSession) {
         this.toolBridge?.endTurn(bridgeSession.turnId);
       }
+      this.settleLeftoverApprovals(thread);
     }
 
     if (!this.isLive(thread)) return;
@@ -627,6 +634,70 @@ export class ChatService {
     }
 
     this.finishTurn(thread);
+  }
+
+  /**
+   * Codex app-server approval. Same pendingApprovals map and ToolCallCard as
+   * confirm-risk tools. Does not execute an ActionRegistry tool.
+   */
+  private async requestCodexApproval(
+    thread: ThreadSession,
+    assistantMessage: ChatMessage,
+    prompt: CodexApprovalPrompt,
+  ): Promise<CodexApprovalDecision> {
+    const signal = thread.abortController?.signal;
+    const toolCall: ToolCallRecord = {
+      id: nextId("tc"),
+      toolName: "codex_approval",
+      args: {
+        method: prompt.method,
+        threadId: prompt.threadId,
+        turnId: prompt.turnId,
+        itemId: prompt.itemId,
+        title: prompt.title,
+      },
+      status: "pending",
+    };
+    assistantMessage.toolCalls = [
+      ...(assistantMessage.toolCalls ?? []),
+      toolCall,
+    ];
+    this.save(this.getOrCreateParent(thread.scope));
+    this.emitter.emit("message", thread.scope, { ...assistantMessage });
+
+    const approved = await new Promise<boolean>((resolve) => {
+      thread.pendingApprovals.set(toolCall.id, { resolve, toolCall });
+      toolCall.status = "awaiting_approval";
+      this.emitTool(thread.scope, toolCall);
+    });
+
+    if (!this.isLive(thread)) {
+      if (toolCall.status === "awaiting_approval") {
+        toolCall.status = "denied";
+        this.emitTool(thread.scope, toolCall);
+      }
+      return "cancel";
+    }
+
+    const decision: CodexApprovalDecision = signal?.aborted
+      ? "cancel"
+      : approved
+        ? "accept"
+        : "decline";
+    applyCodexApprovalStatus(toolCall, prompt.replyKind, decision);
+    this.emitTool(thread.scope, toolCall);
+    return decision;
+  }
+
+  private settleLeftoverApprovals(thread: ThreadSession): void {
+    for (const [id, pending] of [...thread.pendingApprovals]) {
+      if (pending.toolCall.status === "awaiting_approval") {
+        pending.toolCall.status = "denied";
+        this.emitTool(thread.scope, pending.toolCall);
+      }
+      pending.resolve(false);
+      thread.pendingApprovals.delete(id);
+    }
   }
 
   /**

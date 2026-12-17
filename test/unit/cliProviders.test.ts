@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildCursorArgs, CursorCliProvider } from "../../src/services/ai/cursorCliProvider";
-import { buildCodexArgs, CodexCliProvider } from "../../src/services/ai/codexCliProvider";
+import { buildCodexArgs } from "../../src/services/ai/codexCliProvider";
+import { buildCodexMcpConfigArgs } from "../../src/services/ai/chatToolBridgeMcp";
 import {
   createStreamTextAccumulator,
   extractCodexAgentText,
@@ -38,7 +39,7 @@ describe("CLI argument builders", () => {
     ]);
   });
 
-  it("builds Codex CLI args for workspace-write exec", () => {
+  it("builds Codex app-server args", () => {
     const args = buildCodexArgs(
       {
         enabled: true,
@@ -49,21 +50,10 @@ describe("CLI argument builders", () => {
       "/tmp/ws",
     );
 
-    expect(args).toEqual([
-      "exec",
-      "--json",
-      "-s",
-      "workspace-write",
-      "--skip-git-repo-check",
-      "-C",
-      "/tmp/ws",
-      "-m",
-      "o3",
-      "--ephemeral",
-    ]);
+    expect(args).toEqual(["app-server", "--ephemeral"]);
   });
 
-  it("includes repeated -i paths for Codex images", () => {
+  it("keeps Codex image paths off app-server argv", () => {
     const args = buildCodexArgs(
       {
         enabled: true,
@@ -74,10 +64,48 @@ describe("CLI argument builders", () => {
       "/tmp/ws",
       ["/tmp/a.png", "/tmp/b.jpg"],
     );
-    expect(args).toContain("-i");
-    expect(args).toEqual(
-      expect.arrayContaining(["-i", "/tmp/a.png", "-i", "/tmp/b.jpg"]),
+    expect(args).toEqual(["app-server"]);
+    expect(args).not.toContain("-i");
+    expect(args.join(" ")).not.toContain("/tmp/a.png");
+  });
+
+  it("strips Codex approval bypass flags and keeps mcp pairs ahead of extraArgs", () => {
+    const bridge = {
+      turnId: "t1",
+      serverName: "canopy_ext_chat",
+      cursorConfigDir: "/tmp/turn-home",
+      stdio: {
+        command: "node",
+        args: ["/tmp/bridge.mjs"],
+        env: { CANOPY_CHAT_BRIDGE_URL: "http://127.0.0.1:1", CANOPY_CHAT_BRIDGE_TOKEN: "x" },
+      },
+      live: true as const,
+    };
+    const mcp = buildCodexMcpConfigArgs(bridge.stdio);
+    const args = buildCodexArgs(
+      {
+        enabled: true,
+        command: "codex",
+        model: "o3",
+        extraArgs: [
+          "--trust",
+          "--approve-for-me",
+          "--dangerously-bypass-approvals-and-sandbox",
+          "--ephemeral",
+        ],
+      },
+      "/tmp/ws",
+      ["/tmp/a.png"],
+      bridge,
     );
+    expect(args.slice(0, 1 + mcp.length)).toEqual(["app-server", ...mcp]);
+    expect(args.at(-1)).toBe("--ephemeral");
+    expect(args).not.toContain("--trust");
+    expect(args).not.toContain("--approve-for-me");
+    expect(args).not.toContain("--dangerously-bypass-approvals-and-sandbox");
+    expect(args).not.toContain("exec");
+    expect(args).not.toContain("-m");
+    expect(args).not.toContain("-i");
   });
 });
 
@@ -175,7 +203,7 @@ describe("parseCursorModels", () => {
 });
 
 describe("CLI progress JSONL", () => {
-  async function replay(Provider: typeof CursorCliProvider | typeof CodexCliProvider, events: unknown[]) {
+  async function replay(Provider: typeof CursorCliProvider, events: unknown[]) {
     const cli = { enabled: true, command: "test", model: "", extraArgs: [] };
     const provider = new Provider(() => ({
       enabled: true, provider: "cursor", autoFallback: false, fallbackOrder: [],
@@ -213,27 +241,6 @@ describe("CLI progress JSONL", () => {
     ])).toEqual({ changes: ["+ha", "+ha", "=ha", "+!"], content: "Done" });
   });
 
-  it("accepts shorter completed Codex answers after commentary", async () => {
-    const events = ["Looking", "Found it", "Found"].map((text, id) => ({
-      type: "item.completed", item: { type: "agent_message", id: String(id), text },
-    }));
-    expect(await replay(CodexCliProvider, events)).toEqual({
-      changes: ["+Looking", "=Found it", "=Found"], content: "Found",
-    });
-  });
-
-  it("does not surface transcript <<<TOOL>>> blocks as executable toolCalls", async () => {
-    const request = 'Checking <<<TOOL {"name":"canopy_refresh"} TOOL>>>';
-    const events = [request, request, "Done"].map(text => ({
-      type: "item.completed", item: { type: "agent_message", text },
-    }));
-    expect(await replay(CodexCliProvider, events)).toEqual({
-      changes: ["+" + request, "=Done"],
-      content: "Done",
-      toolCalls: undefined,
-    });
-  });
-
   it("passes CURSOR_CONFIG_DIR and --approve-mcps when toolBridge is live", async () => {
     const cli = { enabled: true, command: "test", model: "", extraArgs: [] };
     const provider = new CursorCliProvider(
@@ -254,55 +261,6 @@ describe("CLI progress JSONL", () => {
       expect(opts.args).toContain("--approve-mcps");
       opts.onStdoutLine?.(
         JSON.stringify({ type: "result", result: "ok", is_error: false }),
-      );
-      return { stdout: "", stderr: "", exitCode: 0, signal: null, timedOut: false };
-    });
-    try {
-      await provider.complete({
-        messages: [],
-        scope: { kind: "general" },
-        tools: [],
-        cwd: "/tmp",
-        timeoutMs: 1000,
-        toolBridge: {
-          turnId: "t1",
-          serverName: "canopy_ext_chat",
-          cursorConfigDir: "/tmp/turn-home",
-          stdio: {
-            command: "node",
-            args: ["/tmp/bridge.mjs"],
-            env: { CANOPY_CHAT_BRIDGE_URL: "http://127.0.0.1:1", CANOPY_CHAT_BRIDGE_TOKEN: "x" },
-          },
-          live: true,
-        },
-      });
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  it("passes Codex -c mcp_servers.canopy_ext_chat when toolBridge is live", async () => {
-    const cli = { enabled: true, command: "test", model: "", extraArgs: [] };
-    const provider = new CodexCliProvider(
-      () => ({
-        enabled: true,
-        provider: "codex",
-        autoFallback: false,
-        fallbackOrder: [],
-        timeoutMs: 1000,
-        cursor: cli,
-        codex: cli,
-      }),
-      { debug: vi.fn() } as unknown as ConstructorParameters<typeof CodexCliProvider>[1],
-    );
-    const runner = await import("../../src/services/ai/cliRunner");
-    const spy = vi.spyOn(runner, "runCli").mockImplementationOnce(async (opts) => {
-      expect(opts.args.join(" ")).toContain("mcp_servers.canopy_ext_chat");
-      opts.onStdoutLine?.(
-        JSON.stringify({
-          type: "item.completed",
-          item: { type: "agent_message", text: "ok" },
-        }),
       );
       return { stdout: "", stderr: "", exitCode: 0, signal: null, timedOut: false };
     });

@@ -226,11 +226,9 @@ describe("CLI MCP argv injection", () => {
       [],
       bridgeSession,
     );
-    const joined = args.join(" ");
-    expect(joined).toContain(`mcp_servers.${CANOPY_CHAT_MCP_SERVER}`);
-    expect(buildCodexMcpConfigArgs(bridgeSession.stdio).some((a) =>
-      a.includes(CANOPY_CHAT_MCP_SERVER),
-    )).toBe(true);
+    const mcp = buildCodexMcpConfigArgs(bridgeSession.stdio);
+    expect(args.slice(0, 1 + mcp.length)).toEqual(["app-server", ...mcp]);
+    expect(args.join(" ")).toContain(`mcp_servers.${CANOPY_CHAT_MCP_SERVER}`);
   });
 
   it("ensureApproveMcps is idempotent", () => {

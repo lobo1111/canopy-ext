@@ -483,6 +483,105 @@ describe("ChatService", () => {
     expect(assistant?.provider).toBe("cursor");
   });
 
+  it("surfaces codex_approval awaiting_approval and maps approve, deny, and stop", async () => {
+    const decisions: string[] = [];
+    const provider: LlmProvider = {
+      complete: async (input) => {
+        const decision = await input.onCodexApproval?.({
+          method: "item/commandExecution/requestApproval",
+          threadId: "th-1",
+          turnId: "tu-1",
+          itemId: "item-1",
+          title: "rm -rf build",
+          replyKind: "decision",
+        });
+        decisions.push(decision ?? "");
+        if (input.signal?.aborted) {
+          const error = new Error("Aborted");
+          error.name = "AbortError";
+          throw error;
+        }
+        return { content: "ok", providerId: "codex" };
+      },
+    };
+    const service = new ChatService(mockRegistry(), provider, mockLogger());
+    const scope = service.ensureScope({ kind: "general" });
+
+    const round = async (action: "approve" | "deny" | "stop") => {
+      let pendingId = "";
+      const statuses: string[] = [];
+      const off = service.onToolCall((_scope, toolCall) => {
+        if (toolCall.toolName !== "codex_approval") {
+          return;
+        }
+        statuses.push(toolCall.status);
+        if (toolCall.status === "awaiting_approval") {
+          pendingId = toolCall.id;
+        }
+      });
+      const send = service.sendUserMessage(scope, action);
+      await vi.waitFor(() => expect(statuses).toContain("awaiting_approval"));
+      const assistant = service.getHistory(scope).filter((message) => message.role === "assistant").at(-1);
+      expect(assistant?.toolCalls?.find((call) => call.id === pendingId)?.args).toEqual({
+        method: "item/commandExecution/requestApproval",
+        threadId: "th-1",
+        turnId: "tu-1",
+        itemId: "item-1",
+        title: "rm -rf build",
+      });
+      if (action === "approve") {
+        service.approveToolCall(scope, pendingId);
+      } else if (action === "deny") {
+        service.denyToolCall(scope, pendingId);
+      } else {
+        service.stopChat(scope);
+      }
+      await send;
+      off();
+      return statuses;
+    };
+
+    expect(await round("approve")).toContain("completed");
+    expect(await round("deny")).toContain("denied");
+    expect(await round("stop")).toContain("denied");
+    expect(decisions).toEqual(["accept", "decline", "cancel"]);
+    expect(service.isBusy(scope)).toBe(false);
+  });
+
+  it("denies a Codex permission card even when Approve is clicked", async () => {
+    const provider: LlmProvider = {
+      complete: async ({ onCodexApproval }) => {
+        const decision = await onCodexApproval?.({
+          method: "item/permissions/requestApproval",
+          threadId: "th-1",
+          turnId: "tu-1",
+          itemId: "item-1",
+          title: "network",
+          replyKind: "error",
+        });
+        return { content: decision ?? "", providerId: "codex" };
+      },
+    };
+    const service = new ChatService(mockRegistry(), provider, mockLogger());
+    const scope = service.ensureScope({ kind: "general" });
+    let pendingId = "";
+    const off = service.onToolCall((_scope, toolCall) => {
+      if (toolCall.status === "awaiting_approval") {
+        pendingId = toolCall.id;
+      }
+    });
+    const send = service.sendUserMessage(scope, "permit");
+    await vi.waitFor(() => expect(pendingId).not.toBe(""));
+    service.approveToolCall(scope, pendingId);
+    await send;
+    off();
+    const assistant = service.getHistory(scope).filter((message) => message.role === "assistant").at(-1);
+    const card = assistant?.toolCalls?.find((call) => call.toolName === "codex_approval");
+    expect(card?.status).toBe("denied");
+    expect(card?.error).toBe("Denied by user");
+    expect(assistant?.content).toBe("accept");
+  });
+
   it("shows a clear notice when AI is disabled", async () => {
     const provider: LlmProvider = {
       complete: async () => {

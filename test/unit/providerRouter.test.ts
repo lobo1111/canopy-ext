@@ -250,6 +250,38 @@ describe("ProviderRouter", () => {
     });
     expect(result.content).toBe("custom");
   });
+
+  it("forwards onCodexApproval to the active provider", async () => {
+    const onCodexApproval = vi.fn(async () => "decline" as const);
+    const router = new ProviderRouter(
+      [
+        fakeProvider("codex", {
+          complete: async (request) => {
+            expect(request.onCodexApproval).toBe(onCodexApproval);
+            const decision = await request.onCodexApproval?.({
+              method: "item/commandExecution/requestApproval",
+              threadId: "th",
+              turnId: "tu",
+              itemId: "item",
+              title: "rm",
+              replyKind: "decision",
+            });
+            return { content: decision ?? "", providerId: "codex" };
+          },
+        }),
+      ],
+      baseConfig({ provider: "codex", autoFallback: false }),
+      mockLogger(),
+    );
+    const result = await router.complete({
+      messages: [],
+      tools: [],
+      scope: { kind: "general" },
+      onCodexApproval,
+    });
+    expect(result.content).toBe("decline");
+    expect(onCodexApproval).toHaveBeenCalledOnce();
+  });
 });
 
 it("keeps the native picker and Auto order independent of the shell probe", async () => {

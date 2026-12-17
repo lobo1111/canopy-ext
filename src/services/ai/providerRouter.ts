@@ -217,6 +217,7 @@ export class ProviderRouter {
     onChunk?: (chunk: string) => void;
     onReplace?: (text: string) => void;
     signal?: AbortSignal;
+    onCodexApproval?: AiCompletionRequest["onCodexApproval"];
   }): Promise<AiCompletionResult> {
     const scope = input.scope ?? { kind: "general" as const };
     return this.completeWithProviders({
@@ -230,6 +231,7 @@ export class ProviderRouter {
       onChunk: input.onChunk,
       onReplace: input.onReplace,
       signal: input.signal,
+      onCodexApproval: input.onCodexApproval,
     });
   }
 
