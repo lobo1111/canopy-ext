@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveCanopyWorkdir } from "../../src/services/ai/workdir";
+import { assertTrustedProject, resolveCanopyWorkdir } from "../../src/services/ai/workdir";
 
 describe("resolveCanopyWorkdir", () => {
   const projects = [
@@ -53,5 +53,22 @@ describe("resolveCanopyWorkdir", () => {
         fallbackCwd: "/tmp",
       }),
     ).toBe("/tmp/workspace");
+  });
+});
+
+describe("project isolation", () => {
+  it.each([0, 2])("rejects %i matching projects even with a workspace fallback", (count) => {
+    expect(() => resolveCanopyWorkdir({
+      scope: { kind: "context", contextId: "id", label: "A" },
+      projects: Array.from({ length: count }, () => ({ path: "/project", workdir_hash: "id" })),
+      workspaceFolders: ["/other"], fallbackCwd: "/other",
+    })).toThrow(/Missing or ambiguous/);
+  });
+
+  it("requires trust covering the selected directory", () => {
+    const root = process.cwd();
+    expect(() => assertTrustedProject(root, false, [root])).toThrow(/trusted workspace/);
+    expect(() => assertTrustedProject(root, true, [root + "/src"])).toThrow(/trusted workspace/);
+    expect(() => assertTrustedProject(root + "/src", true, [root])).not.toThrow();
   });
 });

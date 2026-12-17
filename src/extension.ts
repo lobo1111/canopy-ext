@@ -20,7 +20,7 @@ import {
   ProviderRouter,
   readAiConfig,
 } from "./services/ai";
-import { resolveCanopyWorkdir } from "./services/ai/workdir";
+import { assertTrustedProject, resolveCanopyWorkdir } from "./services/ai/workdir";
 import { buildSkillContext } from "./skills/skillContext";
 import { ActionRegistry } from "./tools/actionRegistry";
 import { CanopyTreeDataProvider } from "./views/tree/canopyTreeDataProvider";
@@ -92,16 +92,19 @@ export function activate(context: vscode.ExtensionContext): void {
 
   let aiConfig = readAiConfig();
   const resolveCwd = (scope: ChatScope): string => {
+    const workspaceFolders = vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) ?? [];
     const workdir = resolveCanopyWorkdir({
       scope,
       projects: projects.getProjects().map((p) => ({
         path: p.path,
         workdir_hash: p.workdir_hash,
       })),
-      workspaceFolders:
-        vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) ?? [],
+      workspaceFolders,
       fallbackCwd: process.cwd(),
     });
+    if (scope.kind === "context") {
+      assertTrustedProject(workdir, vscode.workspace.isTrusted, workspaceFolders);
+    }
     logger.debug(`AI workdir for ${scope.kind}: ${workdir}`);
     return workdir;
   };

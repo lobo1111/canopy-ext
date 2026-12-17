@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 import * as runner from "../../src/services/ai/cliRunner";
 import { HeadlessCliProvider } from "../../src/services/ai/headlessCliProvider";
 import { describe, expect, it, vi } from "vitest";
@@ -354,4 +357,41 @@ describe("HeadlessCliProvider", () => {
       spy.mockRestore();
     }
   });
+});
+
+it("isolates fresh project rules across Claude attempts and leaves native loading to Grok", async () => {
+  const root = mkdtempSync(join(tmpdir(), "chat-rules-"));
+  const spy = vi.spyOn(runner, "runCli").mockResolvedValue({
+    stdout: "ok", stderr: "", exitCode: 0, signal: null, timedOut: false,
+  });
+  const provider = (command: string) => new HeadlessCliProvider(command, {
+    ...emptyFlags, command, enabled: true, model: "", extraArgs: [],
+  });
+  const request = (id: string) => ({
+    scope: { kind: "context" as const, contextId: id, label: id },
+    cwd: join(root, id), messages: [], tools: [], timeoutMs: 1000, skillContext: "CUSTOM",
+  });
+  try {
+    for (const id of ["A", "B", "C"]) {
+      mkdirSync(request(id).cwd);
+      if (id !== "B") writeFileSync(join(root, id, "AGENTS.md"), "RULE_" + id);
+    }
+    const claude = provider("claude");
+    for (const id of ["A", "B", "C", "A"]) {
+      await claude.complete(request(id));
+      const call = spy.mock.calls.at(-1)![0];
+      expect(call.cwd).toBe(request(id).cwd);
+      const prompt = call.args.at(-1)!;
+      expect(prompt.match(/RULE_./g) ?? []).toEqual(id === "B" ? [] : ["RULE_" + id]);
+      expect(prompt).toContain("CUSTOM");
+    }
+    await provider("grok").complete(request("A"));
+    expect(spy.mock.calls.at(-1)![0].args.at(-1)).not.toContain("RULE_A");
+    symlinkSync(join(root, "A", "AGENTS.md"), join(root, "B", "AGENTS.md"));
+    await expect(claude.complete(request("B"))).rejects.toThrow();
+    expect(spy).toHaveBeenCalledTimes(5);
+  } finally {
+    spy.mockRestore();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

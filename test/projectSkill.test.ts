@@ -207,3 +207,30 @@ describe("projectSkill", () => {
     expect(itemSkill).toBeUndefined();
   });
 });
+
+describe("project release guidance", () => {
+  it.each([["custom instructions", true], ["", true], ["disabled prompt", false]] as const)(
+    "keeps routing independent of project prompt %s", async (custom, enabled) => {
+      settingsStore[SETTINGS.chatProjectSkillEnabled] = enabled;
+      settingsStore[SETTINGS.chatProjectSkillPrompt] = custom;
+      const { buildSkillContext } = await import("../src/skills/skillContext");
+      const skillContext = await buildSkillContext({ scope: contextScope, projects, overview });
+      const prompt = buildCliPrompt({ scope: contextScope, messages: [], tools: [], skillContext });
+      expect(prompt.match(/Only start a release/g)).toHaveLength(1);
+      expect(prompt).toContain("explicit current request");
+      expect(prompt).toContain("live executions, queue");
+      expect(prompt).toContain("paused runs and all approval gates");
+      expect(prompt).toContain("stop and ask for direction");
+      expect(prompt).toContain("Never fall back to manual publishing");
+      expect(prompt).not.toMatch(/\bRelease\b|patch|Marketplace|Open VSX|canopy-ext/);
+      if (custom) expect(prompt.includes(custom)).toBe(enabled);
+    },
+  );
+
+  it("omits project guidance outside project chats", () => {
+    for (const scope of [{ kind: "general" }, { kind: "item", itemId: "x", label: "X" }] as const) {
+      const prompt = buildCliPrompt({ scope, messages: [], tools: [], repositoryInstructions: "PRIVATE" });
+      expect(prompt).not.toMatch(/PRIVATE|Only start a release/);
+    }
+  });
+});

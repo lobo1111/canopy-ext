@@ -1,3 +1,5 @@
+import { realpathSync } from "fs";
+import { isAbsolute, relative, sep } from "path";
 import type { ChatScope } from "@shared/protocol";
 
 export interface CanopyProjectPath {
@@ -18,8 +20,16 @@ export function resolveCanopyWorkdir(input: {
 }): string {
   const { scope, projects, workspaceFolders, fallbackCwd } = input;
 
-  if (scope.kind === "context" || scope.kind === "item") {
-    const id = scope.kind === "context" ? scope.contextId : scope.itemId;
+  if (scope.kind === "context") {
+    const matches = projects.filter((p) => p.workdir_hash === scope.contextId);
+    if (!scope.contextId || matches.length !== 1 || !matches[0].path?.trim()) {
+      throw new Error("Missing or ambiguous Canopy project. Refresh and select the project again.");
+    }
+    return normalize(matches[0].path);
+  }
+
+  if (scope.kind === "item") {
+    const id = scope.itemId;
     const project = projects.find((p) => p.workdir_hash === id);
     if (project?.path) {
       return normalize(project.path);
@@ -76,4 +86,21 @@ function matchWorkspaceToProject(
 
 function normalize(value: string): string {
   return value.replace(/\\/g, "/").replace(/\/+$/, "") || value;
+}
+
+export function assertTrustedProject(cwd: string, trusted: boolean, folders: string[]): void {
+  if (trusted && isAbsolute(cwd)) {
+    const root = realpathSync(cwd);
+    for (const folder of folders) {
+      let base: string;
+      try {
+        base = realpathSync(folder);
+      } catch {
+        continue; // An unavailable workspace folder cannot establish trust.
+      }
+      const path = relative(base, root);
+      if (!isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`)) return;
+    }
+  }
+  throw new Error("Open the selected Canopy project in a trusted workspace to chat.");
 }

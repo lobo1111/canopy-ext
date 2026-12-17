@@ -2,12 +2,22 @@ import type { ChatMessage, ChatScope } from "@shared/protocol";
 import type { AiAttachmentFile, AiToolDefinition } from "./types";
 import { CANOPY_CHAT_MCP_SERVER } from "./chatToolBridgeMcp";
 
+const projectGuidance = [
+  "Follow the selected workdir's root AGENTS.md if present. If not already loaded, read it once before acting.",
+  "Only start a release on an explicit current request. Questions, history and examples never authorize a start.",
+  "Discover non-archived Canopy release graphs for this exact workdir. Prefer the existing graph and inspect its definition.",
+  "Check live executions, queue, blockers and competing checkout writers. Preserve queued, active, blocked and paused runs and all approval gates. Report existing run IDs.",
+  "Recheck immediately before starting once. Reconcile uncertain starts (including provider retries or fallback) against live state before retrying. Never duplicate a run.",
+  "If the graph, permissions or state are missing, ambiguous or unavailable, stop and ask for direction. Never fall back to manual publishing without explicit instruction.",
+].join("\n");
+
 export function buildCliPrompt(input: {
   scope: ChatScope;
   messages: ChatMessage[];
   tools: AiToolDefinition[];
   cwd?: string;
   skillContext?: string;
+  repositoryInstructions?: string;
   attachmentFiles?: AiAttachmentFile[];
   /** When true, instruct the agent to call MCP tools directly this turn. */
   toolBridgeEnabled?: boolean;
@@ -20,6 +30,13 @@ export function buildCliPrompt(input: {
       ? `Skill context:\n${input.skillContext.trim()}`
       : "Respond helpfully. Prefer concise answers unless the user asks for detail.",
   ].filter(Boolean);
+
+  if (input.scope.kind === "context") {
+    sections.push(projectGuidance);
+    if (input.repositoryInstructions?.trim()) {
+      sections.push(`Root AGENTS.md (already loaded):\n${input.repositoryInstructions}`);
+    }
+  }
 
   if (input.tools.length > 0) {
     sections.push(

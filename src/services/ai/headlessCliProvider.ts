@@ -1,3 +1,6 @@
+import { constants } from "fs";
+import { open } from "fs/promises";
+import { basename, join } from "path";
 import { CliRunnerError, isCommandAvailable, runCli } from "./cliRunner";
 import { buildCliPrompt } from "./promptBuilder";
 import type { AiCompletionRequest, AiProvider, AiProviderCliConfig } from "./types";
@@ -19,6 +22,21 @@ export function buildHeadlessArgs(
   return args;
 }
 
+async function readRootInstructions(cwd: string): Promise<string | undefined> {
+  const file = await open(join(cwd, "AGENTS.md"), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    .catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return undefined;
+    });
+  if (!file) return undefined;
+  try {
+    if (!(await file.stat()).isFile()) throw new Error("Expected a regular AGENTS.md file");
+    return await file.readFile("utf8");
+  } finally {
+    await file.close();
+  }
+}
+
 export class HeadlessCliProvider implements AiProvider {
   constructor(readonly id: string, private readonly config: AiProviderCliConfig) {}
 
@@ -32,7 +50,13 @@ export class HeadlessCliProvider implements AiProvider {
 
   async complete(request: AiCompletionRequest) {
     const { cwd, timeoutMs, signal, onChunk } = request;
-    const args = buildHeadlessArgs(this.config, cwd, buildCliPrompt(request));
+    // Claude Code loads CLAUDE.md natively. Other agents may already load AGENTS.md.
+    const repositoryInstructions = request.scope.kind === "context" &&
+      /^claude(?:\.exe|\.cmd)?$/i.test(basename(this.config.command))
+      ? await readRootInstructions(cwd)
+      : undefined;
+    const prompt = buildCliPrompt({ ...request, repositoryInstructions });
+    const args = buildHeadlessArgs(this.config, cwd, prompt);
     const result = await runCli({
       command: this.config.command, args, cwd, timeoutMs, signal, onStdoutChunk: onChunk,
     }).catch((error: unknown) => {
