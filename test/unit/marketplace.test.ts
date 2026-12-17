@@ -5,7 +5,7 @@ import manifest from "../../package.json";
 function hasListingHeader(bytes: Buffer) {
   return bytes.length >= 24 &&
     bytes.subarray(0, 16).toString("hex") === "89504e470d0a1a0a0000000d49484452" &&
-    bytes.readUInt32BE(16) === 128 && bytes.readUInt32BE(20) === 128;
+    bytes.readUInt32BE(16) === 512 && bytes.readUInt32BE(20) === 512;
 }
 
 describe("Marketplace release", () => {
@@ -18,7 +18,17 @@ describe("Marketplace release", () => {
     expect(readme).toContain("https://open-vsx.org/extension/" + id.replace(".", "/"));
   });
 
-  it("ships a 128px PNG and rejects the activity SVG and malformed headers", () => {
+  it("shares the listing icon with the README and uses a themeable Activity Bar glyph", () => {
+    const readme = readFileSync("README.md", "utf8");
+    expect(readme).toContain(`src="${manifest.icon}"`);
+    expect(readme).toContain('alt="Canopy tree logo"');
+    const activity = manifest.contributes.viewsContainers.activitybar[0];
+    const svg = readFileSync(activity.icon, "utf8");
+    expect(svg).toContain('viewBox="0 0 24 24"');
+    expect(svg).toContain('fill="currentColor"');
+  });
+
+  it("ships a 512px PNG and rejects the activity SVG and malformed headers", () => {
     const png = readFileSync(manifest.icon);
     expect(hasListingHeader(png)).toBe(true);
     const activity = manifest.contributes.viewsContainers.activitybar[0];
@@ -26,6 +36,8 @@ describe("Marketplace release", () => {
     expect(hasListingHeader(png.subarray(0, 20))).toBe(false);
     const resized = Buffer.from(png);
     resized.writeUInt32BE(32, 20);
+    expect(hasListingHeader(resized)).toBe(false);
+    resized.writeUInt32BE(32, 16);
     expect(hasListingHeader(resized)).toBe(false);
   });
 

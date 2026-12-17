@@ -1,13 +1,48 @@
-# Canopy for VS Code and Cursor
+<p align="center">
+  <img src="media/canopy.png" width="128" height="128" alt="Canopy tree logo">
+</p>
 
-Canopy is an editor UI for the Canopy harness. Use it to review project specs, queue work and inspect graph runs. Contributors can develop the extension host and React views here.
+<h1 align="center">Canopy</h1>
 
-## Quick Start
+<p align="center">Queue project specs and follow each graph run inside VS Code or Cursor.</p>
 
-1. Use VS Code (`^1.85.0`) or a compatible Cursor version. Start the separately provided Canopy daemon where the extension host can reach it on loopback port `7755`.
-2. Once published, search Extensions for `lobo1111.canopy-ext` and choose **Install**. VS Code uses the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=lobo1111.canopy-ext). Cursor, VSCodium and Windsurf use [Open VSX](https://open-vsx.org/extension/lobo1111/canopy-ext). If the listing is unavailable, install a supplied package via **Extensions → … → Install from VSIX…**. To **develop from source**, open the repository in VS Code with Node.js and npm available, run `npm install` and `npm run build`, then press **F5** with **Run Extension** selected.
-3. In the installed editor or Extension Development Host, open **Canopy → Projects** in the Activity Bar. Select a project or run **Canopy: Add Project** with a directory such as `/path/to/project`, then select it.
-4. Check **Queue** on the **Dashboard**. An empty queue is normal for a new project. Expand a **Backlog** spec if available and follow an execution link to **Graph**.
+## From spec to running workflow
+
+- **Find the next task.** Search the Backlog by keyword, filter by status or scope, and open a spec to read its notes.
+- **Decide what runs first.** On the Dashboard, move specs up or down in the Queue without changing how you sort the Backlog.
+- **Trace a run.** Open a workflow such as Feature to VSIX in Graph and inspect individual steps and their attempts.
+- **Keep conversations with the project.** Project Chat switches history when you switch projects. AI replies require an authenticated Cursor Agent or Codex CLI on the extension host.
+- **Look up past work.** Search Knowledge for entries relevant to the current project.
+
+## Install
+
+Use VS Code (`^1.85.0`) or a compatible editor. Search Extensions for `lobo1111.canopy-ext` and choose **Install** when the listing is available.
+
+- **VS Code** · [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=lobo1111.canopy-ext)
+- **Cursor, VSCodium and Windsurf** · [Open VSX](https://open-vsx.org/extension/lobo1111/canopy-ext)
+
+If the listing is unavailable, choose **Extensions → … → Install from VSIX…** and select a supplied `.vsix` file.
+
+**Canopy requires a separate daemon.** Install and start it on the extension host, where the extension can reach it over loopback on port `7755` by default. If Projects appears offline, check the daemon and port on that host (inside WSL for Remote–WSL), then refresh Projects.
+
+## Quick start
+
+```text
+Dashboard
+  ↓ Choose a spec and graph
+Queue
+  ↓ Start queue
+Spec execution link
+  ↓ Open the run
+Graph
+```
+
+1. After installation, open **Canopy → Projects** in the Activity Bar.
+2. Run **Canopy: Add Project** from the Command Palette and choose a directory the daemon can access.
+3. Select the project in **Projects** to open its **Dashboard**. An empty Queue is normal. If the Backlog is empty, choose a project with an existing spec.
+4. In **Backlog**, choose an eligible graph beside the spec and select **Add**.
+5. Adjust the order with **Up** and **Down**. When the processor is idle and **Start queue** is enabled, select it.
+6. Expand the spec in **Backlog**. Once an execution link appears, follow it to open **Graph** for that run.
 
 ## Guides
 
@@ -15,3 +50,7 @@ Canopy is an editor UI for the Canopy harness. Use it to review project specs, q
 - [Projects, Dashboard and Queue](doc/projects.md) · [Graph and conversations](doc/graph.md) · [Knowledge](doc/knowledge.md)
 - [General and Project Chat](doc/chat.md) · [Output and MCP tools](doc/tools.md) · [Configuration](doc/configuration.md)
 - [Maintainer notes](doc/maintainers.md)
+
+## License
+
+[MIT License](LICENSE)

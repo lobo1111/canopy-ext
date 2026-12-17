@@ -18,11 +18,17 @@ describe("public documentation", () => {
   it("links every guide from both entry points and resolves cross-links", () => {
     for (const file of pages) {
       const links = targets(file, readFileSync(file, "utf8"));
-      for (const link of links) expect(pages, file).toContain(link);
+      const allowed = file === "README.md" ? [...pages, "LICENSE"] : pages;
+      for (const link of links) expect(allowed, file).toContain(link);
       if (file.endsWith("README.md")) {
         expect(links).toEqual(expect.arrayContaining(guides.filter(page => page !== file)));
       }
     }
+  });
+
+  it("links the repository license from the landing page", () => {
+    expect(targets("README.md", readFileSync("README.md", "utf8"))).toContain("LICENSE");
+    expect(readFileSync("LICENSE", "utf8")).toMatch(/^MIT License/);
   });
 
   it("detects broken sibling links even when another directory has that name", () => {
