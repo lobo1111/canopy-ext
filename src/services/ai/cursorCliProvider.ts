@@ -1,3 +1,4 @@
+import { buildHeadlessArgs } from "./headlessCliProvider";
 import type { Logger } from "../../output/logger";
 import { buildCliPrompt } from "./promptBuilder";
 import { isCommandAvailable, runCli } from "./cliRunner";
@@ -29,7 +30,9 @@ export class CursorCliProvider implements AiProvider {
   ) {}
 
   private cliConfig(): AiProviderCliConfig {
-    return this.getConfig().cursor;
+    const config = this.getConfig().providers.get(this.id);
+    if (!config) throw new Error(`${this.id} is no longer configured`);
+    return config;
   }
 
   async isAvailable(): Promise<boolean> {
@@ -133,23 +136,15 @@ export function buildCursorArgs(
   prompt: string,
   toolBridge?: AiToolBridgeSession,
 ): string[] {
-  const args = [
-    "-p",
-    "--output-format",
-    "stream-json",
-    "--stream-partial-output",
-    "--trust",
-    "--force",
-    "--workspace",
-    cwd,
-  ];
-
-  if (config.model) {
-    args.push("--model", config.model);
-  }
-
-  args.push(...config.extraArgs, prompt);
-  return toolBridge ? ensureApproveMcps(args) : args;
+  const stream: string[] = [];
+  if (!config.headlessWords.includes("--output-format")) stream.push("--output-format", "stream-json");
+  if (!config.headlessWords.includes("--stream-partial-output")) stream.push("--stream-partial-output");
+  const args = buildHeadlessArgs(config, cwd, prompt, stream);
+  if (!toolBridge) return args;
+  // Keep the template mode adjacent to the prompt when adding bridge approval.
+  if (!config.singleTurn) return ensureApproveMcps(args);
+  const approved = ensureApproveMcps(args.slice(0, -1));
+  return [...approved, prompt];
 }
 
 function shellQuote(value: string): string {

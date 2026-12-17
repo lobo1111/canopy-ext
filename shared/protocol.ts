@@ -69,7 +69,7 @@ export interface ChatThreadSummary {
   scope?: ChatScope;
 }
 
-export type AiProviderChoice = "auto" | "cursor" | "codex";
+export type AiProviderChoice = string;
 
 export interface AiModelOption {
   id: string;
@@ -83,6 +83,8 @@ export interface AiProviderOption {
 }
 
 export interface AiProviderStatus {
+  modelTarget?: string;
+  modelRevision?: number;
   enabled: boolean;
   configuredProvider: AiProviderChoice;
   activeProvider?: string;
@@ -621,7 +623,7 @@ export type WebviewToExtMessage =
   | { type: "closeOtherChats"; scope: ChatScope }
   | { type: "selectChat"; scope: ChatScope; chatId: string }
   | { type: "setAiProvider"; provider: AiProviderChoice }
-  | { type: "setAiModel"; model: string }
+  | { type: "setAiModel"; model: string; revision: number }
   | { type: "refreshModels" }
   | { type: "approveToolCall"; scope: ChatScope; toolCallId: string }
   | { type: "denyToolCall"; scope: ChatScope; toolCallId: string }

@@ -5,13 +5,19 @@ import type {
   ChatScope,
 } from "@shared/protocol";
 
-export type AiProviderId = "cursor" | "codex";
+export type AiProviderId = string;
 
 export type AiProviderChoice = SharedAiProviderChoice;
 
 export type { AiProviderStatus };
 
 export interface AiProviderCliConfig {
+  label: string;
+  headlessWords: string[];
+  yoloWords: string[];
+  singleTurn?: string;
+  modelFlag: string;
+  cwdFlag: string;
   enabled: boolean;
   command: string;
   model: string;
@@ -24,8 +30,8 @@ export interface AiConfig {
   autoFallback: boolean;
   fallbackOrder: AiProviderId[];
   timeoutMs: number;
-  cursor: AiProviderCliConfig;
-  codex: AiProviderCliConfig;
+  providers: Map<string, AiProviderCliConfig>;
+  notice?: string;
 }
 
 export interface AiToolDefinition {

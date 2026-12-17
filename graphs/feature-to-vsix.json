@@ -68,7 +68,7 @@
       "on_pass_to": { "ensemble": "UX UI" },
       "timeout_minutes": 15,
       "min_pass": 1,
-      "prompt_template": "{{spec_content}}\n\nRead the project and trace the relevant extension, shared contracts and webview code. Without editing files, return a technical plan with concrete files, data flow, compatibility risks, acceptance criteria and test cases.\nNever commit, publish, package or install. Report missing prerequisites as blockers."
+      "prompt_template": "{{spec_content}}\n\nRead the project and trace the relevant extension, shared contracts and webview code. Without editing files, return a technical plan with concrete files, data flow, compatibility risks, acceptance criteria and test cases.\nWhen the spec adds a dependency, run `npm install` so `package-lock.json` and `node_modules` match. Git commit, marketplace publish, `npm run package`, and installing the VSIX belong to the Land, Package, and Install nodes. Report missing prerequisites as blockers."
     },
     {
       "name": "UX UI",
@@ -79,7 +79,7 @@
       "on_pass_to": { "ensemble": "Implement" },
       "timeout_minutes": 15,
       "min_pass": 1,
-      "prompt_template": "{{spec_content}}\n\nTechnical design:\n{{output:Design (quorum)}}\nIf there is no user-visible change, return \"UI not applicable\" with a brief reason and stop successfully. Otherwise review existing VS Code patterns and theme tokens. Without editing files, specify interaction states, keyboard and focus behavior, accessibility, errors and observable acceptance tests.\nNever commit, publish, package or install. Report missing prerequisites as blockers."
+      "prompt_template": "{{spec_content}}\n\nTechnical design:\n{{output:Design (quorum)}}\nIf there is no user-visible change, return \"UI not applicable\" with a brief reason and stop successfully. Otherwise review existing VS Code patterns and theme tokens. Without editing files, specify interaction states, keyboard and focus behavior, accessibility, errors and observable acceptance tests.\nWhen the spec adds a dependency, run `npm install` so `package-lock.json` and `node_modules` match. Git commit, marketplace publish, `npm run package`, and installing the VSIX belong to the Land, Package, and Install nodes. Report missing prerequisites as blockers."
     },
     {
       "name": "Implement",
@@ -96,7 +96,7 @@
       "on_pass_to": "Test",
       "timeout_minutes": 45,
       "min_pass": 1,
-      "prompt_template": "{{spec_content}}\n\nDesign:\n{{output:Design (quorum)}}\nUX/UI:\n{{output:UX UI (quorum)}}\nLatest feedback:\n{{previous_feedback}}\nInspect current changes first. Implement the spec and add or update Vitest unit tests covering normal and failure paths. Preserve unrelated work. On retry diagnose and fix reported failures without weakening checks. Report files changed and coverage.\nNever commit, publish, package or install. Report missing prerequisites as blockers.\nAgent acceptance = automated checks only (`npm run typecheck` and Vitest, plus Chromium when used). Vitest alone is not enough — fixtures must typecheck. Trusted WSL Ext Host / Remote–WSL UI smoke is human operator follow-up: note it if useful, but do not fail, call graph_report_blocker, or treat a missing Ext Host window as a prerequisite blocker when automated checks pass."
+      "prompt_template": "{{spec_content}}\n\nDesign:\n{{output:Design (quorum)}}\nUX/UI:\n{{output:UX UI (quorum)}}\nLatest feedback:\n{{previous_feedback}}\nInspect current changes first. Implement the spec and add or update Vitest unit tests covering normal and failure paths. Preserve unrelated work. On retry diagnose and fix reported failures without weakening checks. Report files changed and coverage.\nWhen the spec adds a dependency, run `npm install` so `package-lock.json` and `node_modules` match. Git commit, marketplace publish, `npm run package`, and installing the VSIX belong to the Land, Package, and Install nodes. Report missing prerequisites as blockers.\nAgent acceptance = automated checks only (`npm run typecheck` and Vitest, plus Chromium when used). Vitest alone is not enough — fixtures must typecheck. Trusted WSL Ext Host / Remote–WSL UI smoke is human operator follow-up: note it if useful, but do not fail, call graph_report_blocker, or treat a missing Ext Host window as a prerequisite blocker when automated checks pass."
     },
     {
       "name": "Fix Package",

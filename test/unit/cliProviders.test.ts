@@ -1,3 +1,5 @@
+import * as runner from "../../src/services/ai/cliRunner";
+import { HeadlessCliProvider } from "../../src/services/ai/headlessCliProvider";
 import { describe, expect, it, vi } from "vitest";
 import { buildCursorArgs, CursorCliProvider } from "../../src/services/ai/cursorCliProvider";
 import { buildCodexArgs } from "../../src/services/ai/codexCliProvider";
@@ -10,12 +12,21 @@ import {
 } from "../../src/services/ai/streamParsers";
 import { parseCursorModels } from "../../src/services/ai/modelCatalog";
 
+const emptyFlags = {
+  label: "test", headlessWords: [], yoloWords: [], modelFlag: "", cwdFlag: "",
+};
+
 describe("CLI argument builders", () => {
   it("builds Cursor CLI args for full-agent streaming", () => {
     const args = buildCursorArgs(
       {
         enabled: true,
-        command: "agent",
+        command: "/fixture/cursor",
+        label: "Cursor",
+        headlessWords: ["-p", "--trust", "--force"],
+        yoloWords: [],
+        modelFlag: "--model",
+        cwdFlag: "--workspace",
         model: "gpt-5",
         extraArgs: ["--approve-mcps"],
       },
@@ -25,15 +36,15 @@ describe("CLI argument builders", () => {
 
     expect(args).toEqual([
       "-p",
+      "--trust",
+      "--force",
       "--output-format",
       "stream-json",
       "--stream-partial-output",
-      "--trust",
-      "--force",
-      "--workspace",
-      "/tmp/ws",
       "--model",
       "gpt-5",
+      "--workspace",
+      "/tmp/ws",
       "--approve-mcps",
       "hello world",
     ]);
@@ -44,6 +55,7 @@ describe("CLI argument builders", () => {
       {
         enabled: true,
         command: "codex",
+        ...emptyFlags,
         model: "o3",
         extraArgs: ["--ephemeral"],
       },
@@ -58,6 +70,7 @@ describe("CLI argument builders", () => {
       {
         enabled: true,
         command: "codex",
+        ...emptyFlags,
         model: "",
         extraArgs: [],
       },
@@ -86,6 +99,7 @@ describe("CLI argument builders", () => {
       {
         enabled: true,
         command: "codex",
+        ...emptyFlags,
         model: "o3",
         extraArgs: [
           "--trust",
@@ -204,10 +218,10 @@ describe("parseCursorModels", () => {
 
 describe("CLI progress JSONL", () => {
   async function replay(Provider: typeof CursorCliProvider, events: unknown[]) {
-    const cli = { enabled: true, command: "test", model: "", extraArgs: [] };
+    const cli = { enabled: true, command: "test", ...emptyFlags, model: "", extraArgs: [] };
     const provider = new Provider(() => ({
       enabled: true, provider: "cursor", autoFallback: false, fallbackOrder: [],
-      timeoutMs: 1000, cursor: cli, codex: cli,
+      timeoutMs: 1000, providers: new Map([["cursor", cli]]),
     }), { debug: vi.fn() } as unknown as ConstructorParameters<typeof CursorCliProvider>[1]);
     const runner = await import("../../src/services/ai/cliRunner");
     const spy = vi.spyOn(runner, "runCli").mockImplementationOnce(async ({ onStdoutLine }) => {
@@ -242,7 +256,7 @@ describe("CLI progress JSONL", () => {
   });
 
   it("passes CURSOR_CONFIG_DIR and --approve-mcps when toolBridge is live", async () => {
-    const cli = { enabled: true, command: "test", model: "", extraArgs: [] };
+    const cli = { enabled: true, command: "test", ...emptyFlags, model: "", extraArgs: [] };
     const provider = new CursorCliProvider(
       () => ({
         enabled: true,
@@ -250,8 +264,7 @@ describe("CLI progress JSONL", () => {
         autoFallback: false,
         fallbackOrder: [],
         timeoutMs: 1000,
-        cursor: cli,
-        codex: cli,
+        providers: new Map([["cursor", cli]]),
       }),
       { debug: vi.fn() } as unknown as ConstructorParameters<typeof CursorCliProvider>[1],
     );
@@ -293,5 +306,52 @@ describe("CLI progress JSONL", () => {
       { type: "assistant", text: "A" }, { type: "assistant", text: "B" },
       { type: "result", is_error: true, result: "unavailable" },
     ])).rejects.toThrow("unavailable");
+  });
+});
+
+describe("HeadlessCliProvider", () => {
+  const request = {
+    scope: { kind: "general" as const }, messages: [], tools: [], cwd: "/tmp", timeoutMs: 1000,
+  };
+  const provider = new HeadlessCliProvider("custom", {
+    label: "Custom", enabled: true, command: "fixture", headlessWords: ["--run"],
+    yoloWords: ["--approve", "all"], modelFlag: "-m", model: "test",
+    cwdFlag: "--dir", extraArgs: ["--extra"], singleTurn: "--single",
+  });
+
+  it("streams raw partial stdout without waiting for a newline", async () => {
+    const onChunk = vi.fn();
+    const spy = vi.spyOn(runner, "runCli").mockImplementationOnce(async opts => {
+      expect(opts.command).toBe("fixture");
+      expect(opts.args.slice(0, -1)).toEqual([
+        "--run", "--approve", "all", "-m", "test", "--dir", "/tmp", "--extra", "--single",
+      ]);
+      opts.onStdoutChunk?.("{");
+      expect(onChunk).toHaveBeenCalledWith("{");
+      opts.onStdoutChunk?.("text}");
+      return { stdout: "{text}", stderr: "", exitCode: 0, signal: null, timedOut: false };
+    });
+    try {
+      expect(await provider.complete({ ...request, onChunk })).toEqual({
+        content: "{text}", providerId: "custom",
+      });
+      expect(onChunk.mock.calls).toEqual([["{"], ["text}"]]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("names the provider on empty output and includes the stderr tail on failure", async () => {
+    const spy = vi.spyOn(runner, "runCli")
+      .mockResolvedValueOnce({ stdout: "", stderr: "", exitCode: 0, signal: null, timedOut: false })
+      .mockRejectedValueOnce(new runner.CliRunnerError("exit 2", {
+        exitCode: 2, stderr: "x".repeat(900) + "last error",
+      }));
+    try {
+      await expect(provider.complete(request)).rejects.toThrow(/custom.*empty/);
+      await expect(provider.complete(request)).rejects.toThrow(/custom.*last error/);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

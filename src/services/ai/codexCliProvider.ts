@@ -46,7 +46,9 @@ export class CodexCliProvider implements AiProvider {
   ) {}
 
   private cliConfig(): AiProviderCliConfig {
-    return this.getConfig().codex;
+    const config = this.getConfig().providers.get(this.id);
+    if (!config) throw new Error(`${this.id} is no longer configured`);
+    return config;
   }
 
   async isAvailable(): Promise<boolean> {

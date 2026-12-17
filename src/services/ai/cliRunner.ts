@@ -10,6 +10,7 @@ export interface CliRunOptions {
   timeoutMs: number;
   signal?: AbortSignal;
   env?: NodeJS.ProcessEnv;
+  onStdoutChunk?: (chunk: string) => void;
   onStdoutLine?: (line: string) => void;
   onStderrLine?: (line: string) => void;
 }
@@ -116,6 +117,7 @@ export function runCli(options: CliRunOptions): Promise<CliRunResult> {
 
     child.stdout.on("data", (chunk: string) => {
       stdout += chunk;
+      options.onStdoutChunk?.(chunk);
       stdoutBuffer = emitLines(stdoutBuffer + chunk, options.onStdoutLine);
     });
 

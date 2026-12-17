@@ -9,7 +9,7 @@
       "config": {
         "platform": "codex",
         "timeout_minutes": 15,
-        "prompt_template": "{{spec_content}}\n\nRead the project and trace the relevant extension, shared contracts and webview code. Without editing files, return a technical plan with concrete files, data flow, compatibility risks, acceptance criteria and test cases.\nNever commit, publish, package or install. Report missing prerequisites as blockers."
+        "prompt_template": "{{spec_content}}\n\nRead the project and trace the relevant extension, shared contracts and webview code. Without editing files, return a technical plan with concrete files, data flow, compatibility risks, acceptance criteria and test cases.\nWhen the spec adds a dependency, run `npm install` so `package-lock.json` and `node_modules` match. Git commit, marketplace publish, `npm run package`, and installing the VSIX belong to the Package and Install nodes. Report missing prerequisites as blockers."
       },
       "position": 0
     },
@@ -19,7 +19,7 @@
       "config": {
         "platform": "codex",
         "timeout_minutes": 15,
-        "prompt_template": "{{spec_content}}\n\nTechnical design:\n{{output:Design}}\nReview existing VS Code patterns and theme tokens. Without editing files, specify interaction states, keyboard and focus behavior, accessibility, errors and observable acceptance tests. For internal changes state which visible behavior must remain unchanged.\nNever commit, publish, package or install. Report missing prerequisites as blockers."
+        "prompt_template": "{{spec_content}}\n\nTechnical design:\n{{output:Design}}\nReview existing VS Code patterns and theme tokens. Without editing files, specify interaction states, keyboard and focus behavior, accessibility, errors and observable acceptance tests. For internal changes state which visible behavior must remain unchanged.\nWhen the spec adds a dependency, run `npm install` so `package-lock.json` and `node_modules` match. Git commit, marketplace publish, `npm run package`, and installing the VSIX belong to the Package and Install nodes. Report missing prerequisites as blockers."
       },
       "position": 1
     },
@@ -29,7 +29,7 @@
       "config": {
         "platform": "codex",
         "timeout_minutes": 45,
-        "prompt_template": "{{spec_content}}\n\nDesign:\n{{output:Design}}\nUX/UI:\n{{output:UX UI}}\nLatest feedback:\n{{previous_feedback}}\nInspect current changes first. Implement the spec and add or update Vitest unit tests covering normal and failure paths. Preserve unrelated work. On retry diagnose and fix reported failures without weakening checks. Report files changed and coverage.\nNever commit, publish, package or install. Report missing prerequisites as blockers."
+        "prompt_template": "{{spec_content}}\n\nDesign:\n{{output:Design}}\nUX/UI:\n{{output:UX UI}}\nLatest feedback:\n{{previous_feedback}}\nInspect current changes first. Implement the spec and add or update Vitest unit tests covering normal and failure paths. Preserve unrelated work. On retry diagnose and fix reported failures without weakening checks. Report files changed and coverage.\nWhen the spec adds a dependency, run `npm install` so `package-lock.json` and `node_modules` match. Git commit, marketplace publish, `npm run package`, and installing the VSIX belong to the Package and Install nodes. Report missing prerequisites as blockers."
       },
       "position": 2
     },

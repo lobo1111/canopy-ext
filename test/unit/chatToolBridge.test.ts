@@ -210,7 +210,8 @@ describe("CLI MCP argv injection", () => {
 
   it("adds --approve-mcps for Cursor when bridge is on", () => {
     const args = buildCursorArgs(
-      { enabled: true, command: "agent", model: "", extraArgs: [] },
+      { enabled: true, command: "agent", model: "", extraArgs: [],
+        label: "test", headlessWords: [], yoloWords: [], modelFlag: "", cwdFlag: "" },
       "/tmp/ws",
       "prompt",
       bridgeSession,
@@ -221,7 +222,8 @@ describe("CLI MCP argv injection", () => {
 
   it("injects Codex -c mcp_servers.canopy_ext_chat when bridge is on", () => {
     const args = buildCodexArgs(
-      { enabled: true, command: "codex", model: "", extraArgs: [] },
+      { enabled: true, command: "codex", model: "", extraArgs: [],
+        label: "test", headlessWords: [], yoloWords: [], modelFlag: "", cwdFlag: "" },
       "/tmp/ws",
       [],
       bridgeSession,

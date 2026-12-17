@@ -16,19 +16,13 @@ export async function applyAiProvider(
 export async function applyAiModel(
   router: ProviderRouter | undefined,
   model: string,
+  revision: number,
 ): Promise<void> {
   if (!router) {
     return;
   }
   const status = router.getStatus();
-  const target =
-    status.configuredProvider === "codex"
-      ? "codex"
-      : status.configuredProvider === "cursor"
-        ? "cursor"
-        : status.providers.find((p) => p.id === "cursor" && p.available)
-          ? "cursor"
-          : "codex";
-  await writeAiModelSetting(target, model);
-  await router.setModel(model);
+  if (!status.modelTarget || status.modelRevision !== revision) return;
+  await writeAiModelSetting(status.modelTarget, model);
+  if (router.getStatus().modelRevision === revision) await router.setModel(model);
 }

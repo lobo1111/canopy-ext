@@ -292,7 +292,7 @@ export class ChatWebviewViewProvider implements vscode.WebviewViewProvider, vsco
         await applyAiProvider(this.providerRouter, message.provider);
         break;
       case "setAiModel":
-        await applyAiModel(this.providerRouter, message.model);
+        await applyAiModel(this.providerRouter, message.model, message.revision);
         break;
       case "refreshModels":
         await this.providerRouter?.refreshModels(false);

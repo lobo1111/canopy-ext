@@ -452,6 +452,7 @@ describe("CodexCliProvider app-server process", () => {
     const cli = {
       enabled: true,
       command: "codex",
+      label: "test", headlessWords: [], yoloWords: [], modelFlag: "", cwdFlag: "",
       model: "o3",
       extraArgs: ["--ephemeral"],
     };
@@ -462,8 +463,7 @@ describe("CodexCliProvider app-server process", () => {
         autoFallback: false,
         fallbackOrder: [],
         timeoutMs: 30_000,
-        cursor: cli,
-        codex: cli,
+        providers: new Map([["codex", cli]]),
       }),
       { debug: vi.fn() } as unknown as Logger,
     );

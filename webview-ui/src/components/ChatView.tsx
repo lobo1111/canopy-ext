@@ -168,18 +168,29 @@ export function ChatView({
   };
 
   const [modelDraft, setModelDraft] = useState(aiStatus?.selectedModel ?? "");
+  const providerRef = useRef<HTMLSelectElement>(null);
+  const modelFocused = useRef(false);
+  const modelEnabled = Boolean(aiStatus?.modelTarget);
+  useEffect(() => {
+    if (!modelEnabled && modelFocused.current) {
+      modelFocused.current = false;
+      providerRef.current?.focus();
+    }
+  }, [modelEnabled]);
   const modelListId = "canopy-model-options";
 
   useEffect(() => {
     setModelDraft(aiStatus?.selectedModel ?? "");
-  }, [aiStatus?.selectedModel, aiStatus?.configuredProvider]);
+  }, [aiStatus?.selectedModel, aiStatus?.configuredProvider, aiStatus?.modelRevision]);
 
   const commitModel = (value: string) => {
     const next = value.trim();
     if (next === (aiStatus?.selectedModel ?? "")) {
       return;
     }
-    postMessage({ type: "setAiModel", model: next });
+    if (modelEnabled && aiStatus?.modelRevision !== undefined) {
+      postMessage({ type: "setAiModel", model: next, revision: aiStatus.modelRevision });
+    }
   };
 
   const readDraft = useCallback(
@@ -379,6 +390,8 @@ export function ChatView({
                   provider: e.target.value as AiProviderChoice,
                 })
               }
+              ref={providerRef}
+              aria-describedby="ai-provider-notice"
               aria-label="AI provider"
             >
               {(aiStatus?.providers ?? defaultProviders()).map((provider) => (
@@ -397,16 +410,20 @@ export function ChatView({
             <input
               className="model-input"
               list={modelListId}
-              value={modelDraft}
-              disabled={!aiEnabled || busy}
-              placeholder={aiStatus?.modelsLoading ? "Loading…" : "Default / type model"}
+              value={modelEnabled ? modelDraft : ""}
+              disabled={!modelEnabled || !aiEnabled || busy}
+              placeholder={!modelEnabled ? "CLI default" : aiStatus?.modelsLoading ? "Loading…" : "Default / type model"}
               aria-label="AI model"
               onChange={(e) => setModelDraft(e.target.value)}
-              onBlur={() => commitModel(modelDraft)}
+              onFocus={() => { modelFocused.current = true; }}
+              onBlur={event => {
+                if (event.currentTarget.disabled) return;
+                modelFocused.current = false;
+                commitModel(modelDraft);
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  commitModel(modelDraft);
                   (e.target as HTMLInputElement).blur();
                 }
               }}
@@ -422,6 +439,9 @@ export function ChatView({
             </datalist>
           </label>
         </div>
+      </div>
+      <div id="ai-provider-notice" role="status" style={{ overflowWrap: "anywhere", color: "var(--vscode-errorForeground)" }}>
+        {aiStatus?.notice}
       </div>
 
       <div className="chat-tabs">
@@ -502,8 +522,7 @@ export function ChatView({
         }}>
         {!aiEnabled && !messages.length ? (
           <div className="empty ai-disabled">
-            {aiStatus?.notice ??
-              "AI is turned off. Enable canopy.ai.enabled in Settings to chat with Cursor or Codex."}
+            Enable canopy.ai.enabled in Settings to chat.
           </div>
         ) : messages.length === 0 ? (
           <div className="empty">
@@ -641,8 +660,6 @@ function AttachmentChip({
 function defaultProviders() {
   return [
     { id: "auto" as const, label: "Auto", available: true },
-    { id: "cursor" as const, label: "Cursor", available: true },
-    { id: "codex" as const, label: "Codex", available: true },
   ];
 }
 

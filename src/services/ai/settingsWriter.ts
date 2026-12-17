@@ -13,6 +13,7 @@ export async function writeAiModelSetting(
   provider: AiProviderId,
   model: string,
 ): Promise<void> {
+  if (provider !== "cursor" && provider !== "codex") return;
   const config = vscode.workspace.getConfiguration("canopy");
   await config.update(
     `ai.${provider}.model`,

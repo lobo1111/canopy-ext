@@ -1,4 +1,7 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import { describe, expect, it, vi, beforeEach, onTestFinished } from "vitest";
 
 import manifest from "../../package.json";
 
@@ -76,6 +79,11 @@ describe("extensionSettings", () => {
 
 describe("native chat settings during Live evaluation", () => {
   it.each(["auto", "cursor", "codex"])("preserves %s and saved models", async provider => {
+    const home = mkdtempSync(join(tmpdir(), "canopy-settings-"));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    mkdirSync(join(home, ".canopy"));
+    writeFileSync(join(home, ".canopy/config.toml"), ["cursor", "codex"].map(id =>
+      `[[clis]]\nname="${id}"\nbinary="fixture"\nheadless=true\n`).join(""));
     const { readAiConfig } = await import("../../src/services/ai/config");
     const settings = new Map<string, unknown>([
       ["ai.provider", provider],
@@ -84,15 +92,17 @@ describe("native chat settings during Live evaluation", () => {
     ]);
     const config = readAiConfig({
       get: (key: string, fallback: unknown) => settings.get(key) ?? fallback,
-    } as import("vscode").WorkspaceConfiguration);
+    } as import("vscode").WorkspaceConfiguration, home);
     expect(config).toMatchObject({
       provider, fallbackOrder: ["cursor", "codex"],
-      cursor: { model: "saved-cursor" }, codex: { model: "saved-codex" },
+
     });
+    expect(config.providers.get("cursor")?.model).toBe("saved-cursor");
+    expect(config.providers.get("codex")?.model).toBe("saved-codex");
     const properties = manifest.contributes.configuration.properties;
-    expect(properties["canopy.ai.provider"]).toMatchObject({
-      default: "auto", enum: ["auto", "cursor", "codex"],
-    });
+    expect(properties["canopy.ai.provider"].default).toBe("auto");
+    expect(properties["canopy.ai.provider"]).not.toHaveProperty("enum");
+    expect(properties["canopy.ai.fallbackOrder"].items).not.toHaveProperty("enum");
     expect(properties["canopy.ai.fallbackOrder"].default).toEqual(["cursor", "codex"]);
   });
 });

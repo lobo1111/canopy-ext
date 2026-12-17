@@ -2,7 +2,7 @@
   "name": "canopy-ext",
   "displayName": "Canopy harness for VS Code",
   "description": "Queue project specs and follow each graph run inside VS Code or Cursor.",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "publisher": "lobo1111",
   "repository": {
     "type": "git",
@@ -187,13 +187,8 @@
         },
         "canopy.ai.provider": {
           "type": "string",
-          "enum": [
-            "auto",
-            "cursor",
-            "codex"
-          ],
           "default": "auto",
-          "description": "Preferred AI provider. Use auto to follow canopy.ai.fallbackOrder"
+          "description": "Preferred [[clis]] name from ~/.canopy/config.toml or auto to follow the fallback order."
         },
         "canopy.ai.autoFallback": {
           "type": "boolean",
@@ -203,17 +198,13 @@
         "canopy.ai.fallbackOrder": {
           "type": "array",
           "items": {
-            "type": "string",
-            "enum": [
-              "cursor",
-              "codex"
-            ]
+            "type": "string"
           },
           "default": [
             "cursor",
             "codex"
           ],
-          "description": "Provider priority order used for auto mode and fallback"
+          "description": "Priority for auto and fallback. Use [[clis]] names from ~/.canopy/config.toml. Unknown names are ignored."
         },
         "canopy.ai.timeoutMs": {
           "type": "number",
@@ -326,6 +317,11 @@
     "esbuild": "^0.24.0",
     "eslint": "^9.16.0",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8",
+    "@types/shell-quote": "^1.7.5"
+  },
+  "dependencies": {
+    "shell-quote": "^1.8.3",
+    "smol-toml": "^1.4.2"
   }
 }

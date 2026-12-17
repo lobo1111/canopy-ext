@@ -1,3 +1,4 @@
+import { HeadlessCliProvider } from "./headlessCliProvider";
 import { EventEmitter } from "events";
 import type * as vscode from "vscode";
 import type {
@@ -8,7 +9,7 @@ import type {
   ChatScope,
 } from "@shared/protocol";
 import type { Logger } from "../../output/logger";
-import { listModelsForProvider, selectedModelForConfig } from "./modelCatalog";
+import { listModelsForProvider, modelTarget } from "./modelCatalog";
 import {
   getFreshCacheEntry,
   MODEL_CACHE_TTL_MS,
@@ -29,6 +30,8 @@ import type {
 import { AiDisabledError, AiUnavailableError } from "./types";
 
 export class ProviderRouter {
+  private modelRevision = 0;
+  private readonly adapters = new Map<string, AiProvider>();
   private readonly providers = new Map<string, AiProvider>();
   private readonly emitter = new EventEmitter();
   private config: AiConfig;
@@ -52,9 +55,10 @@ export class ProviderRouter {
     private readonly globalState?: vscode.Memento,
   ) {
     for (const provider of providers) {
-      this.providers.set(provider.id, provider);
+      this.adapters.set(provider.id, provider);
     }
     this.config = initialConfig;
+    this.reconcile();
     this.cwdResolver = cwdResolver ?? (() => process.cwd());
     if (this.globalState) {
       this.modelCache = readModelCache(this.globalState);
@@ -81,33 +85,53 @@ export class ProviderRouter {
   }
 
   register(provider: AiProvider): void {
-    this.providers.set(provider.id, provider);
+    this.adapters.set(provider.id, provider);
+    this.reconcile();
     this.emitStatus();
+  }
+
+  private reconcile(): void {
+    this.providers.clear();
+    this.availability = new Map();
+    for (const [id, cli] of this.config.providers) {
+      const adapter = this.adapters.get(id);
+      if (adapter) this.providers.set(id, adapter);
+      else if (id !== "cursor" && id !== "codex") {
+        this.providers.set(id, new HeadlessCliProvider(id, cli));
+      }
+    }
   }
 
   updateConfig(config: AiConfig): void {
-    const providerChanged = config.provider !== this.config.provider;
+    const previous = modelTarget(this.config);
+    const target = modelTarget(config);
+    if (previous !== target || (target && this.config.providers.get(target)?.command !== config.providers.get(target)?.command)) {
+      this.modelRevision++;
+      this.refreshInFlight = undefined;
+      this.modelsProviderKey = undefined;
+      this.models = [];
+      this.modelsError = undefined;
+      this.modelsLoading = false;
+    }
     this.config = config;
-    if (!config.enabled) {
-      this.activeProviderId = undefined;
-      this.notice = "AI is disabled in Canopy settings.";
-    } else {
-      this.notice = undefined;
-    }
+    this.reconcile();
+    this.activeProviderId = undefined;
+    this.notice = undefined;
     this.emitStatus();
-    if (providerChanged || !this.modelsProviderKey) {
-      void this.refreshModels();
-    }
+    void this.refreshModels();
   }
 
   getStatus(): AiProviderStatus {
-    const selectedModel = selectedModelForConfig(this.config);
+    const target = modelTarget(this.config);
+    const selectedModel = target ? this.config.providers.get(target)?.model ?? "" : "";
     return {
       enabled: this.config.enabled,
       configuredProvider: this.config.provider,
       activeProvider: this.activeProviderId,
       autoFallback: this.config.autoFallback,
-      notice: this.notice,
+      notice: [this.config.notice, this.notice].filter(Boolean).join(" ") || undefined,
+      modelTarget: target,
+      modelRevision: this.modelRevision,
       selectedModel,
       providers: this.buildProviderOptions(),
       models: ensureSelectedModelOption(this.models, selectedModel),
@@ -121,9 +145,24 @@ export class ProviderRouter {
     return () => this.emitter.off("status", listener);
   }
 
+  private async refreshAvailability(): Promise<void> {
+    const availability = this.availability;
+    await Promise.all([...this.providers.values()].map(async provider => {
+      if (!this.isProviderConfigEnabled(provider.id)) return;
+      try {
+        availability.set(provider.id, await provider.isAvailable());
+      } catch {
+        availability.set(provider.id, false);
+      }
+    }));
+    if (availability === this.availability) this.emitStatus();
+  }
+
   async refreshModels(force = false): Promise<void> {
-    const target = this.modelSourceProvider();
-    const command = this.config[target].command;
+    if (this.config.enabled) void this.refreshAvailability();
+    const target = modelTarget(this.config);
+    if (!target) return;
+    const command = this.config.providers.get(target)!.command;
     const key = `${target}:${command}`;
 
     if (!force) {
@@ -148,11 +187,12 @@ export class ProviderRouter {
     this.modelsError = undefined;
     this.emitStatus();
 
+    const revision = this.modelRevision;
     this.refreshInFlight = (async () => {
       try {
-        await this.refreshAvailability();
         const cwd = this.cwdResolver({ kind: "general" });
         const models = await listModelsForProvider(target, this.config, cwd);
+        if (revision !== this.modelRevision) return;
         this.models = models;
         this.modelsProviderKey = key;
         this.modelsError = undefined;
@@ -169,18 +209,21 @@ export class ProviderRouter {
           `Cached ${models.length} models for ${target} (TTL ${MODEL_CACHE_TTL_MS}ms)`,
         );
       } catch (err) {
+        if (revision !== this.modelRevision) return;
         this.modelsError = err instanceof Error ? err.message : String(err);
         this.logger.warn("Failed to refresh AI models", this.modelsError);
         // Keep serving stale cache if fetch fails.
         const stale = this.modelCache[target];
-        if (stale?.models?.length) {
+        if (stale?.command === command && stale.models?.length) {
           this.models = stale.models;
           this.modelsProviderKey = key;
         }
       } finally {
-        this.modelsLoading = false;
-        this.refreshInFlight = undefined;
-        this.emitStatus();
+        if (revision === this.modelRevision) {
+          this.modelsLoading = false;
+          this.refreshInFlight = undefined;
+          this.emitStatus();
+        }
       }
     })();
 
@@ -188,21 +231,15 @@ export class ProviderRouter {
   }
 
   async setProvider(provider: AiProviderChoice): Promise<void> {
-    this.config = { ...this.config, provider };
-    this.hydrateModelsFromCache();
-    this.emitStatus();
-    await this.refreshModels(false);
+    if (provider !== "auto" && !this.config.providers.has(provider)) return;
+    this.updateConfig({ ...this.config, provider });
+    await this.refreshInFlight;
   }
 
   async setModel(model: string): Promise<void> {
-    const target = this.modelSourceProvider();
-    this.config = {
-      ...this.config,
-      [target]: {
-        ...this.config[target],
-        model,
-      },
-    };
+    const target = modelTarget(this.config);
+    if (!target) return;
+    this.config.providers.get(target)!.model = model;
     this.emitStatus();
   }
 
@@ -262,8 +299,9 @@ export class ProviderRouter {
       }
 
       const provider = candidates[index];
+      const availability = this.availability;
       const available = await provider.isAvailable();
-      this.availability.set(provider.id, available);
+      availability.set(provider.id, available);
       if (!available) {
         const reason = `${provider.label} CLI is not available`;
         failures.push({ providerId: provider.id, reason });
@@ -304,48 +342,13 @@ export class ProviderRouter {
     throw new AiUnavailableError(formatFailures(failures), failures);
   }
 
-  private modelSourceProvider(): AiProviderId {
-    if (this.config.provider === "cursor" || this.config.provider === "codex") {
-      return this.config.provider;
-    }
-    for (const id of this.config.fallbackOrder) {
-      if (this.isProviderConfigEnabled(id)) {
-        return id;
-      }
-    }
-    return "cursor";
-  }
-
   private buildProviderOptions(): AiProviderOption[] {
-    return [
-      {
-        id: "auto",
-        label: "Auto",
-        available: this.config.cursor.enabled || this.config.codex.enabled,
-      },
-      {
-        id: "cursor",
-        label: "Cursor",
-        available:
-          this.config.cursor.enabled && (this.availability.get("cursor") ?? true),
-      },
-      {
-        id: "codex",
-        label: "Codex",
-        available:
-          this.config.codex.enabled && (this.availability.get("codex") ?? true),
-      },
-    ];
-  }
-
-  private async refreshAvailability(): Promise<void> {
-    for (const provider of this.providers.values()) {
-      try {
-        this.availability.set(provider.id, await provider.isAvailable());
-      } catch {
-        this.availability.set(provider.id, false);
-      }
-    }
+    const options = Array.from(this.config.providers, ([id, cli]) => ({
+      id,
+      label: cli.label,
+      available: cli.enabled && (this.availability.get(id) ?? true),
+    }));
+    return [{ id: "auto", label: "Auto", available: options.some(p => p.available) }, ...options];
   }
 
   private buildCandidateOrder(): AiProvider[] {
@@ -375,18 +378,13 @@ export class ProviderRouter {
   }
 
   private isProviderConfigEnabled(id: AiProviderId): boolean {
-    if (id === "cursor") {
-      return this.config.cursor.enabled;
-    }
-    if (id === "codex") {
-      return this.config.codex.enabled;
-    }
-    return false;
+    return this.config.providers.get(id)?.enabled ?? false;
   }
 
   private hydrateModelsFromCache(): void {
-    const target = this.modelSourceProvider();
-    const command = this.config[target].command;
+    const target = modelTarget(this.config);
+    if (!target) return;
+    const command = this.config.providers.get(target)!.command;
     const cached = getFreshCacheEntry(this.modelCache, target, command);
     if (!cached) {
       return;

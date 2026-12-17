@@ -16,10 +16,12 @@ export async function listModelsForProvider(
   config: AiConfig,
   cwd: string,
 ): Promise<AiModelOption[]> {
+  const cli = config.providers.get(provider);
+  if (!cli?.enabled) return [];
   if (provider === "cursor") {
-    return listCursorModels(config.cursor.command, cwd);
+    return listCursorModels(cli.command, cwd);
   }
-  return listCodexModels();
+  return provider === "codex" ? listCodexModels() : [];
 }
 
 async function listCursorModels(
@@ -74,21 +76,11 @@ export function parseCursorModels(output: string): AiModelOption[] {
   return models;
 }
 
-export function selectedModelForConfig(config: AiConfig): string {
-  if (config.provider === "codex") {
-    return config.codex.model;
-  }
-  if (config.provider === "cursor") {
-    return config.cursor.model;
-  }
-  // auto: prefer first enabled provider's model
-  for (const id of config.fallbackOrder) {
-    if (id === "cursor" && config.cursor.enabled) {
-      return config.cursor.model;
-    }
-    if (id === "codex" && config.codex.enabled) {
-      return config.codex.model;
-    }
-  }
-  return config.cursor.model || config.codex.model;
+export function modelTarget(config: AiConfig): string | undefined {
+  if (!config.enabled) return undefined;
+  const id = config.provider === "auto"
+    ? config.fallbackOrder.find(name => config.providers.get(name)?.enabled)
+    : config.provider;
+  return (id === "cursor" || id === "codex") && config.providers.get(id)?.enabled
+    ? id : undefined;
 }

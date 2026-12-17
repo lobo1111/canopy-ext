@@ -25,31 +25,12 @@ function baseConfig(overrides: Partial<AiConfig> = {}): AiConfig {
     autoFallback: true,
     fallbackOrder: ["cursor", "codex"],
     timeoutMs: 5_000,
-    cursor: {
-      enabled: true,
-      command: "agent",
-      model: "",
-      extraArgs: [],
-    },
-    codex: {
-      enabled: true,
-      command: "codex",
-      model: "",
-      extraArgs: [],
-    },
+    providers: new Map(["cursor", "codex"].map(id => [id, {
+      label: id, command: id, enabled: true, model: "", extraArgs: [],
+      headlessWords: [], yoloWords: [], modelFlag: "", cwdFlag: "",
+    }])),
   };
-  return {
-    ...base,
-    ...overrides,
-    cursor: {
-      ...base.cursor,
-      ...(overrides.cursor ?? {}),
-    },
-    codex: {
-      ...base.codex,
-      ...(overrides.codex ?? {}),
-    },
-  };
+  return { ...base, ...overrides };
 }
 
 function fakeProvider(
@@ -93,8 +74,7 @@ describe("ProviderRouter", () => {
     const router = new ProviderRouter(
       [fakeProvider("cursor"), fakeProvider("codex")],
       baseConfig({
-        cursor: { enabled: false, command: "agent", model: "", extraArgs: [] },
-        codex: { enabled: false, command: "codex", model: "", extraArgs: [] },
+        providers: new Map([...baseConfig().providers].map(([id, cli]) => [id, { ...cli, enabled: false }])),
       }),
       mockLogger(),
     );
@@ -297,4 +277,37 @@ it("keeps the native picker and Auto order independent of the shell probe", asyn
   const result = await router.complete({ messages: [], tools: [], scope: { kind: "general" } });
   expect(calls).toEqual(["cursor", "codex"]);
   expect(result.providerId).toBe("codex");
+});
+
+it("drops stale model suggestions when the configured binary changes", async () => {
+  const catalog = await import("../../src/services/ai/modelCatalog");
+  let finish!: (models: { id: string; label: string }[]) => void;
+  const spy = vi.spyOn(catalog, "listModelsForProvider")
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue([{ id: "new", label: "New" }]);
+  try {
+    const router = new ProviderRouter([fakeProvider("cursor")], baseConfig(), mockLogger());
+    const pending = router.refreshModels();
+    const next = baseConfig();
+    next.providers.get("cursor")!.command = "/fixture/replacement";
+    router.updateConfig(next);
+    await router.refreshModels();
+    finish([{ id: "old", label: "Old" }]);
+    await pending;
+    expect(router.getStatus().models).toEqual([{ id: "new", label: "New" }]);
+    expect(router.getStatus().modelRevision).toBe(1);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it("keeps a config warning after a successful custom turn and removes unloaded options", async () => {
+  const config = baseConfig({ fallbackOrder: ["custom"], notice: "missing example" });
+  config.providers = new Map([["custom", { ...config.providers.get("cursor")!, label: "My CLI" }]]);
+  const router = new ProviderRouter([fakeProvider("custom")], config, mockLogger());
+  expect((await router.complete({ messages: [], tools: [] })).providerId).toBe("custom");
+  expect(router.getStatus().notice).toBe("missing example");
+  expect(router.getStatus().modelTarget).toBeUndefined();
+  router.updateConfig({ ...config, providers: new Map(), fallbackOrder: [] });
+  expect(router.getStatus().providers.map(p => p.id)).toEqual(["auto"]);
 });
