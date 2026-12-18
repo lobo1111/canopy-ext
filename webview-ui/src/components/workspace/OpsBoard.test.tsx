@@ -1,3 +1,4 @@
+import { ProjectOverview } from "../ProjectOverview";
 import { queueProcessor, queueRemovalBlockReason } from "@shared/protocol";
 import { BacklogTab } from "./BacklogTab";
 import { GraphTab } from "./GraphTab";
@@ -144,7 +145,16 @@ it("opens Dashboard with Backlog and Queue only — no Graphs UI", () => {
   expect(html).toMatch(/role="tab"[^>]*>Primary<\/button>/);
   expect(backlog).toContain('draggable="true"');
   expect(html).not.toContain("kpi");
-  expect(html).toContain("· Queue");
+  for (const markup of [html, renderToStaticMarkup(<ProjectOverview overview={overview} />)]) {
+    const header = markup.match(/<header class="(?:workspace|overview)-header".*?<\/header>/s)?.[0];
+    expect(header).toContain(overview.name);
+    expect(header).toContain(overview.status);
+    expect(header).toContain(overview.projectHash);
+    expect(header).toContain("Refresh");
+    expect(header).not.toMatch(/overview-meta|· Queue/);
+    expect(header).not.toContain(overview.path);
+    expect(header).not.toContain(overview.daemonLabel);
+  }
   expect(html).not.toContain("<strong>Primary</strong>");
   expect(html).not.toMatch(/queue <code>Primary<\/code>/);
   expect(html).toContain('aria-label="Start queue"');

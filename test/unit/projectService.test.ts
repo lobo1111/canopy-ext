@@ -72,6 +72,36 @@ describe("ProjectService", () => {
     await service.refresh();
   });
 
+  it("timestamps only completed successful pulls, including recovery", async () => {
+    const fresh = new ProjectService(mockLogger(), client, 60_000);
+    const states: boolean[] = [];
+    fresh.onRefreshStateChanged(() => states.push(fresh.isRefreshing()));
+    vi.mocked(client.status).mockResolvedValueOnce({ connected: false });
+    await fresh.refresh();
+    expect(fresh.getLastSuccessfulRefreshAt()).toBeUndefined();
+
+    const clock = vi.spyOn(Date, "now").mockReturnValue(100);
+    try {
+      const pull = fresh.refresh();
+      expect(fresh.getLastSuccessfulRefreshAt()).toBeUndefined();
+      clock.mockReturnValue(200);
+      await Promise.all([pull, fresh.refresh()]);
+      expect(states).toEqual([true, false, true, false]);
+      expect(fresh.getLastSuccessfulRefreshAt()).toBe(200);
+      clock.mockReturnValue(300);
+      vi.mocked(client.listGraphs).mockRejectedValueOnce(new Error("read failed"));
+      await fresh.refresh();
+      expect(fresh.getLastSuccessfulRefreshAt()).toBe(200);
+      vi.mocked(client.status).mockResolvedValueOnce({ connected: false });
+      await fresh.refresh();
+      expect(fresh.getLastSuccessfulRefreshAt()).toBe(200);
+      await fresh.refreshAfterWrite();
+      expect(fresh.getLastSuccessfulRefreshAt()).toBe(300);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("aggregates direct and graph-linked specs per project", () => {
     const alpha = service.getProject("aaa");
     expect(alpha?.counts).toEqual({

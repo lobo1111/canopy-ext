@@ -26,6 +26,7 @@ export class ProjectService {
   private connectionError: string | undefined;
   private daemonStatus: DaemonStatus | undefined;
   private pollTimer: NodeJS.Timeout | undefined;
+  private lastSuccessfulRefreshAt?: number;
   private refreshPending = false;
   private refreshInFlight: Promise<void> | undefined;
   private disposed = false;
@@ -117,6 +118,19 @@ export class ProjectService {
     return () => this.emitter.off("connection", listener);
   }
 
+  getLastSuccessfulRefreshAt(): number | undefined {
+    return this.lastSuccessfulRefreshAt;
+  }
+
+  isRefreshing(): boolean {
+    return this.refreshInFlight !== undefined;
+  }
+
+  onRefreshStateChanged(listener: () => void): () => void {
+    this.emitter.on("refreshState", listener);
+    return () => this.emitter.off("refreshState", listener);
+  }
+
   async refresh(): Promise<void> {
     if (this.disposed) {
       return;
@@ -128,7 +142,9 @@ export class ProjectService {
     this.refreshPending = false;
     this.refreshInFlight = this.doRefresh().finally(() => {
       this.refreshInFlight = undefined;
+      this.emitter.emit("refreshState");
     });
+    this.emitter.emit("refreshState");
     return this.refreshInFlight;
   }
 
@@ -191,6 +207,7 @@ export class ProjectService {
         ...record,
         counts: countsForProject(record, specs, graphs),
       }));
+      this.lastSuccessfulRefreshAt = Date.now();
 
       if (connectionChanged) {
         this.emitter.emit("connection");

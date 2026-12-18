@@ -124,8 +124,6 @@ function ProjectPanel({
     if (specId) requestSpecDetail?.(overview.projectHash, specId);
   };
 
-  const hasQueues = overview.queues.length > 0;
-
   const backlog = (
     <BacklogTab onChangeQueue={onChangeQueue} actions={actions} update={update} embedded={tab === "dashboard"} overview={overview} onOpenSpec={selectSpec} sort={backlogSort}
       selectedSpecId={selectedSpecId} detail={specDetail} loading={tabLoading?.specDetail}
@@ -162,11 +160,6 @@ function ProjectPanel({
             Refresh
           </button>
         </div>
-        <p className="overview-meta">
-          <code>{overview.path}</code>
-          <span> · {overview.daemonLabel}</span>
-          {tab === "dashboard" && hasQueues ? <span>{" "}· Queue</span> : null}
-        </p>
       </header>
 
       <nav className="workspace-tabs" aria-label="Workspace views">

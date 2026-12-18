@@ -100,16 +100,6 @@ textarea {
   gap: 8px;
 }
 
-.overview-meta {
-  margin: 6px 0 0;
-  color: var(--canopy-description);
-  font-size: 0.9em;
-}
-
-.overview-meta code {
-  font-family: var(--vscode-editor-font-family, monospace);
-}
-
 .overview-section h2 {
   margin: 0 0 8px;
   font-size: 1rem;

@@ -23,10 +23,8 @@ export function ProjectOverview({ overview, loading }: ProjectOverviewProps) {
 
   const {
     name,
-    path,
     projectHash,
     status,
-    daemonLabel,
     callout,
     counts,
     specs,
@@ -57,10 +55,6 @@ export function ProjectOverview({ overview, loading }: ProjectOverviewProps) {
             Refresh
           </button>
         </div>
-        <p className="overview-meta">
-          <code>{path}</code>
-          <span> · {daemonLabel}</span>
-        </p>
         {callout ? <div className={`callout tone-${calloutTone(status)}`}>{callout}</div> : null}
       </header>
 

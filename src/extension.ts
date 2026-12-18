@@ -25,6 +25,7 @@ import { buildSkillContext } from "./skills/skillContext";
 import { ActionRegistry } from "./tools/actionRegistry";
 import { CanopyTreeDataProvider } from "./views/tree/canopyTreeDataProvider";
 import { ChatWebviewViewProvider } from "./views/webview/chatWebviewViewProvider";
+import { createCanopyStatusBar } from "./views/statusBar/canopyStatusBar";
 import { WebviewPanelManager } from "./views/webview/webviewPanelManager";
 
 let chatStorage: ChatStorage | undefined;
@@ -215,6 +216,7 @@ export function activate(context: vscode.ExtensionContext): void {
     bindProjectChat(project);
   });
 
+  context.subscriptions.push(createCanopyStatusBar(projects, panelManager));
   projects.start();
 
   context.subscriptions.push(
