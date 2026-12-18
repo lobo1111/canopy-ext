@@ -18,8 +18,13 @@ it("stacks Queue over independently scrolling Backlog at every width", () => {
 it("scrolls linked cards horizontally with vertical drop markers", () => {
   expect(css).toMatch(/\.queue-strip\s*\{[^}]*overflow-x: auto/);
   expect(css).toMatch(/\.queue-strip ol\s*\{[^}]*display: flex;[^}]*flex-wrap: nowrap/);
-  expect(css).toMatch(/\.queue-strip li\s*\{[^}]*flex: 0 0 \d+px/);
-  expect(css).toMatch(/\.queue-link\s*\{[^}]*border-top: 1px solid var\(--canopy-border\)/);
+  expect(css).toMatch(/\.queue-strip ol\s*\{[^}]*gap: 20px/);
+  const cardFlex = css.match(/\.ops-target \.queue-strip li\s*\{[^}]*flex: 0 0 (\d+)px/);
+  expect(cardFlex?.[1]).toBeDefined();
+  const cardBasis = Number(cardFlex![1]);
+  expect(cardBasis).toBeLessThanOrEqual(160);
+  expect(cardBasis).toBe(152);
+  expect(css).toMatch(/\.queue-link\s*\{[^}]*width: 21px;[^}]*border-top: 1px solid var\(--canopy-border\)/);
   expect(css).toContain("inset 2px 0 var(--vscode-focusBorder)");
   expect(css).toContain("inset -2px 0 var(--vscode-focusBorder)");
   expect(css).toMatch(/forced-colors: active[^@]*border-left: 2px solid Highlight[^@]*border-right: 2px solid Highlight/);
