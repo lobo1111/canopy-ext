@@ -75,6 +75,22 @@ it("rejects malformed, stale, unrelated and unbound writes", async () => {
   expect(client.reorderQueue).not.toHaveBeenCalled();
 });
 
+it("refuses add when queueId is absent from visible overview queues", async () => {
+  const { drop, client, committed } = setup();
+  const change = { ...drop("new", 0), queueId: "hidden" };
+  const snapshot = {
+    projectHash: "p",
+    queues: [],
+    hiddenQueues: [{ id: "hidden", name: "Hidden" }],
+    selectedQueueId: "hidden",
+    members: [{ id: "a", name: "a", status: "pending" }],
+    graphs: [{ id: "g", name: "Build", status: "idle", blocked: false, queueId: "hidden" }],
+    specs: [{ id: "new", name: "New", status: "pending" }],
+  } as unknown as ProjectOverviewSnapshot;
+  await expect(applyQueueChange(client, snapshot, change, committed)).rejects.toThrow(/unavailable/i);
+  expect(client.queueAddSpec).not.toHaveBeenCalled();
+});
+
 it("preserves confirmed rows on refusal and reports partial add success", async () => {
   const { drop, apply, client, snapshot } = setup();
   client.reorderQueue.mockRejectedValue(new Error("refused"));

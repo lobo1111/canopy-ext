@@ -69,6 +69,8 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
           update = { ...submissions().at(-1), pending:false, error:ok ? undefined : "Refused" };
           render();
         }
+        // Bound queueId "hidden" stays for membership display only — never an enqueue destination.
+        check([...picker.options].every(option => option.value !== "hidden"), "hidden queue absent from picker");
         check(picker.nextElementSibling === add && picker.value === graph.queueId && picker.options.length === 2, "queue default");
         choose("b");
         click(add);

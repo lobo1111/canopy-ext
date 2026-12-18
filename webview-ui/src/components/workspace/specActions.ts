@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer } from "react";
 import {
-  selectedQueue, type QueueRequest, buildSpecActionRequest,
+  selectedQueue, enqueueRefuseReason, type QueueRequest, buildSpecActionRequest,
   type ExtToWebviewMessage, type ProjectOverviewSnapshot, type QueueUpdate, type SpecRunGraphOption,
 } from "@shared/protocol";
 import { postMessage } from "../../vscodeApi";
@@ -74,6 +74,17 @@ export function queueLabel(queues: ProjectOverviewSnapshot["queues"], queue: Pro
     ? name + " · " + queue.id.slice(0, 8) : name;
 }
 
+/** Graph-scoped enqueue eligibility: destination must appear in overview.queues. */
+export function graphQueue(
+  overview: Pick<ProjectOverviewSnapshot, "queues" | "hiddenQueues">,
+  graph?: SpecRunGraphOption,
+) {
+  const queueId = graph?.queueId;
+  if (!queueId) return { disabled: false as const, reason: undefined };
+  const reason = enqueueRefuseReason(overview, queueId);
+  return reason ? { disabled: true as const, reason } : { disabled: false as const, reason: undefined };
+}
+
 export function dashboardQueue(overview: ProjectOverviewSnapshot, update?: QueueUpdate, change?: (request: QueueRequest) => void) {
   const tab = selectedQueue(overview);
   const pending = update?.pending && update.projectHash === overview.projectHash;
@@ -86,8 +97,9 @@ export function dashboardQueue(overview: ProjectOverviewSnapshot, update?: Queue
 
   return (id: string, actions: SpecActions, queueId = tab?.id) => {
     const queue = queueId ? destinations.get(queueId) : undefined;
+    const hiddenReason = queueId && !queue ? enqueueRefuseReason(overview, queueId) : undefined;
     const reason = overview.status === "offline" ? "Canopy daemon unreachable. Use Refresh to retry."
-      : !queue ? "No visible queues. Create a queue to add specs."
+      : !queue ? (hiddenReason ?? "No visible queues. Create a queue to add specs.")
       : overview.graphsUnavailable ? "Queue bindings unavailable. Refresh to retry."
       : !queue.expected || overview.queueError ? "Queue membership unavailable. Refresh to retry."
       : pending || overview.clearingId ? "Updating queue…" : undefined;

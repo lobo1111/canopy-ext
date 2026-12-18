@@ -3,13 +3,16 @@ import {
   chatParentKey,
   chatScopeKey,
   effectiveGraphStatus,
+  enqueueRefuseReason,
   isBusyGraphStatus,
   isDoneSpec,
   isFailedSpec,
   isExtToWebviewMessage,
+  isProjectEnqueueDestination,
   isStatusRefusal,
   isTerminalSpec,
   isWebviewToExtMessage,
+  PROJECT_HIDDEN_QUEUE_REASON,
   withChatId,
 } from "../../shared/protocol";
 
@@ -74,5 +77,17 @@ describe("protocol", () => {
     expect(isStatusRefusal("connection failed")).toBe(false);
     expect(isStatusRefusal("HTTP status 503")).toBe(false);
     expect(isStatusRefusal("daemon down")).toBe(false);
+  });
+
+  it("FIX-24: enqueue destination matches visible overview.queues only", () => {
+    const snapshot = {
+      queues: [{ id: "visible", name: "Visible" }],
+      hiddenQueues: [{ id: "hidden", name: "Hidden" }],
+    };
+    expect(isProjectEnqueueDestination(snapshot, "visible")).toBe(true);
+    expect(isProjectEnqueueDestination(snapshot, "hidden")).toBe(false);
+    expect(enqueueRefuseReason(snapshot, "visible")).toBeUndefined();
+    expect(enqueueRefuseReason(snapshot, "hidden")).toBe(PROJECT_HIDDEN_QUEUE_REASON);
+    expect(enqueueRefuseReason(snapshot, "unknown")).toMatch(/Refresh/i);
   });
 });

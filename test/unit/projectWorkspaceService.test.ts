@@ -227,7 +227,7 @@ describe("ProjectWorkspaceService", () => {
     const projects = {
       getProject: vi.fn(() => undefined),
     } as unknown as ProjectService;
-    const service = new ProjectWorkspaceService(client, projects, mockLogger());
+    const service = new ProjectWorkspaceService(client, projects, mockLogger(), { getOverview: vi.fn() } as never);
     expect(await service.getKnowledge("missing")).toBeUndefined();
     expect(await service.getSpecDetail("missing", "s1")).toBeUndefined();
   });
@@ -254,7 +254,7 @@ describe("ProjectWorkspaceService", () => {
       })),
     } as unknown as ProjectService;
 
-    const service = new ProjectWorkspaceService(client, projects, mockLogger());
+    const service = new ProjectWorkspaceService(client, projects, mockLogger(), { getOverview: vi.fn() } as never);
     const knowledge = await service.getKnowledge("h1");
     expect(knowledge?.entries).toHaveLength(1);
     expect(knowledge?.entries[0].tags).toContain("fact");
@@ -289,7 +289,7 @@ describe("ProjectWorkspaceService", () => {
       })),
     } as unknown as ProjectService;
 
-    const service = new ProjectWorkspaceService(client, projects, mockLogger());
+    const service = new ProjectWorkspaceService(client, projects, mockLogger(), { getOverview: vi.fn() } as never);
     const detail = await service.getSpecDetail("h1", "s1");
     expect(detail?.code).toBe("FEAT-1");
     expect(detail?.sections).toHaveLength(2);
@@ -309,6 +309,7 @@ it("distinguishes empty context from failure and retries full knowledge", async 
     { getProjectContext } as unknown as CanopyClient,
     { getProject: (workdir_hash: string) => ({ workdir_hash }) } as unknown as ProjectService,
     mockLogger(),
+    { getOverview: vi.fn() } as never,
   );
   const empty = await service.getKnowledge("a1b2c3d4");
   expect(empty?.entries).toEqual([]);
@@ -330,6 +331,7 @@ it("revalidates registration, ownership, snapshot and panel before deleting", as
   const getProject = vi.fn().mockReturnValue({ workdir_hash: hash });
   const service = new ProjectWorkspaceService(
     { getProjectContext, deleteKnowledgeEntry } as never, { getProject } as never, mockLogger(),
+    { getOverview: vi.fn() } as never,
   );
   const entry = (await service.getKnowledge(hash))!.entries[0];
   const remove = (live = true) => service.removeKnowledgeEntry(hash, entry, () => live);

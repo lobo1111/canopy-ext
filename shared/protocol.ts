@@ -234,6 +234,32 @@ export function selectedQueue(snapshot: ProjectOverviewSnapshot) {
     : snapshot.queues.find(q => q.id === snapshot.selectedQueueId);
 }
 
+/** Exact refuse copy when enqueue targets a project-hidden queue. */
+export const PROJECT_HIDDEN_QUEUE_REASON = "Queue hidden from this project";
+
+/** Enqueue destination iff the id appears in the project's visible overview queues. */
+export function isProjectEnqueueDestination(
+  snapshot: Pick<ProjectOverviewSnapshot, "queues">,
+  queueId: string,
+): boolean {
+  return snapshot.queues.some(queue => queue.id === queueId);
+}
+
+/**
+ * Why `queueId` cannot be an enqueue destination.
+ * Hide wording only when the id is in `hiddenQueues`; unknown ids get refresh copy.
+ */
+export function enqueueRefuseReason(
+  snapshot: Pick<ProjectOverviewSnapshot, "queues" | "hiddenQueues">,
+  queueId: string,
+): string | undefined {
+  if (isProjectEnqueueDestination(snapshot, queueId)) return;
+  if (snapshot.hiddenQueues.some(queue => queue.id === queueId)) {
+    return PROJECT_HIDDEN_QUEUE_REASON;
+  }
+  return "Queue unavailable. Refresh and try again.";
+}
+
 export function hideQueueBlockReason(snapshot: ProjectOverviewSnapshot) {
   const queue = selectedQueue(snapshot);
   if (!queue || snapshot.queueError || snapshot.status === "offline" ||

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectOverviewSnapshot } from "@shared/protocol";
+import { PROJECT_HIDDEN_QUEUE_REASON } from "@shared/protocol";
 import * as api from "../../vscodeApi";
-import { dashboardQueue, SpecActions } from "./specActions";
+import { dashboardQueue, graphQueue, SpecActions } from "./specActions";
 
 const snapshot: ProjectOverviewSnapshot = {
   projectHash: "p", name: "Test", path: "/test", status: "active", daemonLabel: "ok", updatedAt: 1,
@@ -119,4 +120,29 @@ it("checks membership and expected order only for the chosen visible destination
   row("First", actions, "b").add();
   expect(change.mock.calls).toEqual([[{ action: "add", specId: "First", queueId: "b", projectHash: "p",
     expected: ["terminal", "a"], beforeSpecId: null, requestId: expect.any(String) }]]);
+});
+
+it("refuses a forced project-hidden destination with the hide reason and no posts", () => {
+  const change = vi.fn();
+  const post = vi.spyOn(api, "postMessage").mockImplementation(() => {});
+  const actions = new SpecActions("p", () => {});
+  const overview = {
+    ...snapshot,
+    queues: snapshot.queues,
+    hiddenQueues: [{ id: "hidden", name: "Hidden" }],
+    otherQueueMemberIds: { hidden: [] },
+  };
+  const row = dashboardQueue(overview, undefined, change)("z", actions, "hidden");
+  expect(row.disabled).toBe(true);
+  expect(row.hint).toBe(PROJECT_HIDDEN_QUEUE_REASON);
+  row.add();
+  expect(change).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+
+  const gate = graphQueue(overview, { ...snapshot.graphs[0], queueId: "hidden", busy: false });
+  expect(gate.disabled).toBe(true);
+  expect(gate.reason).toBe(PROJECT_HIDDEN_QUEUE_REASON);
+
+  const visible = graphQueue(overview, { ...snapshot.graphs[0], busy: false });
+  expect(visible.disabled).toBe(false);
 });

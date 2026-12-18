@@ -25,7 +25,8 @@ function setup() {
   };
   const refreshAfterWrite = vi.fn();
   const projects = { refreshAfterWrite, getProject: () => ({ path: "/project" }) } as never;
-  const service = new ProjectWorkspaceService(client as never, projects, {} as never);
+  const overview = { getOverview: vi.fn().mockResolvedValue({ queues: [{ id: "r" }], hiddenQueues: [] }) };
+  const service = new ProjectWorkspaceService(client as never, projects, {} as never, overview as never);
   const host = new WebviewPanelManager({} as never, projects, {} as never, service, {} as never);
   const post = vi.fn();
   host["panels"].set("p", { itemId: "p", messenger: { post } } as never);

@@ -85,6 +85,7 @@ export async function applyQueueChange(
   const { queueId, specId, action } = change;
   const ids = snapshot.members?.map(m => m.id);
   if (!validChange(change, snapshot.projectHash) || selectedQueue(snapshot)?.id !== queueId ||
+      !snapshot.queues.some(queue => queue.id === queueId) ||
       snapshot.queueError || !ids) {
     throw new Error("Queue changed or unavailable. Refresh and try again.");
   }

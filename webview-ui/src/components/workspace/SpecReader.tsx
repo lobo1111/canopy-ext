@@ -9,7 +9,7 @@ import type {
 import {
   resolveSpecActionState,
 } from "@shared/protocol";
-import { useSpecActions, type SpecActions } from "./specActions";
+import { graphQueue, useSpecActions, type SpecActions } from "./specActions";
 import {
   CollapsibleSection,
   EmptyState,
@@ -20,7 +20,8 @@ import {
 interface SpecReaderProps {
   dashboardAdd?: { pending: boolean; disabled: boolean; destination?: string; add(): void; hint: string };
   specId: string;
-  overview: Pick<ProjectOverviewSnapshot, "projectHash">;
+  overview: Pick<ProjectOverviewSnapshot, "projectHash" | "queues"> &
+    Partial<Pick<ProjectOverviewSnapshot, "hiddenQueues">>;
   onRetry?: () => void;
   detail?: SpecDetail;
   loading?: boolean;
@@ -66,14 +67,27 @@ export function SpecReader({
   }, [status, ready]);
 
   const actionState = resolveSpecActionState(selectedGraph, pending);
-  const runDisabled = actionState.runDisabled;
-  const queueDisabled = dashboardAdd?.disabled ?? actionState.queueDisabled;
+  const graphGate = graphQueue(
+    { queues: overview.queues, hiddenQueues: overview.hiddenQueues ?? [] },
+    selectedGraph,
+  );
+  // Hide beats busy/pending for the eligibility hint.
+  const hideReason = graphGate.disabled ? graphGate.reason : undefined;
+  const runDisabled = !!hideReason || actionState.runDisabled;
+  const queueDisabled = dashboardAdd
+    ? dashboardAdd.disabled
+    : !!hideReason || actionState.queueDisabled;
   const eligibilityHint =
+    hideReason ??
     actionState.hint ??
     (graphs.length === 0 ? "No graphs in this project" : undefined);
+  const actionTitle = hideReason ?? dashboardAdd?.hint;
 
   const postAction = (action: ActionKind) => {
     if (!detail || pending) {
+      return;
+    }
+    if (hideReason && (action === "run" || !dashboardAdd)) {
       return;
     }
     setStatus(undefined);
@@ -145,6 +159,7 @@ export function SpecReader({
                     type="button"
                     className="btn"
                     disabled={runDisabled}
+                    title={hideReason}
                     aria-label={`Run now ${specLabel}`}
                     onClick={() => postAction("run")}
                   >
@@ -155,7 +170,7 @@ export function SpecReader({
                     type="button"
                     className="btn secondary"
                     disabled={queueDisabled}
-                    title={dashboardAdd?.hint}
+                    title={actionTitle}
                     aria-label={`Add ${specLabel} to queue${dashboardAdd?.destination ? " " + dashboardAdd.destination : ""}`}
                     onClick={dashboardAdd?.add ?? (() => postAction("queue"))}
                   >
@@ -166,6 +181,7 @@ export function SpecReader({
                       type="button"
                       className="btn ghost"
                       disabled={status.action === "queue" ? queueDisabled : runDisabled}
+                      title={status.action === "queue" ? actionTitle : hideReason}
                       onClick={() => postAction(status.action ?? "run")}
                     >
                       Retry

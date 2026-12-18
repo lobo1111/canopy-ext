@@ -94,9 +94,33 @@ describe("runOrQueueSpec", () => {
         name: "canopy-ext",
       })),
     } as unknown as ProjectService;
-    const service = new ProjectWorkspaceService(client, projects, mockLogger());
-    return { service, refreshAfterWrite, listQueueMembers, queueAddSpec, reopenSkippedSpec, graphControlRun };
+    const overview = {
+      getOverview: vi.fn().mockResolvedValue({
+        queues: [
+          { id: "q1", name: "feat7" },
+          { id: "q2", name: "other" },
+        ],
+        hiddenQueues: [],
+      }),
+    };
+    const service = new ProjectWorkspaceService(client, projects, mockLogger(), overview as never);
+    return { service, overview, refreshAfterWrite, listQueueMembers, queueAddSpec, reopenSkippedSpec, graphControlRun };
   }
+
+  it.each(["queue", "run"] as const)("refuses %s when bound queue is project-hidden", async action => {
+    const { service, overview, queueAddSpec, graphControlRun } = setup();
+    overview.getOverview.mockResolvedValue({
+      queues: [],
+      hiddenQueues: [{ id: "q1", name: "feat7" }],
+    });
+    const result = await service.runOrQueueSpec("hash", {
+      action, specId: "s", graphId: "g1", queueId: "q1",
+    });
+    expect(result.ok).toBe(false);
+    expect(result.message).toBe("Queue hidden from this project");
+    expect(queueAddSpec).not.toHaveBeenCalled();
+    expect(graphControlRun).not.toHaveBeenCalled();
+  });
 
   it("refreshes a committed reopen when enqueue still fails", async () => {
     const { service, refreshAfterWrite } = setup({

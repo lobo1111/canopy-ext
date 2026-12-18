@@ -11,6 +11,8 @@ import {
   groupGraphExecutions,
   initialAttempt,
   isBusyGraphStatus,
+  isProjectEnqueueDestination,
+  PROJECT_HIDDEN_QUEUE_REASON,
   runningStep,
   pendingStep,
   type GraphExecution,
@@ -42,6 +44,7 @@ import type {
   CanopySpecNoteRecord,
 } from "./canopyClient";
 import type { Logger } from "../output/logger";
+import type { ProjectOverviewService } from "./projectOverviewService";
 import type { ProjectService } from "./projectService";
 
 const XML_SECTION_TAGS = [
@@ -69,6 +72,7 @@ export class ProjectWorkspaceService {
     private readonly client: CanopyClient,
     private readonly projects: ProjectService,
     private readonly logger: Logger,
+    private readonly overview: ProjectOverviewService,
   ) {}
 
   async manageQueues(
@@ -255,6 +259,16 @@ export class ProjectWorkspaceService {
       return {
         ok: false,
         message: "Queue no longer matches graph binding",
+        graphId: input.graphId,
+        queueId: input.queueId,
+      };
+    }
+
+    const snapshot = await this.overview.getOverview(projectHash);
+    if (!snapshot || !isProjectEnqueueDestination(snapshot, input.queueId)) {
+      return {
+        ok: false,
+        message: PROJECT_HIDDEN_QUEUE_REASON,
         graphId: input.graphId,
         queueId: input.queueId,
       };

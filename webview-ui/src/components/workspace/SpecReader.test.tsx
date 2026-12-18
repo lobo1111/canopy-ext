@@ -1,11 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ProjectOverviewSnapshot, SpecDetail } from "@shared/protocol";
 import {
   buildSpecActionRequest,
+  PROJECT_HIDDEN_QUEUE_REASON,
   resolveSpecActionState,
 } from "@shared/protocol";
+import * as api from "../../vscodeApi";
 import { SpecReader } from "./SpecReader";
+import { SpecActions } from "./specActions";
 
 const overview: ProjectOverviewSnapshot = {
   projectHash: "hash",
@@ -42,7 +45,10 @@ const overview: ProjectOverviewSnapshot = {
     },
   ],
   hiddenQueues: [],
-  queues: [],
+  queues: [
+    { id: "q1", name: "feat7" },
+    { id: "q2", name: "busy" },
+  ],
   activity: [],
   signals: [],
   updatedAt: 1,
@@ -161,6 +167,53 @@ describe("SpecReader run controls", () => {
       graphId: "g2",
       queueId: "q2",
     });
+  });
+
+  it("disables Run and Queue with hide reason when graph queue is project-hidden", () => {
+    const post = vi.spyOn(api, "postMessage").mockImplementation(() => {});
+    const hiddenOverview = {
+      ...overview,
+      queues: [],
+      hiddenQueues: [{ id: "q1", name: "feat7" }, { id: "q2", name: "busy" }],
+    };
+    const html = renderToStaticMarkup(
+      <SpecReader
+        specId={detail.id}
+        overview={hiddenOverview}
+        detail={detail}
+        actions={new SpecActions("hash", () => {})}
+      />,
+    );
+    expect(html).toContain(PROJECT_HIDDEN_QUEUE_REASON);
+    expect(html).toMatch(/disabled[^>]*title="Queue hidden from this project"[^>]*>Run now/);
+    expect(html).toMatch(/disabled[^>]*title="Queue hidden from this project"[^>]*>Add to queue/);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("with dashboardAdd keeps Queue on visible destination while Run stays hide-gated", () => {
+    const hiddenOverview = {
+      ...overview,
+      queues: [{ id: "visible", name: "Visible" }],
+      hiddenQueues: [{ id: "q1", name: "feat7" }],
+    };
+    const html = renderToStaticMarkup(
+      <SpecReader
+        specId={detail.id}
+        overview={hiddenOverview}
+        detail={detail}
+        dashboardAdd={{
+          pending: false,
+          disabled: false,
+          destination: "Visible",
+          hint: "Add to Visible",
+          add() {},
+        }}
+      />,
+    );
+    expect(html).toContain(PROJECT_HIDDEN_QUEUE_REASON);
+    expect(html).toMatch(/disabled[^>]*title="Queue hidden from this project"[^>]*>Run now/);
+    expect(html).toMatch(/>Add to queue · Visible</);
+    expect(html).not.toMatch(/disabled[^>]*>Add to queue · Visible</);
   });
 });
 
