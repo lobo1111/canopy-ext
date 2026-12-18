@@ -226,9 +226,7 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
           {result?.action === "remove" && result.error && <div role="alert">
             Could not remove {active?.[position]?.name ?? result.specId} from queue. {result.error}
           </div>}
-          <div role="status">{overview.clearingId ? "Clearing finished…" : busy ? "Updating queue…" :
-            !result?.error && !queueError && position >= 0 &&
-            `${active?.[position].name} at position ${position + 1}`}</div>
+          <div role="status">{overview.clearingId ? "Clearing finished…" : busy ? "Updating queue…" : null}</div>
         </div>
         {queue && <div role="tabpanel" id="queue-panel" aria-labelledby={"queue-tab-" + queue.id} aria-busy={busy}>
         {active && <div className="queue-strip"

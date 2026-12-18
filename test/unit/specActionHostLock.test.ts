@@ -310,24 +310,30 @@ it.each([{ action: "add", specId: "s", expected: [] as string[], beforeSpecId: n
   expect(info).not.toHaveBeenCalled();
 });
 
-it("toasts Added to label once on successful add", async () => {
+async function queueChangeToast(
+  action: "add" | "move",
+  overview: {
+    specs?: Array<{ id: string; name: string; code?: string; status?: string }>;
+    members?: Array<{ id: string; name: string; status: string }>;
+  },
+) {
   const { host, post } = cleanupPanel([]);
   vi.mocked(host["overview"].getOverview).mockResolvedValue({
     projectHash: "p",
     queues: [{ id: "q", name: "Beta" }],
     hiddenQueues: [],
     graphs: [{ id: "g", name: "Beta", queueId: "q" }],
-    specs: [],
-    members: [],
+    specs: (overview.specs ?? []).map(s => ({ status: "pending", ...s })),
+    members: overview.members ?? [],
   } as never);
   vi.mocked(host["overview"].changeQueue).mockResolvedValueOnce(undefined);
   await host["handleMessage"]("p", {
     type: "changeQueue",
     change: {
-      action: "add",
+      action,
       projectHash: "p",
       queueId: "q",
-      requestId: "add-ok",
+      requestId: `${action}-ok`,
       specId: "s",
       expected: [],
       beforeSpecId: null,
@@ -335,10 +341,71 @@ it("toasts Added to label once on successful add", async () => {
   });
   expect(post).toHaveBeenCalledWith({
     type: "queueResult",
-    update: expect.objectContaining({ pending: false, error: undefined, requestId: "add-ok" }),
+    update: expect.objectContaining({ pending: false, error: undefined, requestId: `${action}-ok` }),
   });
-  expect(info).toHaveBeenCalledWith("Added to Beta");
   expect(notify).not.toHaveBeenCalled();
+  return info;
+}
+
+it("toasts coded feature at position once on successful add", async () => {
+  const toast = await queueChangeToast("add", {
+    specs: [{
+      id: "s",
+      code: "FEAT-67",
+      name: "Remove project workspace header title badge and Refresh",
+    }],
+    members: [
+      { id: "other", name: "Other", status: "pending" },
+      { id: "s", name: "Remove project workspace header title badge and Refresh", status: "pending" },
+    ],
+  });
+  expect(toast).toHaveBeenCalledOnce();
+  expect(toast).toHaveBeenCalledWith(
+    "FEAT-67 Remove project workspace header title badge and Refresh at position 2",
+  );
+  expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/^Added /));
+});
+
+it("toasts uncoded feature name at position on successful add", async () => {
+  const toast = await queueChangeToast("add", {
+    specs: [{ id: "s", name: "Plain title" }],
+    members: [
+      { id: "s", name: "Plain title", status: "pending" },
+      { id: "done", name: "Done", status: "completed" },
+    ],
+  });
+  expect(toast).toHaveBeenCalledOnce();
+  expect(toast).toHaveBeenCalledWith("Plain title at position 1");
+});
+
+it("toasts Added feature to destination when add position is unresolved", async () => {
+  const toast = await queueChangeToast("add", {
+    specs: [{ id: "s", code: "FEAT-67", name: "Title" }],
+    members: [],
+  });
+  expect(toast).toHaveBeenCalledOnce();
+  expect(toast).toHaveBeenCalledWith("Added FEAT-67 Title to Beta");
+  expect(toast).not.toHaveBeenCalledWith("Added to Beta");
+});
+
+it("toasts feature at position once on successful move", async () => {
+  const toast = await queueChangeToast("move", {
+    specs: [{ id: "s", code: "FIX-29", name: "Queue position outcome" }],
+    members: [
+      { id: "s", name: "Queue position outcome", status: "pending" },
+      { id: "other", name: "Other", status: "pending" },
+    ],
+  });
+  expect(toast).toHaveBeenCalledOnce();
+  expect(toast).toHaveBeenCalledWith("FIX-29 Queue position outcome at position 1");
+});
+
+it("does not info-toast move when position is unresolved", async () => {
+  const toast = await queueChangeToast("move", {
+    specs: [{ id: "s", name: "Moved" }],
+    members: [],
+  });
+  expect(toast).not.toHaveBeenCalled();
 });
 
 it.each([

@@ -328,9 +328,7 @@ export class WebviewPanelManager implements vscode.Disposable {
         }
         if (this.panels.get(itemId) !== active) return;
         if (error !== undefined) notify.error(error);
-        else if (change.action === "add") {
-          notify.info(`Added to ${this.addSuccessLabel(active, change)}`);
-        }
+        else this.notifyQueueMembershipSuccess(active, change);
         active.messenger.post({
           type: "queueResult",
           update: {
@@ -519,6 +517,39 @@ export class WebviewPanelManager implements vscode.Disposable {
       if (graph?.name) return graph.name;
     }
     return "Queue";
+  }
+
+  /** Prefer overview.specs code+name; else member name; never invent a SPECCODE. */
+  private featureLabel(active: ActivePanel, specId: string): string {
+    const overview = active.lastOverview;
+    const spec = overview?.specs?.find(s => s.id === specId);
+    if (spec) return spec.code ? `${spec.code} ${spec.name}` : spec.name;
+    const member = overview?.members?.find(m => m.id === specId);
+    if (member?.name) return member.name;
+    return specId;
+  }
+
+  /** 1-based index among non-terminal members after the write; undefined if unresolved. */
+  private nonTerminalPosition(active: ActivePanel, specId: string): number | undefined {
+    const members = active.lastOverview?.members;
+    if (!members) return undefined;
+    const index = members.filter(m => !isTerminalSpec(m.status)).findIndex(m => m.id === specId);
+    return index >= 0 ? index + 1 : undefined;
+  }
+
+  /** FIX-29: one host info toast for add/move success; position when known. */
+  private notifyQueueMembershipSuccess(active: ActivePanel, change: QueueRequest): void {
+    if (change.action !== "add" && change.action !== "move") return;
+    const { specId } = change;
+    const label = this.featureLabel(active, specId);
+    const position = this.nonTerminalPosition(active, specId);
+    if (position !== undefined) {
+      notify.info(`${label} at position ${position}`);
+      return;
+    }
+    if (change.action === "add") {
+      notify.info(`Added ${label} to ${this.addSuccessLabel(active, change)}`);
+    }
   }
 
   private queueName(active: ActivePanel, queueId: string): string | undefined {

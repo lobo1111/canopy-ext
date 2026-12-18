@@ -302,8 +302,9 @@ it("keeps confirmed order during writes, refusal and failed refresh, scoped to q
   const refused = render(overview, "Refused");
   expect(refused).toMatch(/aria-busy="false".*>First<.*>Second</);
   expect(refused).not.toMatch(/Refused|role="alert"|Updating queue|at position/);
-  expect(renderToStaticMarkup(<Board overview={overview} update={{ ...update, pending: false }} />))
-    .toContain("Second at position 2");
+  const settled = renderToStaticMarkup(<Board overview={overview} update={{ ...update, pending: false }} />);
+  expect(settled).not.toContain("Second at position 2");
+  expect(settled).not.toMatch(/at position/);
   const failed = { ...overview, members: undefined, queueError: "Read failed" };
   const stale = retainConfirmed(overview, failed);
   expect(render(stale, "Refused")).not.toContain("Refused");
