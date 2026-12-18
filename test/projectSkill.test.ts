@@ -65,20 +65,37 @@ describe("projectSkill", () => {
     expect(result).toBe("Line A\n\nLine B");
   });
 
-  it("returns undefined for empty or whitespace-only prompts", async () => {
+  it("uses the built-in project skill when prompt is empty or whitespace", async () => {
+    const { DEFAULT_PROJECT_SKILL } = await import("../src/skills/projectSkill");
     const { buildSkillContext } = await import("../src/skills/skillContext");
 
     settingsStore[SETTINGS.chatProjectSkillPrompt] = "";
     expect(
       await buildSkillContext({ scope: contextScope, projects, overview }),
-    ).toBeUndefined();
+    ).toBe(DEFAULT_PROJECT_SKILL);
 
     settingsStore[SETTINGS.chatProjectSkillPrompt] = "   \n  ";
     expect(
       await buildSkillContext({ scope: contextScope, projects, overview }),
-    ).toBeUndefined();
+    ).toBe(DEFAULT_PROJECT_SKILL);
 
-    const emptyPrompt = buildCliPrompt({
+    const withDefault = buildCliPrompt({
+      scope: contextScope,
+      messages: [
+        {
+          id: "u1",
+          role: "user",
+          content: "hello",
+          timestamp: 1,
+        },
+      ],
+      tools: [],
+      skillContext: DEFAULT_PROJECT_SKILL,
+    });
+    expect(withDefault).toContain("Skill context:");
+    expect(withDefault).toContain(DEFAULT_PROJECT_SKILL);
+
+    const omitted = buildCliPrompt({
       scope: contextScope,
       messages: [
         {
@@ -91,7 +108,7 @@ describe("projectSkill", () => {
       tools: [],
       skillContext: undefined,
     });
-    expect(emptyPrompt).not.toContain("Skill context:");
+    expect(omitted).not.toContain("Skill context:");
   });
 
   it("returns undefined when projectSkill is disabled", async () => {

@@ -5,7 +5,7 @@ For AI replies, install and authenticate a supported CLI on the extension host. 
 ## Choose a conversation
 
 - **General Chat** works without an open project. Use it for cross-project questions. With `canopy.chat.generalSkill.enabled` on, an empty `canopy.chat.generalSkill.prompt` selects built-in project management instructions. Turn off `includeProjectSnapshot` or `includeSettingsSnapshot` under that same prefix to omit the corresponding context.
-- **Project Chat** follows the active Canopy project. Open a project first. Switching projects switches the available chat tabs and history. One `canopy.chat.projectSkill.prompt` applies to all projects in the settings scope. Blank or whitespace-only text or disabling `canopy.chat.projectSkill.enabled` leaves out the skill. General instructions and snapshots never carry over.
+- **Project Chat** follows the active Canopy project. Open a project first. Switching projects switches the available chat tabs and history. One `canopy.chat.projectSkill.prompt` applies to all projects in the settings scope. With `canopy.chat.projectSkill.enabled` on, an empty or whitespace-only prompt selects built-in project instructions. Disable the setting to omit the skill. General instructions and snapshots never carry over.
 
 Both views keep tab history in editor workspace state. Skill changes apply on the next send. Keep personal prompts in User Settings. For a first request, try “List the projects you can see and summarize queued work.” Available [tools](tools.md) depend on the provider.
 

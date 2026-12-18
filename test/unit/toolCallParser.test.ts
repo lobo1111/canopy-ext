@@ -4,6 +4,10 @@ import {
   resolveGeneralSkillPrompt,
   DEFAULT_GENERAL_PROJECTS_SKILL,
 } from "../../src/skills/generalProjectsSkill";
+import {
+  resolveProjectSkillPrompt,
+  DEFAULT_PROJECT_SKILL,
+} from "../../src/skills/projectSkill";
 
 describe("extractToolCallsFromText", () => {
   it("extracts tool blocks and strips them from content", () => {
@@ -72,5 +76,34 @@ describe("resolveGeneralSkillPrompt", () => {
         includeSettingsSnapshot: false,
       }),
     ).toBe("Custom skill");
+  });
+});
+
+describe("resolveProjectSkillPrompt", () => {
+  it("returns undefined when disabled", () => {
+    expect(
+      resolveProjectSkillPrompt({
+        enabled: false,
+        prompt: "custom",
+      }),
+    ).toBeUndefined();
+  });
+
+  it("uses the built-in skill when prompt is empty", () => {
+    expect(
+      resolveProjectSkillPrompt({
+        enabled: true,
+        prompt: "  ",
+      }),
+    ).toBe(DEFAULT_PROJECT_SKILL);
+  });
+
+  it("uses a custom prompt when provided", () => {
+    expect(
+      resolveProjectSkillPrompt({
+        enabled: true,
+        prompt: "Custom project skill",
+      }),
+    ).toBe("Custom project skill");
   });
 });

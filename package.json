@@ -2,7 +2,7 @@
   "name": "canopy-ext",
   "displayName": "Canopy harness for VS Code",
   "description": "Queue project specs and follow each graph run inside VS Code or Cursor.",
-  "version": "0.2.16",
+  "version": "0.2.17",
   "publisher": "lobo1111",
   "repository": {
     "type": "git",
@@ -261,7 +261,7 @@
         "canopy.chat.generalSkill.prompt": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Custom skill instructions for general Canopy chat. Leave empty to use the built-in project management skill (list / summarize / add / open projects)."
+          "markdownDescription": "Custom skill instructions for general Canopy chat. Leave empty to use the built-in default skill."
         },
         "canopy.chat.generalSkill.includeProjectSnapshot": {
           "type": "boolean",
@@ -281,7 +281,7 @@
         "canopy.chat.projectSkill.prompt": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Default skill instructions for project context chat. Applied to every project under this settings scope. Leave empty for no extra instructions. Does not inherit general-chat skill or snapshots."
+          "markdownDescription": "Custom skill instructions for project context chat. Applied to every project under this settings scope. Leave empty to use the built-in default skill. Does not inherit general-chat skill or snapshots."
         }
       }
     }

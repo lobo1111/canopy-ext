@@ -47,7 +47,7 @@ describe("extensionSettings", () => {
     expect(`${manifest.publisher}.${manifest.name}`).toBe("lobo1111.canopy-ext");
     expect(getCanopySetting("canopy.chat.projectSkill.prompt")).toMatchObject({
       defaultValue: "",
-      description: expect.stringMatching(/\S/),
+      description: expect.stringMatching(/built-in default/i),
     });
   });
 

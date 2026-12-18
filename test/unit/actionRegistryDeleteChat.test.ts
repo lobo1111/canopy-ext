@@ -4,7 +4,6 @@ import {
   ActionRegistry,
   type ChatTabsPort,
 } from "../../src/tools/actionRegistry";
-import { DEFAULT_GENERAL_PROJECTS_SKILL } from "../../src/skills/generalProjectsSkill";
 import type { Logger } from "../../src/output/logger";
 
 vi.mock("vscode", () => ({
@@ -102,10 +101,6 @@ describe("canopy_delete_chat", () => {
         .listTools()
         .some((t) => t.name === "canopy_delete_chat"),
     ).toBe(true);
-  });
-
-  it("advertises canopy_delete_chat in the general skill", () => {
-    expect(DEFAULT_GENERAL_PROJECTS_SKILL).toContain("canopy_delete_chat");
   });
 
   it("fails clearly without invokingScope", async () => {

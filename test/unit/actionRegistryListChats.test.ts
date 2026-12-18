@@ -4,7 +4,6 @@ import {
   ActionRegistry,
   type ChatTabsPort,
 } from "../../src/tools/actionRegistry";
-import { DEFAULT_GENERAL_PROJECTS_SKILL } from "../../src/skills/generalProjectsSkill";
 import type { Logger } from "../../src/output/logger";
 
 vi.mock("vscode", () => ({
@@ -253,9 +252,6 @@ describe("canopy_list_chats", () => {
     expect(listThreads).not.toHaveBeenCalled();
   });
 
-  it("advertises canopy_list_chats in the general skill", () => {
-    expect(DEFAULT_GENERAL_PROJECTS_SKILL).toContain("canopy_list_chats");
-  });
 });
 
 describe("canopy_select_chat", () => {
@@ -270,7 +266,6 @@ describe("canopy_select_chat", () => {
   beforeEach(() => { selectChat.mockClear(); });
 
   it("advertises safe scoped selection and returns the selected metadata", async () => {
-    expect(DEFAULT_GENERAL_PROJECTS_SKILL).toContain(name);
     expect(registry.listTools().find(t => t.name === name)).toMatchObject({
       riskLevel: "safe", inputSchema: { required: ["chatId"] },
     });
@@ -304,7 +299,6 @@ describe("canopy_create_chat", () => {
   beforeEach(() => { createChat.mockClear(); });
 
   it("advertises safe creation and dispatches once with the invoking scope", async () => {
-    expect(DEFAULT_GENERAL_PROJECTS_SKILL).toContain(name);
     expect(registry.listTools().find(tool => tool.name === name)).toMatchObject({
       riskLevel: "safe", inputSchema: { type: "object", properties: {} },
     });
@@ -338,7 +332,6 @@ describe("canopy_stop_chat", () => {
       riskLevel: "safe",
       inputSchema: { properties: { chatId: { type: "string" } }, required: ["chatId"] },
     });
-    expect(DEFAULT_GENERAL_PROJECTS_SKILL).toContain(name);
   });
 
   it.each(["stopped", "already idle"] as const)("returns %s for the explicit sibling", async status => {

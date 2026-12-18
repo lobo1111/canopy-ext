@@ -24,7 +24,7 @@ Search Settings for `@ext:lobo1111.canopy-ext`. Keep personal prompts in User Se
 | `canopy.chat.generalSkill.includeProjectSnapshot` | `true` | Include a live Canopy project snapshot in general-chat prompts |
 | `canopy.chat.generalSkill.includeSettingsSnapshot` | `true` | Include current Canopy extension settings in general-chat prompts |
 | `canopy.chat.projectSkill.enabled` | `true` | Enable default instructions for project context chat |
-| `canopy.chat.projectSkill.prompt` | `""` | Empty supplies no instructions |
+| `canopy.chat.projectSkill.prompt` | `""` | Empty uses built-in instructions |
 
 With the order unset, Auto checks `cursor`, then `codex`, then other headless CLIs from `~/.canopy/config.toml` in file order. An explicit list excludes omitted providers. Unknown names and duplicates are ignored. An empty list leaves Auto with no candidates.
 
