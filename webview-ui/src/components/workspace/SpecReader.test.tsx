@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ProjectOverviewSnapshot, SpecDetail } from "@shared/protocol";
@@ -220,7 +221,7 @@ describe("SpecReader run controls", () => {
   });
 });
 
-it("does not post notifyUser when SpecReader action fails (host already toasts)", () => {
+it("does not post notifyUser when SpecReader action fails or succeeds (host already toasts)", () => {
   const post = vi.spyOn(api, "postMessage").mockImplementation(() => {});
   const actions = new SpecActions("hash", () => {});
   const onResult = vi.fn();
@@ -238,7 +239,29 @@ it("does not post notifyUser when SpecReader action fails (host already toasts)"
   expect(onResult).toHaveBeenCalledWith(
     expect.objectContaining({ ok: false, message: "busy" }),
   );
+  actions.submit("s4", "queue", detail.projectGraphs![0], onResult);
+  actions.receive({
+    type: "specActionResult",
+    projectHash: "hash",
+    specId: "s4",
+    action: "queue",
+    ok: true,
+    message: "Queued on feat7",
+    graphId: "g1",
+    queueId: "q1",
+  });
+  expect(onResult).toHaveBeenCalledWith(
+    expect.objectContaining({ ok: true, message: "Queued on feat7" }),
+  );
   expect(post.mock.calls.every(([msg]) => msg.type !== "notifyUser")).toBe(true);
+});
+
+it("keeps Retry affordance without duplicate outcome alert/status chrome", () => {
+  const src = readFileSync(new URL("./SpecReader.tsx", import.meta.url), "utf8");
+  expect(src).toMatch(/>\s*Retry\s*</);
+  expect(src).not.toMatch(/role="alert">\{status\.text\}/);
+  expect(src).not.toMatch(/status\.kind === "ok"/);
+  expect(src).not.toMatch(/statusRef/);
 });
 
 it("renders sections, commit and notes instead of the fallback, preserving unknown execution identity", () => {

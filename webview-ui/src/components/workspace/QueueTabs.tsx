@@ -12,7 +12,7 @@ import {
   type QueueTabProcessorStatus,
 } from "@shared/protocol";
 import { useExtensionMessage } from "../../hooks/useExtensionMessage";
-import { postMessage } from "../../vscodeApi";
+import { notifyUser, postMessage } from "../../vscodeApi";
 import { Tooltip } from "../Tooltip";
 
 function tabA11yLabel(label: string, activeCount?: number, status?: QueueTabProcessorStatus) {
@@ -56,7 +56,7 @@ export function QueueTabs({ overview, busy, onPending, update, hoverTab, onHover
       setError(message.error);
       return;
     }
-    setNotice("Queue selected");
+    setNotice("");
     requestAnimationFrame(() => {
       root.current?.querySelector<HTMLButtonElement>('[aria-selected=true]')?.focus();
     });
@@ -88,7 +88,7 @@ export function QueueTabs({ overview, busy, onPending, update, hoverTab, onHover
       setError(target.label + " — " + update.error);
       return;
     }
-    setDropNotice("Added to " + target.label);
+    setDropNotice("");
     if (target.queueId !== queue?.id) select(target.queueId);
   }, [update, queues, projectHash, queue?.id]);
 
@@ -112,7 +112,8 @@ export function QueueTabs({ overview, busy, onPending, update, hoverTab, onHover
               setError("");
               setNotice("");
               if (target.queued) {
-                setDropNotice(target.hint);
+                setDropNotice("");
+                notifyUser("info", target.hint);
                 if (q.id !== queue?.id) select(q.id);
                 return;
               }

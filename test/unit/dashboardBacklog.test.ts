@@ -219,12 +219,12 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             respond(true);
             check(window.posts.length === beforeDrop + 1 && window.posts.at(-1).request.queueId === "b",
               "select once after drop");
-            for (let i = 0; i < 10 && !find(".project-queues").textContent.includes("Added to Beta"); i++) {
+            for (let i = 0; i < 10 && find(".project-queues [role=status]")?.textContent.includes("Adding to"); i++) {
               await new Promise(resolve => setTimeout(resolve, 20));
             }
             const afterAppend = moves.length;
             reply(window.posts.at(-1).request, "Selection refused");
-            check(moves.length === afterAppend && find(".project-queues").textContent.includes("Added to Beta") &&
+            check(moves.length === afterAppend && !find(".project-queues").textContent.includes("Added to Beta") &&
               find(".project-queues [role=alert]").textContent.includes("Selection refused"), "selection failure after append " + find(".project-queues").textContent);
             click(tabs[1]);
             snapshot.selectedQueueId = "b";
@@ -283,7 +283,8 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             snapshot.selectedQueueId = "c";
             render();
             reply(retried);
-            check(find("li[aria-current]").textContent.includes("Gamma") && document.body.textContent.includes("Created Gamma"), "created selected");
+            check(find("li[aria-current]").textContent.includes("Gamma") &&
+              !document.body.textContent.includes("Created Gamma"), "created selected without success notice");
             hideTool = hideFor("c");
             flushSync(() => hideTool.click());
             check(document.activeElement.textContent === "Cancel" && find(".queue-form").textContent.includes("stay in Canopy"), "hide confirmation");
@@ -302,7 +303,8 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             snapshot.members = original;
             render();
             reply(hidden);
-            check(document.body.textContent.includes("Gamma hidden from this project") && hideFor(graph.queueId).disabled, "hide fallback");
+            check(!document.body.textContent.includes("Gamma hidden from this project") &&
+              hideFor(graph.queueId).disabled, "hide fallback without success notice");
             click(find("#workspace-dashboard"));
             check(!find(".project-queues [role=tablist]").textContent.includes("Gamma") && find("[data-position]"), "Dashboard fallback");
             click(find("#workspace-queues"));
@@ -324,7 +326,7 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             reply(restored);
             check(find("#queue-tab-c").ariaSelected === "true", "restored tab");
             click(find("#workspace-queues"));
-            check(document.body.textContent.includes("Restored Gamma"), "restore notice");
+            check(!document.body.textContent.includes("Restored Gamma"), "restore without success notice");
             flushSync(() => find(".queue-management li button").click());
             const selection = window.posts.at(-1).request;
             check(selection.action === "select" && selection.queueId === graph.queueId, "selection visible");
@@ -392,7 +394,11 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
               fire(liveRow, "dragstart");
               fire(find("#queue-tab-b"), "drop");
               const last = window.posts.at(-1);
-              check(window.posts.length === previousPosts + 1 && last?.request?.action === "select",
+              const notify = window.posts.find((post, index) =>
+                index >= previousPosts && post.type === "notifyUser");
+              check(notify?.level === "info" && /Already queued/i.test(notify.message) &&
+                last?.request?.action === "select" &&
+                !find(".project-queues").textContent.includes(notify.message),
                 "tab drop still selects");
               document.body.dataset.result = "passed";
             } catch (error) {
@@ -521,7 +527,8 @@ it.skipIf(!chromium)("right-aligns Backlog Add across viewports and enqueue stat
         assertAligned(shortRow(), "error");
         update = { ...moves.at(-1), queueId: moves.at(-1).queueId ?? "", pending: false };
         render();
-        check(find('.backlog-name [role="status"]').textContent.includes("Added to Beta"), "success");
+        check(![...document.querySelectorAll('.backlog-name [role="status"]')]
+          .some(node => /Added to/.test(node.textContent)), "no in-row success status");
         assertAligned(shortRow(), "success");
         update = undefined;
         snapshot.otherQueueMemberIds.b = ["a"];

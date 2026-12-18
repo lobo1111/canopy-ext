@@ -44,12 +44,8 @@ export function SpecReader({
   const [graphId, setGraphId] = useState("");
   const entry = actions.get(specId);
   const pending = dashboardAdd?.pending ? "queue" : entry?.result ? undefined : entry?.action;
-  const [status, setStatus] = useState<{
-    kind: "ok" | "error";
-    text: string;
-    action?: ActionKind;
-  }>();
-  const statusRef = useRef<HTMLDivElement>(null);
+  /** Error path only — keeps Retry; outcome text is host toast (FEAT-64). */
+  const [status, setStatus] = useState<{ kind: "error"; action?: ActionKind }>();
   const runBtnRef = useRef<HTMLButtonElement>(null);
   const queueBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -63,8 +59,7 @@ export function SpecReader({
 
   useEffect(() => {
     if (!status || !ready) return;
-    if (status.kind === "ok") statusRef.current?.focus();
-    else (status.action === "run" ? runBtnRef : queueBtnRef).current?.focus();
+    (status.action === "run" ? runBtnRef : queueBtnRef).current?.focus();
   }, [status, ready]);
 
   const actionState = resolveSpecActionState(selectedGraph, pending);
@@ -93,7 +88,7 @@ export function SpecReader({
     }
     setStatus(undefined);
     actions.submit(specId, action, selectedGraph, message => {
-      setStatus({ kind: message.ok ? "ok" : "error", text: message.message, action });
+      setStatus(message.ok ? undefined : { kind: "error", action });
     });
   };
 
@@ -192,17 +187,6 @@ export function SpecReader({
                     </Tooltip>
                   ) : null}
                 </div>
-                {status?.kind === "error" && <div role="alert">{status.text}</div>}
-                {status?.kind === "ok" ? (
-                  <div
-                    ref={statusRef}
-                    tabIndex={-1}
-                    role="status"
-                    className="muted"
-                  >
-                    {status.text}
-                  </div>
-                ) : null}
               </div>
 
               <div

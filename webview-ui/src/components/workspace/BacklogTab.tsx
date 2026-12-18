@@ -282,8 +282,6 @@ function BacklogName({ spec, options, graphs, target, actions, hintId }: {
         </Tooltip>
       </div>
       {add?.adding && <span role="status">Adding to {add.destination}…</span>}
-      {add?.success && <span role="status">{add.success}</span>}
-      {add?.result?.ok && <span role="status">{add.result.message}</span>}
     </div>
   );
 }

@@ -3,11 +3,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WebviewPanelManager } from "../../src/views/webview/webviewPanelManager";
 
 const notify = vi.hoisted(() => vi.fn(() => new Promise<void>(() => {})));
-beforeEach(() => { notify.mockClear(); });
+const info = vi.hoisted(() => vi.fn(() => new Promise<void>(() => {})));
+beforeEach(() => {
+  notify.mockClear();
+  info.mockClear();
+});
 
 vi.mock("vscode", () => ({
   EventEmitter: class {},
-  window: { showErrorMessage: notify, showWarningMessage: vi.fn() },
+  window: {
+    showErrorMessage: notify,
+    showInformationMessage: info,
+    showWarningMessage: vi.fn(),
+  },
 }));
 
 it("T12: host drops duplicate Run/Queue for the same spec while pending", async () => {
@@ -69,6 +77,7 @@ it("T12: host drops duplicate Run/Queue for the same spec while pending", async 
   await Promise.all([first, second]);
   expect(runOrQueueSpec).toHaveBeenCalledTimes(1);
   expect(notify).not.toHaveBeenCalled();
+  expect(info).toHaveBeenCalledWith("ok");
   expect(runOrQueueSpec).toHaveBeenCalledWith("hash", {
     action: "run",
     specId: "spec-1",
@@ -298,6 +307,81 @@ it.each([{ action: "add", specId: "s", expected: [] as string[], beforeSpecId: n
   expect(post).toHaveBeenCalledWith({ type: "queueResult", update: expect.objectContaining({ pending: false, error: "denied" }) });
   await refresh();
   expect(notify.mock.calls).toEqual([["denied"]]);
+  expect(info).not.toHaveBeenCalled();
+});
+
+it("toasts Added to label once on successful add", async () => {
+  const { host, post } = cleanupPanel([]);
+  vi.mocked(host["overview"].getOverview).mockResolvedValue({
+    projectHash: "p",
+    queues: [{ id: "q", name: "Beta" }],
+    hiddenQueues: [],
+    graphs: [{ id: "g", name: "Beta", queueId: "q" }],
+    specs: [],
+    members: [],
+  } as never);
+  vi.mocked(host["overview"].changeQueue).mockResolvedValueOnce(undefined);
+  await host["handleMessage"]("p", {
+    type: "changeQueue",
+    change: {
+      action: "add",
+      projectHash: "p",
+      queueId: "q",
+      requestId: "add-ok",
+      specId: "s",
+      expected: [],
+      beforeSpecId: null,
+    },
+  });
+  expect(post).toHaveBeenCalledWith({
+    type: "queueResult",
+    update: expect.objectContaining({ pending: false, error: undefined, requestId: "add-ok" }),
+  });
+  expect(info).toHaveBeenCalledWith("Added to Beta");
+  expect(notify).not.toHaveBeenCalled();
+});
+
+it.each([
+  {
+    request: { action: "create", name: "Gamma", projectHash: "p", requestId: "c" } as const,
+    overview: {
+      projectHash: "p",
+      queues: [{ id: "c", name: "Gamma" }],
+      hiddenQueues: [],
+      graphs: [],
+      specs: [],
+      members: [],
+    },
+    toast: "Created Gamma",
+  },
+  {
+    request: { action: "hide", queueId: "c", projectHash: "p", requestId: "h" } as const,
+    overview: {
+      projectHash: "p",
+      queues: [],
+      hiddenQueues: [{ id: "c", name: "Gamma" }],
+      graphs: [],
+      specs: [],
+      members: [],
+    },
+    toast: "Gamma hidden from this project",
+  },
+] as const)("toasts projectQueue success: $toast", async ({ request, overview, toast }) => {
+  const post = vi.fn();
+  const manageProjectQueue = vi.fn();
+  const getOverview = vi.fn(async () => overview);
+  const host = new WebviewPanelManager(
+    {} as never,
+    {} as never,
+    { getOverview, manageProjectQueue } as never,
+    {} as never,
+    { warn: vi.fn() } as never,
+  );
+  host["panels"].set("p", { itemId: "p", messenger: { post } } as never);
+  await host["handleMessage"]("p", { type: "projectQueue", request });
+  expect(manageProjectQueue).toHaveBeenCalledWith(request);
+  expect(info).toHaveBeenCalledWith(toast);
+  expect(notify).not.toHaveBeenCalled();
 });
 
 it("single-flights removal through refresh and toasts each distinct refusal", async () => {
@@ -489,6 +573,7 @@ it("reconciles a selected tab before acknowledging it and advances its waiting w
   expect(manageProjectQueue).toHaveBeenCalledWith(request);
   expect(post.mock.calls[0][0]).toMatchObject({ type: "projectOverview", overview: { selectedQueueId: "b" } });
   expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "projectQueueResult", request }));
+  expect(info).toHaveBeenCalledWith("Queue selected");
   await vi.waitFor(() => expect(changeQueue).toHaveBeenCalledWith(
     expect.objectContaining({ action: "start", graphId: "beta", queueId: "b" })));
 });
@@ -497,7 +582,13 @@ it("serializes restore with member writes and refreshes before acknowledging", a
   const request = { action: "show", projectHash: "p", queueId: "q", requestId: "restore" } as const;
   const post = vi.fn();
   const manageProjectQueue = vi.fn();
-  const getOverview = vi.fn(async () => ({ projectHash: "p", queues: [], graphs: [], specs: [] }));
+  const getOverview = vi.fn(async () => ({
+    projectHash: "p",
+    queues: [{ id: "q", name: "Gamma" }],
+    hiddenQueues: [],
+    graphs: [],
+    specs: [],
+  }));
   const host = new WebviewPanelManager({} as never, {} as never,
     { getOverview, manageProjectQueue } as never, {} as never, { warn: vi.fn() } as never);
   host["panels"].set("p", { itemId: "p", messenger: { post } } as never);
@@ -509,10 +600,12 @@ it("serializes restore with member writes and refreshes before acknowledging", a
   });
   post.mockClear();
   notify.mockClear();
+  info.mockClear();
   await host["handleMessage"]("p", { type: "projectQueue", request });
   expect(manageProjectQueue).toHaveBeenCalledWith(request);
   expect(post.mock.calls.map(([message]) => message.type)).toEqual(["projectOverview", "projectQueueResult"]);
   expect(notify).not.toHaveBeenCalled();
+  expect(info).toHaveBeenCalledWith("Restored Gamma");
 });
 
 it("toasts overviewFailed once per distinct message and again after recovery", async () => {

@@ -33,7 +33,7 @@ export function QueueManagementTab({ overview, active, busy, loading, onPending 
   useExtensionMessage(message => {
     if (message.type !== "projectQueueResult" || !pending.current ||
         message.request.projectHash !== projectHash || message.request.requestId !== pending.current.request.requestId) return;
-    const { request, label } = pending.current;
+    const { request } = pending.current;
     pending.current = undefined;
     if (message.error) {
       setNotice("");
@@ -43,9 +43,7 @@ export function QueueManagementTab({ overview, active, busy, loading, onPending 
     setCreating(false);
     setHiding(undefined);
     setName("");
-    setNotice(request.action === "create" ? "Created " + request.name
-      : request.action === "show" ? "Restored " + label
-      : request.action === "hide" ? label + " hidden from this project" : "Queue selected");
+    setNotice("");
     if (active) requestAnimationFrame(() => {
       if (document.activeElement !== document.body && !root.current?.contains(document.activeElement)) return;
       const destination = request.action === "create"

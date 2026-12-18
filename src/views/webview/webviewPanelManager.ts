@@ -13,6 +13,8 @@ import * as vscode from "vscode";
 import type {
   ExtToWebviewMessage,
   ProjectKnowledgeSnapshot,
+  ProjectQueueRequest,
+  QueueRequest,
   WebviewToExtMessage,
   WorkspaceTabId,
 } from "@shared/protocol";
@@ -35,6 +37,8 @@ interface ActivePanel {
   changingQueue?: boolean;
   pendingSpecWrites?: number;
   overviewDeferred?: boolean;
+  /** Latest overview used for host success-toast labels (FEAT-64). */
+  lastOverview?: ProjectOverviewSnapshot;
   /** Suppresses FIX-18 auto-Start retries for the same completed epoch (`queueId:graphId`). */
   advancedGraphs?: Map<string, string>;
   manualQueues?: Set<string>;
@@ -292,6 +296,7 @@ export class WebviewPanelManager implements vscode.Disposable {
           error = err instanceof Error ? err.message : String(err);
         }
         if (error !== undefined) notify.error(error);
+        else notify.info(this.projectQueueSuccessMessage(active, request));
         active.messenger.post({ type: "projectQueueResult", request, error });
         break;
       }
@@ -323,6 +328,9 @@ export class WebviewPanelManager implements vscode.Disposable {
         }
         if (this.panels.get(itemId) !== active) return;
         if (error !== undefined) notify.error(error);
+        else if (change.action === "add") {
+          notify.info(`Added to ${this.addSuccessLabel(active, change)}`);
+        }
         active.messenger.post({
           type: "queueResult",
           update: {
@@ -494,10 +502,37 @@ export class WebviewPanelManager implements vscode.Disposable {
     notify.error(`${newest.error}`);
   }
 
+  private projectQueueSuccessMessage(active: ActivePanel, request: ProjectQueueRequest): string {
+    if (request.action === "create") return `Created ${request.name}`;
+    if (request.action === "select") return "Queue selected";
+    const label = this.queueName(active, request.queueId) ?? "Queue";
+    if (request.action === "show") return `Restored ${label}`;
+    return `${label} hidden from this project`;
+  }
+
+  private addSuccessLabel(active: ActivePanel, change: QueueRequest): string {
+    if ("queueId" in change && change.queueId) {
+      const name = this.queueName(active, change.queueId);
+      if (name) return name;
+    }
+    if ("graphId" in change && change.graphId) {
+      const graph = active.lastOverview?.graphs?.find(g => g.id === change.graphId);
+      if (graph?.name) return graph.name;
+    }
+    return "Queue";
+  }
+
+  private queueName(active: ActivePanel, queueId: string): string | undefined {
+    const overview = active.lastOverview;
+    if (!overview) return undefined;
+    return [...overview.queues, ...(overview.hiddenQueues ?? [])].find(q => q.id === queueId)?.name;
+  }
+
   private acceptOverview(
     active: ActivePanel, overview: ProjectOverviewSnapshot, request: symbol,
     retry?: string, revalidated = false,
   ) {
+    active.lastOverview = overview;
     const queueId = selectedQueue(overview)?.id;
     const post = (snapshot: ProjectOverviewSnapshot) => {
       this.notifyRemovalFailures(active, snapshot.removalFailures);
@@ -795,6 +830,7 @@ export class WebviewPanelManager implements vscode.Disposable {
     }
     if (result.ok && action === "run") active.manualQueues?.delete(queueId);
     if (!result.ok) notify.error(result.message);
+    else notify.info(result.message);
     active.messenger.post({
       type: "specActionResult",
       projectHash: active.itemId,
