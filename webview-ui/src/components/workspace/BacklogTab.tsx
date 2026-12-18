@@ -270,8 +270,7 @@ function BacklogName({ spec, dashboard, options, target, actions, hintId }: {
       <span id={hintId} className="backlog-hint muted" data-empty={!queue || undefined}>{add?.hint ?? "No visible queues. Create a queue to add specs."}</span>
       {add?.adding && <span role="status">Adding to {add.destination}…</span>}
       {add?.success && <span role="status">{add.success}</span>}
-      {add?.error && <span role="alert">{add.error}</span>}
-      {add?.result && <span role={add.result.ok ? "status" : "alert"}>{add.result.message}</span>}
+      {add?.result?.ok && <span role="status">{add.result.message}</span>}
     </div>
   );
 }

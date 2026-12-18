@@ -6,15 +6,18 @@ import { ChatWebviewViewProvider } from "../../src/views/webview/chatWebviewView
 
 const showWarningMessage = vi.fn();
 const showInformationMessage = vi.fn();
+const showErrorMessage = vi.fn();
 
 vi.mock("vscode", () => ({
   Uri: { joinPath: vi.fn() },
   window: {
     showWarningMessage: (...args: unknown[]) => showWarningMessage(...args),
     showInformationMessage: (...args: unknown[]) => showInformationMessage(...args),
+    showErrorMessage: (...args: unknown[]) => showErrorMessage(...args),
   },
   showWarningMessage: (...args: unknown[]) => showWarningMessage(...args),
   showInformationMessage: (...args: unknown[]) => showInformationMessage(...args),
+  showErrorMessage: (...args: unknown[]) => showErrorMessage(...args),
 }));
 vi.mock("../../src/views/webview/webviewHtml", () => ({ buildWebviewHtml: () => "" }));
 
@@ -279,14 +282,37 @@ describe("chat view synchronization", () => {
     );
 
     view.events.length = 0;
+    showErrorMessage.mockClear();
     await view.receive({ type: "sendChat", scope, text: "again" });
     const fail = view.events.find((e) => e.type === "sendChatResult");
     expect(fail).toEqual(
       expect.objectContaining({ type: "sendChatResult", ok: false }),
     );
+    expect(showErrorMessage).toHaveBeenCalledWith(
+      "Assistant is already working in this chat",
+    );
 
     release();
     await first;
+  });
+
+  it("routes notifyUser levels to matching workbench toasts", async () => {
+    const service = new ChatService(
+      { listTools: () => [] } as unknown as ConstructorParameters<typeof ChatService>[0],
+      new DemoLlmProvider(),
+      {} as ConstructorParameters<typeof ChatService>[2],
+    );
+    const scope = service.ensureScope({ kind: "general" });
+    const view = openView(service, scope);
+    showErrorMessage.mockClear();
+    showWarningMessage.mockClear();
+    showInformationMessage.mockClear();
+    await view.receive({ type: "notifyUser", level: "error", message: "paste failed" });
+    await view.receive({ type: "notifyUser", level: "warn", message: "soft" });
+    await view.receive({ type: "notifyUser", level: "info", message: "note" });
+    expect(showErrorMessage).toHaveBeenCalledWith("paste failed");
+    expect(showWarningMessage).toHaveBeenCalledWith("soft");
+    expect(showInformationMessage).toHaveBeenCalledWith("note");
   });
 });
 

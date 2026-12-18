@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { COMMANDS, VIEWS } from "../constants";
+import { notify } from "../notifications/notify";
 import type { Logger } from "../output/logger";
 import type { ProjectService } from "../services/projectService";
 import type { CanopyTreeDataProvider } from "../views/tree/canopyTreeDataProvider";
@@ -52,13 +53,11 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
       }
       try {
         const project = await deps.projects.addProject(folder.fsPath);
-        void vscode.window.showInformationMessage(
-          `Registered ${project.name}`,
-        );
+        notify.info(`Registered ${project.name}`);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         deps.logger.error("Failed to add project", message);
-        void vscode.window.showErrorMessage(`Add project failed: ${message}`);
+        notify.error(`Add project failed: ${message}`);
       }
     }),
 
@@ -72,9 +71,7 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
           ) as CanopyTreeItem | undefined);
 
         if (!target?.project) {
-          void vscode.window.showInformationMessage(
-            "Select a Canopy project to remove",
-          );
+          notify.info("Select a Canopy project to remove");
           return;
         }
 
@@ -89,15 +86,11 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
 
         try {
           await deps.projects.removeProject(target.project.workdir_hash);
-          void vscode.window.showInformationMessage(
-            `Removed ${target.project.name}`,
-          );
+          notify.info(`Removed ${target.project.name}`);
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           deps.logger.error("Failed to remove project", message);
-          void vscode.window.showErrorMessage(
-            `Remove project failed: ${message}`,
-          );
+          notify.error(`Remove project failed: ${message}`);
         }
       },
     ),
@@ -127,9 +120,7 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
             ? item
             : item?.project?.workdir_hash ?? item?.id;
         if (!itemId || itemId.startsWith("__canopy_")) {
-          void vscode.window.showInformationMessage(
-            "Select a Canopy project first",
-          );
+          notify.info("Select a Canopy project first");
           return;
         }
         await deps.panelManager.openItem(itemId);
@@ -149,7 +140,7 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
       const id = selected && "project" in selected ? selected.project.workdir_hash : undefined;
       const matches = deps.projects.getItems().filter(item => item.id === id);
       if (!id || matches.length !== 1) {
-        void vscode.window.showWarningMessage("Select a Canopy project with a unique item ID first.");
+        notify.warn("Select a Canopy project with a unique item ID first.");
         return;
       }
       deps.contextChat.setScope({ kind: "item", itemId: id, label: matches[0].label });
@@ -165,9 +156,8 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
         try {
           await openProjectChat(deps.panelManager, deps.contextChat, hash);
         } catch (error) {
-          void vscode.window.showInformationMessage(
-            error instanceof Error ? error.message : String(error),
-          );
+          // Keep info severity (do not upgrade soft open failures to error).
+          notify.info(error instanceof Error ? error.message : String(error));
         }
       },
     ),

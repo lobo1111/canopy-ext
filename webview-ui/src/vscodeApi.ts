@@ -37,6 +37,14 @@ export function getVsCodeApi(): VsCodeApi {
   return api;
 }
 
+/** Webview-local ephemeral failures → host native toast. */
+export function notifyUser(
+  level: "info" | "warn" | "error",
+  message: string,
+): void {
+  getVsCodeApi().postMessage({ type: "notifyUser", level, message });
+}
+
 export function postMessage(message: WebviewToExtMessage): void {
   getVsCodeApi().postMessage(message);
 }

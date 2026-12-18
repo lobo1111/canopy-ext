@@ -21,12 +21,9 @@ import type { ProjectService } from "../../services/projectService";
 import type { ProjectOverviewService } from "../../services/projectOverviewService";
 import type { ProjectWorkspaceService } from "../../services/projectWorkspaceService";
 import type { Logger } from "../../output/logger";
+import { notify } from "../../notifications/notify";
 import { buildWebviewHtml } from "./webviewHtml";
 import { WebviewMessenger } from "./webviewMessenger";
-
-function notifyError(message: string): void {
-  void vscode.window.showErrorMessage(message);
-}
 
 export interface ActiveProjectRef {
   hash: string;
@@ -46,6 +43,10 @@ interface ActivePanel {
     failures: NonNullable<ProjectOverviewSnapshot["removalFailures"]>;
     attempt: number;
   };
+  /** Last overview failure toast key (overviewFailed / offline / queueError). */
+  lastNotifiedOverviewError?: string;
+  /** Last auto-cleanup removal failure toast key (`id:attempt`). */
+  lastNotifiedRemovalKey?: string;
   knowledgeRequest?: symbol;
   knowledge?: ProjectKnowledgeSnapshot;
   removingKnowledge?: Map<string, string>;
@@ -86,7 +87,7 @@ export class WebviewPanelManager implements vscode.Disposable {
     const item = this.projects.getItem(itemId);
     if (!item) {
       this.logger.warn(`Project not found: ${itemId}`);
-      void vscode.window.showWarningMessage(`Canopy project not found: ${itemId}`);
+      notify.warn(`Canopy project not found: ${itemId}`);
       return;
     }
 
@@ -244,6 +245,7 @@ export class WebviewPanelManager implements vscode.Disposable {
           active.messenger.post({ type: "queuesResult", result });
         } catch (err) {
           const error = (err instanceof Error ? err.message : String(err)) || "Queue request failed";
+          notify.error(error);
           active.messenger.post({ type: "queuesResult", result: { projectHash, requestId, queueId, error } });
         }
         break;
@@ -289,6 +291,7 @@ export class WebviewPanelManager implements vscode.Disposable {
         } catch (err) {
           error = err instanceof Error ? err.message : String(err);
         }
+        if (error !== undefined) notify.error(error);
         active.messenger.post({ type: "projectQueueResult", request, error });
         break;
       }
@@ -315,7 +318,7 @@ export class WebviewPanelManager implements vscode.Disposable {
           error = err instanceof Error ? err.message : String(err);
         }
         if (this.panels.get(itemId) !== active) return;
-        if (error !== undefined && change.action !== "remove") notifyError(error);
+        if (error !== undefined) notify.error(error);
         active.messenger.post({
           type: "queueResult",
           update: { projectHash, queueId, requestId, specId, pending: false, error },
@@ -367,7 +370,7 @@ export class WebviewPanelManager implements vscode.Disposable {
           if (current()) active.messenger.post({ type: "conversationPage", ...scope, page });
         } catch {
           if (!current()) return;
-          if (remove) notifyError("Deletion failed · retry");
+          if (remove) notify.error("Deletion failed · retry");
           active.messenger.post({ type: "conversationPage", ...scope, retryDelete: remove,
             error: remove ? undefined : "Reconnecting · recording unavailable" });
         }
@@ -399,6 +402,9 @@ export class WebviewPanelManager implements vscode.Disposable {
       }
       case "selectItem":
         await this.openItem(message.itemId);
+        break;
+      case "notifyUser":
+        notify[message.level](message.message);
         break;
       case "log":
         this.logger[message.level](message.message);
@@ -445,8 +451,35 @@ export class WebviewPanelManager implements vscode.Disposable {
       if (active.overviewRequest !== request) return;
       const error = err instanceof Error ? err.message : String(err);
       this.logger.warn("Overview refresh failed", error);
+      this.notifyOverviewError(active, error);
       active.messenger.post({ type: "overviewFailed", projectHash: active.itemId, error });
     }
+  }
+
+  /** Toast once per distinct overview failure key; clear on recovery. */
+  private notifyOverviewError(active: ActivePanel, key: string | undefined): void {
+    if (!key) {
+      active.lastNotifiedOverviewError = undefined;
+      return;
+    }
+    if (active.lastNotifiedOverviewError === key) return;
+    active.lastNotifiedOverviewError = key;
+    notify.error(key);
+  }
+
+  private notifyRemovalFailures(
+    active: ActivePanel,
+    failures: NonNullable<ProjectOverviewSnapshot["removalFailures"]> | undefined,
+  ): void {
+    if (!failures?.length) {
+      active.lastNotifiedRemovalKey = undefined;
+      return;
+    }
+    const newest = failures[failures.length - 1];
+    const key = `${newest.id}:${newest.attempt}`;
+    if (active.lastNotifiedRemovalKey === key) return;
+    active.lastNotifiedRemovalKey = key;
+    notify.error(`${newest.error}`);
   }
 
   private acceptOverview(
@@ -454,13 +487,20 @@ export class WebviewPanelManager implements vscode.Disposable {
     retry?: string, revalidated = false,
   ) {
     const queueId = selectedQueue(overview)?.id;
-    const post = (snapshot: ProjectOverviewSnapshot) =>
+    const post = (snapshot: ProjectOverviewSnapshot) => {
+      this.notifyRemovalFailures(active, snapshot.removalFailures);
       active.messenger.post({ type: "projectOverview", overview: snapshot });
+    };
     if (overview.projectHash !== active.itemId) return;
     if (!queueId || overview.queueError || overview.status === "offline" || !overview.members) {
+      const failureKey = overview.status === "offline"
+        ? "Canopy daemon unreachable. Use Refresh to retry."
+        : overview.queueError;
+      this.notifyOverviewError(active, failureKey);
       post(overview);
       return;
     }
+    this.notifyOverviewError(active, undefined);
     if (active.cleanup?.queueId !== queueId) {
       active.cleanup = { queueId, failures: [], attempt: 0 };
       retry = undefined;
@@ -532,7 +572,10 @@ export class WebviewPanelManager implements vscode.Disposable {
         active.changingQueue = false;
       }
     }).catch(err => {
-      if (current()) active.messenger.post({ type: "overviewFailed", projectHash: active.itemId, error: String(err) });
+      if (!current()) return;
+      const error = String(err);
+      this.notifyOverviewError(active, error);
+      active.messenger.post({ type: "overviewFailed", projectHash: active.itemId, error });
     });
   }
 
@@ -577,7 +620,7 @@ export class WebviewPanelManager implements vscode.Disposable {
         const message = err instanceof Error ? err.message : String(err);
         if (message === "Queue update already in progress") return;
         this.logger.warn("Queue auto-advance failed", message);
-        if (this.panels.get(itemId) === active) notifyError(message);
+        if (this.panels.get(itemId) === active) notify.error(message);
       }
     })();
   }
@@ -600,7 +643,9 @@ export class WebviewPanelManager implements vscode.Disposable {
     const entry = current();
     if (active.itemId !== projectHash || !entry || !requestId || typeof entryId !== "string" ||
         !entryId.trim() || entryId.trim().startsWith("project:") || entry.linkedFromAnotherProject) {
-      if (projectHash === active.itemId) notifyError("Cannot remove this entry from this project. Refresh Knowledge and try again.");
+      if (projectHash === active.itemId) {
+        notify.error("Cannot remove this entry from this project. Refresh Knowledge and try again.");
+      }
       return finish("refused");
     }
 
@@ -614,13 +659,17 @@ export class WebviewPanelManager implements vscode.Disposable {
       );
       if (answer !== "Remove") return finish("cancelled");
       if (!stillCurrent() || !await this.workspace.removeKnowledgeEntry(projectHash, entry, stillCurrent)) {
-        if (live()) notifyError("Knowledge entry changed. Refresh Knowledge and try again.");
+        if (live()) notify.error("Knowledge entry changed. Refresh Knowledge and try again.");
         return finish("refused");
       }
       if (live()) await this.pushKnowledge(active);
       finish("removed");
     } catch (error) {
-      if (live()) notifyError(`Could not remove ‘${entry.title}’. ${error instanceof Error ? error.message : String(error)}`);
+      if (live()) {
+        notify.error(
+          `Could not remove ‘${entry.title}’. ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
       finish("failed");
     } finally {
       pending.delete(entryId);
@@ -733,7 +782,7 @@ export class WebviewPanelManager implements vscode.Disposable {
       return;
     }
     if (result.ok && action === "run") active.manualQueues?.delete(queueId);
-    if (!result.ok) notifyError(result.message);
+    if (!result.ok) notify.error(result.message);
     active.messenger.post({
       type: "specActionResult",
       projectHash: active.itemId,

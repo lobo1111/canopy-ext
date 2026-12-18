@@ -33,6 +33,11 @@ describe("protocol", () => {
   it("narrows message shapes", () => {
     expect(isExtToWebviewMessage({ type: "error", message: "x" })).toBe(true);
     expect(isWebviewToExtMessage({ type: "ready" })).toBe(true);
+    expect(isWebviewToExtMessage({
+      type: "notifyUser",
+      level: "error",
+      message: "paste failed",
+    })).toBe(true);
     expect(isExtToWebviewMessage(null)).toBe(false);
     expect(isWebviewToExtMessage({ foo: 1 })).toBe(false);
   });

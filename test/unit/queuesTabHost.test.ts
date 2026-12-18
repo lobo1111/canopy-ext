@@ -4,7 +4,11 @@ import { ProjectWorkspaceService } from "../../src/services/projectWorkspaceServ
 import { WebviewPanelManager } from "../../src/views/webview/webviewPanelManager";
 
 const warn = vi.hoisted(() => vi.fn());
-vi.mock("vscode", () => ({ EventEmitter: class {}, window: { showWarningMessage: warn } }));
+const showErrorMessage = vi.hoisted(() => vi.fn());
+vi.mock("vscode", () => ({
+  EventEmitter: class {},
+  window: { showWarningMessage: warn, showErrorMessage },
+}));
 
 function setup() {
   const members = ["a", "b"].map(id => ({ id, name: id.toUpperCase(), status: "pending" }));

@@ -199,7 +199,6 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
             return target;
           }}/>
         <div className="queue-notices">
-          {result?.error && result.action && result.action !== "remove" && result.action !== "add" && <div role="alert">{result.error}</div>}
           {offline && <div role="alert">Canopy daemon unreachable. Use Refresh to retry.
             {members && " Showing stale membership."}</div>}
           {!offline && queueError && <div role="alert">{queueError}. {members && "Showing stale membership."} Refresh to retry.</div>}

@@ -5,6 +5,7 @@ import * as vscode from "vscode";
 import type { ChatScope } from "@shared/protocol";
 import { SETTINGS, VIEWS } from "./constants";
 import { openProjectChat, registerCommands } from "./commands/registerCommands";
+import { notify } from "./notifications/notify";
 import { Logger } from "./output/logger";
 import { CanopyClient } from "./services/canopyClient";
 import { ProjectService } from "./services/projectService";
@@ -125,7 +126,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   chatStorage = new ChatStorage(context.workspaceState, (message) => {
     logger.error(message);
-    void vscode.window.showErrorMessage(message);
+    notify.error(message);
   });
   const chatService = new ChatService(actionRegistry, providerRouter, logger, chatStorage);
   chatServiceRef = chatService;

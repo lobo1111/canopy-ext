@@ -681,6 +681,7 @@ export type WebviewToExtMessage =
   | { type: "refreshModels" }
   | { type: "approveToolCall"; scope: ChatScope; toolCallId: string }
   | { type: "denyToolCall"; scope: ChatScope; toolCallId: string }
+  | { type: "notifyUser"; level: "info" | "warn" | "error"; message: string }
   | { type: "log"; level: "info" | "warn" | "error"; message: string };
 
 export function chatParentKey(scope: ChatScope): string {

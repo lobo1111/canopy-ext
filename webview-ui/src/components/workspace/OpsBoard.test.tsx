@@ -434,6 +434,17 @@ describe("operator removal", () => {
     expect(render(true)).not.toContain("denied");
     expect(render(true)).toMatch(/Updating queue.*Remove B from queue" aria-disabled="true".*Move C Left" aria-disabled="true"/);
   });
+
+  it("does not duplicate host-toasted start/stop errors as role=alert", () => {
+    const overview = queue("pending");
+    for (const action of ["start", "stop", "move"] as const) {
+      const html = renderToStaticMarkup(<Board overview={overview} onChange={() => {}}
+        update={{ projectHash: "hash", queueId: "q", requestId: "r", action, specId: "A",
+          pending: false, error: "Refused" }} />);
+      expect(html).not.toMatch(/role="alert"[^>]*>Refused/);
+      expect(html).not.toContain(">Refused<");
+    }
+  });
 });
 
 it("keeps six views and reports missing execution graphs without falling back to the queue", () => {

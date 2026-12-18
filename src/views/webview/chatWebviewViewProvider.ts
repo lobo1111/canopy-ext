@@ -10,6 +10,7 @@ import {
 import type { ChatService } from "../../services/chatService";
 import type { ProviderRouter } from "../../services/ai";
 import type { Logger } from "../../output/logger";
+import { notify } from "../../notifications/notify";
 import { buildWebviewHtml } from "./webviewHtml";
 import { WebviewMessenger } from "./webviewMessenger";
 import { publishChatState } from "./chatStatePublisher";
@@ -227,6 +228,7 @@ export class ChatWebviewViewProvider implements vscode.WebviewViewProvider, vsco
           if (!stillActive()) return;
           const error = err instanceof Error ? err.message : String(err);
           this.logger.warn?.("sendChat rejected", error);
+          notify.error(error);
           this.messenger?.post({
             type: "sendChatResult",
             scope,
@@ -261,9 +263,7 @@ export class ChatWebviewViewProvider implements vscode.WebviewViewProvider, vsco
         const active = threads.find((t) => t.id === activeId);
         const others = threads.length - 1;
         if (others <= 0) {
-          void vscode.window.showInformationMessage(
-            "No other chats to close — only one tab is open.",
-          );
+          notify.info("No other chats to close — only one tab is open.");
           break;
         }
         const label =
@@ -302,6 +302,9 @@ export class ChatWebviewViewProvider implements vscode.WebviewViewProvider, vsco
         break;
       case "denyToolCall":
         this.chatService.denyToolCall(message.scope, message.toolCallId);
+        break;
+      case "notifyUser":
+        notify[message.level](message.message);
         break;
       case "log":
         this.logger[message.level](message.message);

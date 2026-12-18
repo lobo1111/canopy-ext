@@ -4,6 +4,7 @@ import {
   type ExtToWebviewMessage,
   type WebviewToExtMessage,
 } from "@shared/protocol";
+import { notify } from "../../notifications/notify";
 
 export type MessageHandler = (message: WebviewToExtMessage) => void | Promise<void>;
 
@@ -23,6 +24,9 @@ export class WebviewMessenger implements vscode.Disposable {
   }
 
   post(message: ExtToWebviewMessage): void {
+    if (message.type === "error") {
+      notify.error(message.message);
+    }
     void this.webview.postMessage(message);
   }
 

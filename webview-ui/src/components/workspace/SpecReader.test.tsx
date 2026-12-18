@@ -217,6 +217,27 @@ describe("SpecReader run controls", () => {
   });
 });
 
+it("does not post notifyUser when SpecReader action fails (host already toasts)", () => {
+  const post = vi.spyOn(api, "postMessage").mockImplementation(() => {});
+  const actions = new SpecActions("hash", () => {});
+  const onResult = vi.fn();
+  actions.submit("s4", "run", detail.projectGraphs![0], onResult);
+  actions.receive({
+    type: "specActionResult",
+    projectHash: "hash",
+    specId: "s4",
+    action: "run",
+    ok: false,
+    message: "busy",
+    graphId: "g1",
+    queueId: "q1",
+  });
+  expect(onResult).toHaveBeenCalledWith(
+    expect.objectContaining({ ok: false, message: "busy" }),
+  );
+  expect(post.mock.calls.every(([msg]) => msg.type !== "notifyUser")).toBe(true);
+});
+
 it("renders sections, commit and notes instead of the fallback, preserving unknown execution identity", () => {
   const html = renderToStaticMarkup(<SpecReader overview={overview} specId={detail.id} detail={{
     ...detail, commitMessage: "commit text", description: "unused fallback",

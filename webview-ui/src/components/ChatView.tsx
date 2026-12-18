@@ -20,7 +20,7 @@ import type {
 import { chatScopeKey } from "@shared/protocol";
 import { formatAttachmentSize } from "@shared/attachments";
 import { useExtensionMessage } from "../hooks/useExtensionMessage";
-import { postMessage } from "../vscodeApi";
+import { notifyUser, postMessage } from "../vscodeApi";
 import {
   base64ToBlob,
   canSubmitComposer,
@@ -207,6 +207,15 @@ export function ChatView({
     setPendingSend(false);
   }, [readDraft, scopeKey]);
 
+  /** Webview-local operational failure → native toast; keep draft.error for clear-on-edit. */
+  const reportDraftError = useCallback(
+    (current: ComposerDraft, message: string) => {
+      notifyUser("error", message);
+      persistDraft({ ...current, error: message });
+    },
+    [persistDraft],
+  );
+
   const onHostMessage = useCallback(
     (message: ExtToWebviewMessage) => {
       if (message.type === "sendChatResult") {
@@ -217,6 +226,7 @@ export function ChatView({
           clearDraftAfterSend();
           return;
         }
+        // Host already toasts send failures; keep draft.error for clear-on-edit only.
         setPendingSend(false);
         const current = readDraft();
         persistDraft({
@@ -248,10 +258,7 @@ export function ChatView({
             );
           }
           if (files.length === 0 && errors.length === 0) {
-            persistDraft({
-              ...current,
-              error: "Clipboard had no usable image or file.",
-            });
+            reportDraftError(current, "Clipboard had no usable image or file.");
             inputRef.current?.focus();
             return;
           }
@@ -259,10 +266,13 @@ export function ChatView({
             syntheticImageNames: false,
           });
           const allErrors = [...errors, ...staged.errors];
-          persistDraft({
-            ...staged.draft,
-            error: allErrors.length > 0 ? allErrors.join(" ") : undefined,
-          });
+          if (allErrors.length > 0) {
+            const message = allErrors.join(" ");
+            notifyUser("error", message);
+            persistDraft({ ...staged.draft, error: message });
+          } else {
+            persistDraft({ ...staged.draft, error: undefined });
+          }
           if (staged.added > 0) {
             setAnnouncement(
               `Added ${staged.added} attachment${staged.added === 1 ? "" : "s"}`,
@@ -272,7 +282,7 @@ export function ChatView({
         })();
       }
     },
-    [clearDraftAfterSend, persistDraft, readDraft, scopeKey],
+    [clearDraftAfterSend, persistDraft, readDraft, reportDraftError, scopeKey],
   );
 
   useExtensionMessage(onHostMessage);
@@ -299,11 +309,10 @@ export function ChatView({
         });
       } catch (err) {
         setPendingSend(false);
-        persistDraft({
-          ...draft,
-          error:
-            err instanceof Error ? err.message : "Could not read attachments.",
-        });
+        reportDraftError(
+          draft,
+          err instanceof Error ? err.message : "Could not read attachments.",
+        );
       }
     })();
   };
@@ -345,15 +354,18 @@ export function ChatView({
       const current = readDraft();
       const staged = await stageFilesOntoDraft(current, inspected.files);
       if (staged.added === 0 && staged.errors.length === 0) {
-        persistDraft({
-          ...current,
-          error: "Clipboard had no usable image or file.",
-        });
+        reportDraftError(current, "Clipboard had no usable image or file.");
+      } else if (staged.errors.length > 0) {
+        const message = staged.errors.join(" ");
+        notifyUser("error", message);
+        persistDraft({ ...staged.draft, error: message });
+        if (staged.added > 0) {
+          setAnnouncement(
+            `Added ${staged.added} attachment${staged.added === 1 ? "" : "s"}`,
+          );
+        }
       } else {
-        persistDraft({
-          ...staged.draft,
-          error: staged.errors.length > 0 ? staged.errors.join(" ") : undefined,
-        });
+        persistDraft({ ...staged.draft, error: undefined });
         if (staged.added > 0) {
           setAnnouncement(
             `Added ${staged.added} attachment${staged.added === 1 ? "" : "s"}`,
@@ -599,11 +611,6 @@ export function ChatView({
           ) : null}
         </div>
       </form>
-      {draft.error ? (
-        <div className="chat-error" role="alert">
-          {draft.error}
-        </div>
-      ) : null}
       {aiStatus?.modelsError ? (
         <div className="chat-footnote">Model list: {aiStatus.modelsError}</div>
       ) : null}

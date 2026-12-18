@@ -86,7 +86,7 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
           submissions()[0].projectHash === "p" && !find("[role=region]") && add.textContent === "Queueing…" &&
           find('[aria-label="Queue for Alpha"]').value === graph.queueId, "row add");
         respond(false);
-        check(find(".backlog-name [role=alert]").textContent.includes("Beta — Refused"), "target failure");
+        check(!find(".backlog-name [role=alert]"), "target failure uses host toast");
         choose(graph.queueId);
         check(!find(".backlog-name [role=alert]"), "failure scoped");
         click(add);
@@ -150,8 +150,8 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             respond(false);
             render();
             check(document.activeElement === rowAdd && !readerAdd.disabled &&
-              find('.backlog-name [role="alert"]').textContent === "Queue — Refused" &&
-              !find('.backlog-detail [role="alert"]'), "row error routing");
+              !find('.backlog-name [role="alert"]') &&
+              !find('.backlog-detail [role="alert"]'), "row error uses host toast, no duplicate alert");
             flushSync(() => readerAdd.click());
             render();
             check(moves.at(-1).queueId === graph.queueId && !moves.at(-1).graphId && rowAdd.ariaDisabled === "true",
@@ -482,7 +482,7 @@ it.skipIf(!chromium)("right-aligns Backlog Add across viewports and enqueue stat
         assertAligned(shortRow(), "pending");
         update = { ...moves.at(-1), pending: false, error: "Refused" };
         render();
-        check(find('.backlog-name [role="alert"]').textContent.includes("Beta — Refused"), "error");
+        check(!find('.backlog-name [role="alert"]'), "error uses host toast, no duplicate alert");
         assertAligned(shortRow(), "error");
         update = { ...moves.at(-1), pending: false };
         render();

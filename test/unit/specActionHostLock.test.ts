@@ -29,7 +29,9 @@ it("T12: host drops duplicate Run/Queue for the same spec while pending", async 
     {} as never,
     {} as never,
     {
-      getOverview: vi.fn(),
+      getOverview: vi.fn(async () => ({
+        projectHash: "hash", queues: [{ id: "q1" }], specs: [], graphs: [], members: [],
+      })),
     } as never,
     { runOrQueueSpec, getSpecDetail: vi.fn() } as never,
     { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never,
@@ -180,13 +182,15 @@ it("reconciles post-write, suppresses refusal across refreshes and retries only 
   } });
   await vi.waitFor(() => expect(post.mock.calls.at(-1)?.[0].overview?.removalFailures)
     .toEqual([{ id: "completed", error: "refused", attempt: 1 }]));
+  expect(notify).toHaveBeenCalledWith("refused");
+  notify.mockClear();
   await refresh();
+  expect(notify).not.toHaveBeenCalled();
   await retry("unknown");
   expect(removeFinished).toHaveBeenCalledTimes(1);
   await retry("completed");
   await vi.waitFor(() => expect(snapshot.members).toEqual([]));
   expect(removeFinished).toHaveBeenCalledTimes(2);
-  expect(notify).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -248,7 +252,10 @@ it("holds Start through reconciliation, reports one refusal and allows retry", a
   const changeQueue = vi.fn().mockRejectedValueOnce(new Error("run refused")).mockResolvedValue(undefined);
   const getOverview = vi.fn(async () => {
     await gate;
-    return { projectHash: "p", queues: [{ id: "control" }], members: [] };
+    return {
+      projectHash: "p", queues: [{ id: "control" }], selectedQueueId: "control",
+      specs: [], graphs: [], members: [],
+    };
   });
   const host = new WebviewPanelManager({} as never, {} as never,
     { getOverview, changeQueue } as never, {} as never, { warn: vi.fn() } as never);
@@ -293,7 +300,7 @@ it.each([{ action: "add", specId: "s", expected: [] as string[], beforeSpecId: n
   expect(notify.mock.calls).toEqual([["denied"]]);
 });
 
-it("single-flights removal through refresh and returns refusal inline without a toast", async () => {
+it("single-flights removal through refresh and toasts each distinct refusal", async () => {
   const { host, getOverview, post } = cleanupPanel(["pending"]);
   const changeQueue = vi.mocked(host["overview"].changeQueue);
   changeQueue.mockRejectedValueOnce(new Error("denied"));
@@ -309,10 +316,16 @@ it("single-flights removal through refresh and returns refusal inline without a 
   expect(post).toHaveBeenCalledWith({ type: "queueResult", update: expect.objectContaining({
     requestId: "duplicate", error: "Queue update already in progress",
   }) });
+  expect(notify.mock.calls).toEqual(
+    expect.arrayContaining([["denied"], ["Queue update already in progress"]]),
+  );
+  expect(notify).toHaveBeenCalledTimes(2);
+  notify.mockClear();
+  changeQueue.mockRejectedValueOnce(new Error("denied"));
   await remove("retry");
   expect(changeQueue).toHaveBeenCalledTimes(2);
   expect(getOverview).toHaveBeenCalledTimes(2);
-  expect(notify).not.toHaveBeenCalled();
+  expect(notify.mock.calls).toEqual([["denied"]]);
 });
 
 it.each(["a", "b"])("refreshes only the current spec after an action on a with %s open", async selected => {
@@ -492,9 +505,83 @@ it("serializes restore with member writes and refreshes before acknowledging", a
     await host["handleMessage"]("p", { type: "projectQueue", request });
     expect(manageProjectQueue).not.toHaveBeenCalled();
     expect(post).toHaveBeenCalledWith({ type: "projectQueueResult", request, error: "Queue update already in progress" });
+    expect(notify).toHaveBeenCalledWith("Queue update already in progress");
   });
   post.mockClear();
+  notify.mockClear();
   await host["handleMessage"]("p", { type: "projectQueue", request });
   expect(manageProjectQueue).toHaveBeenCalledWith(request);
   expect(post.mock.calls.map(([message]) => message.type)).toEqual(["projectOverview", "projectQueueResult"]);
+  expect(notify).not.toHaveBeenCalled();
+});
+
+it("toasts overviewFailed once per distinct message and again after recovery", async () => {
+  const post = vi.fn();
+  const getOverview = vi.fn()
+    .mockRejectedValueOnce(new Error("down"))
+    .mockRejectedValueOnce(new Error("down"))
+    .mockResolvedValueOnce({
+      projectHash: "p", queues: [{ id: "q" }], specs: [], graphs: [], members: [],
+    })
+    .mockRejectedValueOnce(new Error("down again"));
+  const host = new WebviewPanelManager(
+    {} as never, {} as never, { getOverview } as never, {} as never, { warn: vi.fn() } as never,
+  );
+  host["panels"].set("p", { itemId: "p", messenger: { post } } as never);
+  const refresh = () => host["pushOverview"](host["panels"].get("p")!);
+
+  await refresh();
+  expect(notify).toHaveBeenCalledTimes(1);
+  expect(notify).toHaveBeenCalledWith("down");
+  notify.mockClear();
+  await refresh();
+  expect(notify).not.toHaveBeenCalled();
+
+  await refresh();
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "projectOverview" }));
+  notify.mockClear();
+  await refresh();
+  expect(notify).toHaveBeenCalledTimes(1);
+  expect(notify).toHaveBeenCalledWith("down again");
+});
+
+it("toasts offline and queueError on transition only", async () => {
+  const post = vi.fn();
+  const offline = {
+    projectHash: "p", status: "offline", queues: [{ id: "q" }], specs: [], graphs: [], members: [],
+  };
+  const queueErr = {
+    projectHash: "p", status: "active", queueError: "stale", queues: [{ id: "q" }],
+    specs: [], graphs: [], members: [{ id: "a", name: "A", status: "pending" }],
+  };
+  const healthy = {
+    projectHash: "p", status: "active", queues: [{ id: "q" }], specs: [], graphs: [],
+    members: [{ id: "a", name: "A", status: "pending" }],
+  };
+  const getOverview = vi.fn()
+    .mockResolvedValueOnce(offline)
+    .mockResolvedValueOnce(offline)
+    .mockResolvedValueOnce(queueErr)
+    .mockResolvedValueOnce(healthy);
+  const host = new WebviewPanelManager(
+    {} as never, {} as never, { getOverview } as never, {} as never, { warn: vi.fn() } as never,
+  );
+  host["panels"].set("p", { itemId: "p", messenger: { post } } as never);
+  const refresh = () => host["pushOverview"](host["panels"].get("p")!);
+
+  await refresh();
+  expect(notify).toHaveBeenCalledTimes(1);
+  expect(notify).toHaveBeenCalledWith(
+    "Canopy daemon unreachable. Use Refresh to retry.",
+  );
+  notify.mockClear();
+  await refresh();
+  expect(notify).not.toHaveBeenCalled();
+
+  await refresh();
+  expect(notify).toHaveBeenCalledTimes(1);
+  expect(notify).toHaveBeenCalledWith("stale");
+  notify.mockClear();
+  await refresh();
+  expect(notify).not.toHaveBeenCalled();
 });
