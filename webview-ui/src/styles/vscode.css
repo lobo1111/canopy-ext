@@ -2032,8 +2032,7 @@ select optgroup {
 
 .backlog-name {
   display: grid;
-  /* Third track is minmax(0,1fr) so Add+hint can shrink/wrap in-col; max-content would expand past the cell. */
-  grid-template-columns: minmax(0, 1fr) min(28%, 14rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px 8px;
   align-items: center;
   white-space: normal;
@@ -2049,28 +2048,11 @@ select optgroup {
   max-width: 100%;
 }
 
-.backlog-add {
-  flex: none;
-  background: var(--canopy-secondary-bg);
-  color: var(--canopy-secondary-fg);
-  border: 0;
-  border-radius: 3px;
-  font: inherit;
-  padding: 2px 8px;
-  cursor: pointer;
-}
-
-.backlog-add[aria-disabled="true"] { color: var(--vscode-disabledForeground); cursor: default; }
-.backlog-add[aria-disabled="false"]:hover { background: var(--vscode-button-secondaryHoverBackground); }
-.backlog-name select { min-width: 0; width: 100%; }
 .backlog-name > :is([role="status"], [role="alert"]) { grid-column: 1 / -1; }
-.backlog-name :is(select, button):focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.backlog-name button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 .ops-board .project-queues .queue-chrome [role="tab"].drop-target[aria-selected] {
   background: var(--vscode-list-dropBackground, var(--canopy-input-bg));
   box-shadow: inset 0 0 0 1px var(--vscode-focusBorder);
-}
-@media (max-width: 760px) {
-  .backlog-name { grid-template-columns: minmax(0, 1fr) min(40%, 14rem) minmax(0, 1fr); }
 }
 
 .project-queues { min-width: 0; flex: none; }

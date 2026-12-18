@@ -60,9 +60,10 @@ it.skipIf(!chromium)("Tooltip mounts on hover/focus, Escape hides, empty content
 
         const snapshot = ${JSON.stringify(snapshot)};
         flushSync(() => root.render(<PanelView overview={snapshot} onChangeQueue={() => {}} />));
-        const add = document.querySelector(".backlog-add");
-        check(add, "backlog add");
+        const add = document.querySelector('.backlog-actions .ops-icon');
+        check(add, "backlog enqueue");
         check(!document.querySelector(".backlog-hint"), "no layout backlog-hint");
+        check(!document.querySelector(".backlog-add"), "no text Add chrome");
         const described = add.getAttribute("aria-describedby");
         const sr = described && document.getElementById(described);
         check(sr && sr.classList.contains("sr-only") && sr.textContent.trim().length > 0,

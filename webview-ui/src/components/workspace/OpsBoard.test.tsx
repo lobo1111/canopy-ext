@@ -172,10 +172,12 @@ it("opens Dashboard with Backlog and Queue and inline graph choices", () => {
   expect(html).toMatch(/queue-strip.*<h2[^>]*>Backlog.*<table/);
   expect(backlog).toMatch(/<tbody>.*Spec0.*Spec1.*Spec3.*Spec4.*Spec5.*Spec6/);
   expect(backlog).not.toMatch(/Spec2|matching specs|type="search"|All statuses|All scopes/);
-  expect(backlog.match(/Add Same to graph/g)).toHaveLength(6);
+  expect(backlog.match(/aria-label="Enqueue Same to Build"/g)).toHaveLength(5);
+  expect(backlog).toContain('aria-label="Already queued in Build"');
   expect(backlog.match(/aria-label="Sort by /g)).toHaveLength(2);
-  expect(backlog.match(/<select aria-label="Graph for Same"/g)).toHaveLength(6);
-  expect(backlog).not.toMatch(/<h3|<details|ops-icon|Re-queue|Queued \/ pending|<strong>Queue/);
+  expect(backlog).not.toMatch(/<select|Graph for /);
+  expect(backlog.match(/class="ops-icon"/g)).toHaveLength(6);
+  expect(backlog).not.toMatch(/<h3|<details|Re-queue|Queued \/ pending|<strong>Queue/);
   expect(html).toContain("Compile");
   expect(html).not.toContain("Run progress");
   expect(html).not.toContain("Project graph");
@@ -250,7 +252,7 @@ it("distinguishes empty, unavailable, offline and unbound states", () => {
   expect(render()).toMatch(/No graphs.*No queues in this project/);
   overview.queues = [{ id: "q", name: "Build" }];
   overview.members = [];
-  expect(render()).toContain("Queue empty");
+  expect(render()).toContain("Queue empty. Choose enqueue beside a backlog spec.");
   overview.graphsUnavailable = true;
   overview.queueError = "Unavailable";
   expect(render()).toMatch(/Graphs unavailable.*Unavailable/);
@@ -282,7 +284,7 @@ it("keeps confirmed order during writes, refusal and failed refresh, scoped to q
   expect(retainConfirmed(overview, { ...failed, queues: [{ id: "other", name: "Other" }] }).members).toBeUndefined();
 });
 
-it("uses the same disambiguated labels for visible tabs; Backlog lists graphs", () => {
+it("uses the same disambiguated labels for visible tabs; Backlog enqueues to selected tab", () => {
   const overview = overviewWithGraph({ id: "g", name: "Build", status: "idle", blocked: false });
   overview.queues = [{ id: "abcdefgh-1", name: "Shared" }, { id: "ijklmnop-2", name: "Shared" }];
   overview.selectedQueueId = "ijklmnop-2";
@@ -292,8 +294,8 @@ it("uses the same disambiguated labels for visible tabs; Backlog lists graphs", 
   const html = renderToStaticMarkup(<Board overview={overview} />);
   expect(html).toContain('>Shared · abcdefgh</button>');
   expect(html).toContain('>Shared · ijklmnop</button>');
-  expect(html).toContain('<option value="g" selected="">Build</option>');
-  expect(html).toContain('aria-label="Graph for Task"');
+  expect(html).not.toMatch(/<select|Graph for /);
+  expect(html).toContain('aria-label="Enqueue Task to Shared · ijklmnop"');
   expect(html).not.toContain('value="hidden"');
   expect(html).not.toContain("Queue for Task");
 });
@@ -312,7 +314,10 @@ it("hides completed specs without mutating the snapshot", () => {
   expect(empty).not.toMatch(/filter|<table/);
   expect(html).not.toContain("Add Finished");
   expect(html).not.toContain("<details");
-  expect(html).toMatch(/<select aria-label="Graph for Active"[\s\S]*value="3" selected="">Beta[\s\S]*<\/select>[\s\S]*<div class="backlog-actions"><button[^>]*class="backlog-add"/);
+  expect(html).not.toMatch(/<select|Graph for /);
+  overview.members = [];
+  expect(renderToStaticMarkup(<Board overview={overview} />))
+    .toMatch(/backlog-actions"><button[^>]*class="ops-icon"[^>]*aria-label="Enqueue Active to Alpha"/);
   expect(overview.graphs[0].name).toBe("Alpha");
 });
 
@@ -343,7 +348,11 @@ it.each(["idle", "running", "blocked", "pause_pending", "queued"])("gates named 
   expect(html).not.toContain('aria-label="Add Task"');
   overview.graphs = [];
   expect(render()).toMatch(/No graph bound.*<h2[^>]*>Backlog.*Expand Task/);
-  expect(render()).toMatch(/<select aria-label="Graph for Task".*No graphs.*class="backlog-add".*aria-disabled="true"/);
+  expect(render()).toMatch(/class="ops-icon"[^>]*aria-label="Enqueue Task to Build"[^>]*aria-disabled="false"/);
+  overview.queues = [];
+  overview.members = [];
+  expect(render()).toMatch(/class="ops-icon"[^>]*aria-disabled="true"/);
+  expect(render()).toMatch(/No visible queues/);
 });
 
 it("FIX-18: Queue StatusPill keeps completed/paused/blocked labels (never coerce to failed)", () => {
@@ -427,7 +436,7 @@ it("lists skipped and failed specs without completed specs and excludes failures
   const html = render();
   expect(html).toMatch(/<tbody>.*Deferred.*Broken/);
   expect(html).not.toContain("Complete");
-  expect(html).toMatch(/aria-label="Add Broken to graph Build" aria-disabled="true"/);
+  expect(html).toMatch(/aria-label="Already queued in Build"[^>]*aria-disabled="true"/);
   expect(queueList(html)).not.toContain("Broken");
   expect(html).not.toMatch(/ops-failed|Re-queue Broken|<details/);
   overview.status = "offline";
@@ -601,9 +610,10 @@ it("offers one graph picker and both actions inside the failed spec reader", () 
     projectGraphs: overview.graphs.map(g => ({ ...g, busy: false })) };
   const html = renderToStaticMarkup(<Board overview={overview} selectedSpecId="s" detail={detail}
     onChange={() => {}} />);
-  expect(html.match(/<select/g)).toHaveLength(2);
+  expect(html.match(/<select/g)).toHaveLength(1);
   expect(html).toMatch(/role="region".*<select.*Alpha.*Beta.*Run now.*Add to queue/);
   expect(html).not.toContain("Re-queue Broken");
+  expect(html).toContain('aria-label="Enqueue Broken to Alpha"');
 });
 
 it.each([["pending", "Waiting"], ["running", "Working"]])("shows a requeued %s member in the active Queue", (status, label) => {

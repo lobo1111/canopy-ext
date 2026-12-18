@@ -38,10 +38,12 @@ it("themes the board and keeps icon targets at least 24px", () => {
   expect(css).toMatch(/\.ops-board select, \.ops-board option\s*\{[^}]*--vscode-dropdown-background[^}]*--vscode-dropdown-foreground[^}]*--vscode-dropdown-border/);
 });
 
-it("right-aligns Backlog Add in a flexible action track without layout hints", () => {
+it("right-aligns Backlog enqueue in a flexible action track without layout hints", () => {
   expect(css).toMatch(
-    /\.backlog-name\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+min\(28%,\s*14rem\)\s+minmax\(0,\s*1fr\)/,
+    /\.backlog-name\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/,
   );
+  expect(css).not.toMatch(/\.backlog-name\s*\{[^}]*min\(28%,\s*14rem\)/);
+  expect(css).not.toMatch(/\.backlog-name\s*\{[^}]*min\(40%,\s*14rem\)/);
   expect(css).toMatch(
     /\.backlog-actions\s*\{[^}]*display:\s*flex;[^}]*justify-self:\s*end/,
   );
@@ -52,11 +54,8 @@ it("right-aligns Backlog Add in a flexible action track without layout hints", (
     /\.backlog-name\s*>\s*:is\([^)]*\.backlog-hint[^)]*\)\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/,
   );
   expect(css).not.toContain(".backlog-name:not(:focus-within):not(:hover) .backlog-hint");
+  expect(css).not.toContain(".backlog-add");
   expect(css).toMatch(
     /\.canopy-tooltip\s*\{[^}]*--vscode-editorWidget-background/,
   );
-  expect(css).toMatch(
-    /@media\s*\(max-width:\s*760px\)\s*\{[^}]*\.backlog-name\s*\{[^}]*minmax\(0,\s*1fr\)\s+min\(40%,\s*14rem\)\s+minmax\(0,\s*1fr\)/,
-  );
-  expect(css).not.toMatch(/\.backlog-name\s*\{[^}]*min\(24%,\s*12rem\)/);
 });

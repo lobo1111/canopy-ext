@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { backlogRows, columns, type BacklogSort } from "./backlogSort";
-import { orderedGraphs } from "@shared/protocol";
 import { dashboardQueue, useSpecActions, type SpecActions } from "./specActions";
 import { SpecReader } from "./SpecReader";
+import { Icon } from "./OpsIcon";
 import type { GraphExecution, SpecDetail, QueueRequest, QueueUpdate, ProjectOverviewSnapshot } from "@shared/protocol";
 import { Tooltip } from "../Tooltip";
 import {
@@ -74,12 +74,6 @@ function BacklogTable({
   const dashboard = embedded && "graphs" in overview ? overview : undefined;
   const queue = useMemo(() => dashboard && dashboardQueue(dashboard, update, onChangeQueue),
     [dashboard, update, onChangeQueue]);
-  const graphOptions = useMemo(() => {
-    if (!dashboard) return [];
-    return orderedGraphs(dashboard.graphs);
-  }, [dashboard]);
-  const options = useMemo(() => graphOptions.map(item =>
-    <option key={item.id} value={item.id}>{item.name}</option>), [graphOptions]);
 
   const regionId = useId();
   const container = useRef<HTMLDivElement>(null);
@@ -155,8 +149,8 @@ function BacklogTable({
                     </button>
                   </td>
                   <td>{embedded ? (
-                    <BacklogName key={dashboard?.projectHash} spec={spec} dashboard={dashboard}
-                      options={options} graphs={graphOptions} target={queue} actions={actions} hintId={hintId} />
+                    <BacklogName key={dashboard?.projectHash} spec={spec}
+                      target={queue} actions={actions} hintId={hintId} />
                   ) : spec.name}</td>
                   {!embedded && <>
                     <td>{spec.scope?.trim() || "unscoped"}</td>
@@ -246,42 +240,42 @@ function BacklogTable({
   );
 }
 
-function BacklogName({ spec, options, graphs, target, actions, hintId }: {
+function enqueueLabel(
+  identity: string,
+  add: ReturnType<ReturnType<typeof dashboardQueue>> | undefined,
+) {
+  if (!add) return "No visible queues. Create a queue to add specs.";
+  if (add.label === "Queueing…") return "Queueing…";
+  if (add.queued && add.destination) return `Already queued in ${add.destination}`;
+  if (add.disabled) return add.hint;
+  if (add.destination) return `Enqueue ${identity} to ${add.destination}`;
+  return add.hint;
+}
+
+function BacklogName({ spec, target, actions, hintId }: {
   spec: ProjectOverviewSnapshot["specs"][number];
-  dashboard?: ProjectOverviewSnapshot;
-  options: React.ReactNode;
-  graphs: ReturnType<typeof orderedGraphs>;
   target?: ReturnType<typeof dashboardQueue>;
   actions: SpecActions;
   hintId: string;
 }) {
-  const [selected, setSelected] = useState<string>();
-  const graph = graphs.find(item => item.id === selected) ?? graphs[0];
-  useEffect(() => setSelected(graph?.id), [graph?.id]);
-  const add = target?.(spec.id, actions, graph?.id);
+  const add = target?.(spec.id, actions);
   const identity = spec.code || spec.name || spec.id;
-  const empty = graphs.length === 0;
-  const hint = add?.hint ?? "No graphs. Create a graph to add specs.";
+  const label = enqueueLabel(identity, add);
   return (
     <div className="backlog-name">
       <span>{spec.name}</span>
-      <Tooltip content={add?.destination}>
-        <select aria-label={`Graph for ${identity}`} value={graph?.id ?? ""}
-          disabled={empty || add?.pending}
-          onChange={event => setSelected(event.target.value)}>
-          {empty && <option value="">No graphs</option>}
-          {options}
-        </select>
-      </Tooltip>
       <div className="backlog-actions">
-        <Tooltip content={hint} id={hintId}>
-          <button type="button" className="backlog-add"
-            aria-label={`Add ${identity} to graph${add?.destination ? " " + add.destination : ""}`}
+        <Tooltip content={label} id={hintId}>
+          <button type="button" className="ops-icon"
+            aria-label={label}
+            title={label}
             aria-disabled={add?.disabled ?? true}
-            onClick={() => add?.add()}>{add?.label ?? "Add"}</button>
+            onClick={() => add?.add()}>
+            <Icon name="enqueue"/>
+          </button>
         </Tooltip>
       </div>
-      {add?.adding && <span role="status">Adding to {add.destination}…</span>}
+      {add?.adding && <span role="status">Queueing to {add.destination}…</span>}
     </div>
   );
 }

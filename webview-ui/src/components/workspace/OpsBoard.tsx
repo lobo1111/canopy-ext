@@ -222,7 +222,7 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
             }
           }} onDrop={event => target(event, true)}>
           {!active.length && !queueError && !offline && <p className={marker === "end" ? "insert-end" : ""}>
-            Queue empty. Choose Add beside a backlog spec.
+            Queue empty. Choose enqueue beside a backlog spec.
           </p>}
           <ol aria-label="Queue" aria-busy={busy}>
             {active.map((member, i) => {
