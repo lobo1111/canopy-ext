@@ -152,6 +152,11 @@ export interface ProjectOverviewQueue {
   id: string;
   name: string;
   graphName?: string;
+  /**
+   * Active (non-terminal) membership count for this visible queue.
+   * Omitted when membership was not read successfully; `0` when known empty/all-terminal.
+   */
+  activeCount?: number;
 }
 
 export interface ProjectOverviewActivity {
@@ -279,6 +284,25 @@ export function queueProcessor(snapshot: ProjectOverviewSnapshot, preferredId?: 
   if (!id || snapshot.graphsUnavailable) return;
   const matches = orderedGraphs(snapshot.graphs.filter(g => g.queueId === id));
   return matches.find(g => g.id === preferredId) ?? matches[0];
+}
+
+/** Bound processor for a queue tab — orderedGraphs[0], never preferredId (FEAT-61). */
+export function queueBoundProcessor(snapshot: ProjectOverviewSnapshot, queueId: string) {
+  if (snapshot.graphsUnavailable) return;
+  return orderedGraphs(snapshot.graphs.filter(g => g.queueId === queueId))[0];
+}
+
+export type QueueTabProcessorStatus = "blocked" | "paused" | "running";
+
+/** Tab status icon family: blocked → paused → running; idle/completed/failed → none. */
+export function queueTabProcessorStatus(
+  graph: Pick<ProjectOverviewGraph, "status" | "blocked">,
+): QueueTabProcessorStatus | undefined {
+  if (effectiveGraphStatus(graph.status, graph.blocked) === "blocked" || graph.blocked === true) {
+    return "blocked";
+  }
+  if (/^(paused|pausing|pause[_ -]pending)$/i.test(graph.status)) return "paused";
+  if (isBusyGraphStatus(graph.status, graph.blocked)) return "running";
 }
 
 export function processorBusy(graph: Pick<ProjectOverviewGraph, "status" | "blocked">) {

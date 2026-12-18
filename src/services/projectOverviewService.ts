@@ -464,8 +464,12 @@ export class ProjectOverviewService {
       updatedAt: Date.now(),
     };
     for (const queue of overviewQueues) {
+      const rows = membersByQueue.get(queue.id);
+      if (rows !== undefined) {
+        queue.activeCount = rows.filter(member => !isTerminalSpec(member.status)).length;
+      }
       queue.hideBlockReason = hideQueueBlockReason({
-        ...snapshot, selectedQueueId: queue.id, members: membersByQueue.get(queue.id),
+        ...snapshot, selectedQueueId: queue.id, members: rows,
       });
     }
     return snapshot;

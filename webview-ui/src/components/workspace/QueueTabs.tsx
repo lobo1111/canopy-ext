@@ -1,9 +1,25 @@
 import { moveTabFocus } from "./tabNavigation";
 import { queueLabel, type queueDestination } from "./specActions";
+import { Icon } from "./OpsIcon";
 import { useEffect, useRef, useState } from "react";
-import { selectedQueue, type ProjectOverviewSnapshot, type QueueUpdate, type ProjectQueueRequest } from "@shared/protocol";
+import {
+  queueBoundProcessor,
+  queueTabProcessorStatus,
+  selectedQueue,
+  type ProjectOverviewSnapshot,
+  type QueueUpdate,
+  type ProjectQueueRequest,
+  type QueueTabProcessorStatus,
+} from "@shared/protocol";
 import { useExtensionMessage } from "../../hooks/useExtensionMessage";
 import { postMessage } from "../../vscodeApi";
+
+function tabA11yLabel(label: string, activeCount?: number, status?: QueueTabProcessorStatus) {
+  const parts = [label];
+  if (typeof activeCount === "number") parts.push(`${activeCount} in queue`);
+  if (status) parts.push(status);
+  return parts.join(", ");
+}
 
 export function QueueTabs({ overview, busy, onPending, update, hoverTab, onHover, dropTarget }: {
   update?: QueueUpdate;
@@ -80,7 +96,11 @@ export function QueueTabs({ overview, busy, onPending, update, hoverTab, onHover
       {!!queues.length && <div role="tablist" aria-label="Project queues">
         {queues.map((q, index) => {
           const label = queueLabel(allQueues, q);
-          return <button role="tab" id={"queue-tab-" + q.id} key={q.id} title={label}
+          const count = typeof q.activeCount === "number" ? q.activeCount : undefined;
+          const bound = queueBoundProcessor(overview, q.id);
+          const tabStatus = bound ? queueTabProcessorStatus(bound) : undefined;
+          const a11y = tabA11yLabel(label, count, tabStatus);
+          return <button role="tab" id={"queue-tab-" + q.id} key={q.id} title={a11y} aria-label={a11y}
             className={hoverTab === q.id ? "drop-target" : undefined}
             onDragOver={event => dropTarget(event, q.id, false)}
             onDragLeave={() => onHover(undefined)}
@@ -106,7 +126,13 @@ export function QueueTabs({ overview, busy, onPending, update, hoverTab, onHover
               if (disabled || q.id === queue?.id) return;
               setDropNotice("");
               select(q.id);
-            }} onKeyDown={event => moveTabFocus(event, index)}>{label}</button>;
+            }} onKeyDown={event => moveTabFocus(event, index)}>
+            {label}
+            {count !== undefined && <span className="tab-count">{count}</span>}
+            {tabStatus && <span className={"queue-tab-status status-" + tabStatus}>
+              <Icon name={tabStatus === "running" ? "start" : tabStatus}/>
+            </span>}
+          </button>;
         })}
       </div>}
     </div>

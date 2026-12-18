@@ -2066,6 +2066,9 @@ select optgroup {
 .project-queues [role=tablist], .graph-tabs { display: flex; flex-wrap: nowrap; min-width: 0; overflow-x: auto; }
 .project-queues [role=tab],
 .graph-tabs > [role=tab] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   flex: none;
   white-space: nowrap;
   padding: 6px 10px;
@@ -2075,6 +2078,15 @@ select optgroup {
   border: 0;
   border-bottom: 2px solid transparent;
   cursor: pointer;
+}
+.project-queues [role=tab] .queue-tab-status.status-blocked {
+  color: var(--vscode-charts-red, #f14c4c);
+}
+.project-queues [role=tab] .queue-tab-status.status-paused {
+  color: var(--vscode-charts-orange, #e2a03f);
+}
+.project-queues [role=tab] .queue-tab-status.status-running {
+  color: var(--vscode-charts-blue, #3794ff);
 }
 .project-queues [role=tab][aria-selected=false][aria-disabled=false]:hover,
 .graph-tabs > [role=tab][aria-selected=false][aria-disabled=false]:hover {

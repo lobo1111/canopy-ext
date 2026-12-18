@@ -520,6 +520,40 @@ describe("Dashboard project queues", () => {
     expect(client.listQueueMembers.mock.calls.flat().sort()).toEqual([canonical.id, "a", "other"].sort());
   });
 
+  it("FEAT-61: sets activeCount from non-terminal members and omits it when membership fails", async () => {
+    const { client, create, target, read } = fixture();
+    await create();
+    await target("select", "a");
+    client.listQueueMembers.mockImplementation(async (id: string) => {
+      if (id === "a") {
+        return [
+          { id: "1", name: "A", status: "pending" },
+          { id: "2", name: "B", status: "running" },
+          { id: "3", name: "C", status: "completed" },
+          { id: "4", name: "D", status: "failed" },
+        ];
+      }
+      if (id === "b") {
+        return [
+          { id: "t1", name: "T1", status: "completed" },
+          { id: "t2", name: "T2", status: "skipped" },
+        ];
+      }
+      return [];
+    });
+    const snapshot = await read();
+    expect(snapshot?.queues.find(q => q.id === "a")?.activeCount).toBe(2);
+    expect(snapshot?.queues.find(q => q.id === "b")?.activeCount).toBe(0);
+    client.listQueueMembers.mockImplementation(async (id: string) => {
+      if (id === "b") throw new Error("offline");
+      return [{ id: "x", name: "X", status: "pending" }];
+    });
+    const partial = await read();
+    expect(partial?.queues.find(q => q.id === "a")?.activeCount).toBe(1);
+    expect(partial?.queues.find(q => q.id === "b")?.activeCount).toBeUndefined();
+    expect(partial?.otherQueueMemberIds?.b).toBeUndefined();
+  });
+
   it("appends to an inactive opted-in queue without selecting it or permitting inactive inserts", async () => {
     const { client, service, base, read, create, target } = fixture();
     await create();

@@ -13,7 +13,10 @@ import {
   isTerminalSpec,
   isWebviewToExtMessage,
   PROJECT_HIDDEN_QUEUE_REASON,
+  queueBoundProcessor,
+  queueTabProcessorStatus,
   withChatId,
+  type ProjectOverviewSnapshot,
 } from "../../shared/protocol";
 
 describe("protocol", () => {
@@ -94,5 +97,34 @@ describe("protocol", () => {
     expect(enqueueRefuseReason(snapshot, "visible")).toBeUndefined();
     expect(enqueueRefuseReason(snapshot, "hidden")).toBe(PROJECT_HIDDEN_QUEUE_REASON);
     expect(enqueueRefuseReason(snapshot, "unknown")).toMatch(/Refresh/i);
+  });
+
+  it("FEAT-61: queueTabProcessorStatus priority blocked > paused > running > none", () => {
+    expect(queueTabProcessorStatus({ status: "running", blocked: true })).toBe("blocked");
+    expect(queueTabProcessorStatus({ status: "paused", blocked: true })).toBe("blocked");
+    expect(queueTabProcessorStatus({ status: "paused", blocked: false })).toBe("paused");
+    expect(queueTabProcessorStatus({ status: "pausing", blocked: false })).toBe("paused");
+    expect(queueTabProcessorStatus({ status: "pause_pending", blocked: false })).toBe("paused");
+    expect(queueTabProcessorStatus({ status: "running", blocked: false })).toBe("running");
+    expect(queueTabProcessorStatus({ status: "idle", blocked: false })).toBeUndefined();
+    expect(queueTabProcessorStatus({ status: "completed", blocked: false })).toBeUndefined();
+    expect(queueTabProcessorStatus({ status: "failed", blocked: false })).toBeUndefined();
+  });
+
+  it("FEAT-61: queueBoundProcessor uses orderedGraphs[0] without preferredId", () => {
+    const snapshot = {
+      graphsUnavailable: false,
+      graphs: [
+        { id: "idle", name: "Zeta", status: "idle", blocked: false, queueId: "q" },
+        { id: "busy", name: "Alpha", status: "running", blocked: false, queueId: "q" },
+        { id: "other", name: "Other", status: "running", blocked: false, queueId: "x" },
+      ],
+      queues: [{ id: "q", name: "Q" }],
+      selectedQueueId: "q",
+    } as ProjectOverviewSnapshot;
+    expect(queueBoundProcessor(snapshot, "q")?.id).toBe("busy");
+    expect(queueBoundProcessor(snapshot, "x")?.id).toBe("other");
+    expect(queueBoundProcessor(snapshot, "missing")).toBeUndefined();
+    expect(queueBoundProcessor({ ...snapshot, graphsUnavailable: true }, "q")).toBeUndefined();
   });
 });

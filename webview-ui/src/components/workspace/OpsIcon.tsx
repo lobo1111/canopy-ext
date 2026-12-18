@@ -8,6 +8,8 @@ const paths = {
   retry: "M4 10a8 8 0 1 1 1 7M4 4v6h6",
   start: "M6 4v16l13-8Z",
   stop: "M8 5v14M16 5v14",
+  blocked: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M5 5l14 14",
+  paused: "M8 5v14M16 5v14",
 };
 
 export function Icon({ name }: { name: keyof typeof paths }) {

@@ -181,7 +181,8 @@ it("opens Dashboard with Backlog and Queue and inline graph choices", () => {
   expect(html).not.toContain("Project graph");
   expect(html).not.toContain("graph-tab");
   expect(html).not.toMatch(/Node runs|dag-viewport|attempt-details|Conversation/);
-  expect(html).toMatch(/role="tab"[^>]*>Build<\/button>/);
+  expect(html).toMatch(/role="tab"[^>]*>Build<span class="queue-tab-status status-blocked"/);
+  expect(html).toMatch(/aria-label="Build, blocked"/);
   expect(backlog).toContain('draggable="true"');
   expect(html).not.toContain("kpi");
   expect(html).not.toContain("<strong>Build</strong>");
@@ -700,6 +701,76 @@ function management(overview: ProjectOverviewSnapshot, busy = false, loading = f
   return renderToStaticMarkup(<QueueManagementTab active overview={overview} busy={busy}
     loading={loading} onPending={vi.fn()} />);
 }
+
+describe("FEAT-61 QueueTabs activeCount + processor status", () => {
+  function tabMarkup(html: string, queueId: string) {
+    const match = html.match(new RegExp(`<button role="tab" id="queue-tab-${queueId}"[\\s\\S]*?</button>`));
+    return match?.[0] ?? "";
+  }
+
+  it("shows active counts including 0 and omits invented zeros", () => {
+    const overview = overviewWithGraph({ id: "g", name: "Build", status: "idle", blocked: false });
+    overview.queues = [
+      { id: "q", name: "Build", activeCount: 3 },
+      { id: "b", name: "Beta", activeCount: 0 },
+      { id: "c", name: "Gamma" },
+    ];
+    overview.selectedQueueId = "q";
+    overview.members = [];
+    overview.graphs = [
+      { id: "g", name: "Build", status: "idle", blocked: false, queueId: "q" },
+      { id: "gb", name: "Beta", status: "idle", blocked: false, queueId: "b" },
+    ];
+    const html = renderToStaticMarkup(<Board overview={overview} />);
+    const build = tabMarkup(html, "q");
+    const beta = tabMarkup(html, "b");
+    const gamma = tabMarkup(html, "c");
+    expect(build).toContain('class="tab-count">3</span>');
+    expect(build).toMatch(/aria-label="Build, 3 in queue"/);
+    expect(beta).toContain('class="tab-count">0</span>');
+    expect(beta).toMatch(/aria-label="Beta, 0 in queue"/);
+    expect(gamma).not.toContain("tab-count");
+    expect(gamma).not.toMatch(/>0</);
+    expect(gamma).toMatch(/aria-label="Gamma"/);
+    expect(build).not.toContain("queue-tab-status");
+    expect(beta).not.toContain("queue-tab-status");
+  });
+
+  it("shows blocked, paused, and running icons from each tab's own processor", () => {
+    const overview = overviewWithGraph({ id: "g", name: "Build", status: "running", blocked: false });
+    overview.queues = [
+      { id: "q", name: "Build", activeCount: 1 },
+      { id: "b", name: "Beta", activeCount: 2 },
+      { id: "p", name: "PausedQ", activeCount: 1 },
+      { id: "x", name: "BlockedQ", activeCount: 1 },
+    ];
+    overview.selectedQueueId = "q";
+    overview.graphs = [
+      { id: "idle-preferred", name: "PreferredIdle", status: "idle", blocked: false, queueId: "b" },
+      { id: "running-b", name: "BetaRun", status: "running", blocked: false, queueId: "b" },
+      { id: "g", name: "Build", status: "idle", blocked: false, queueId: "q" },
+      { id: "gp", name: "PauseGraph", status: "paused", blocked: false, queueId: "p" },
+      { id: "gx", name: "BlockGraph", status: "running", blocked: true, queueId: "x" },
+    ];
+    // preferredId would select idle for Start/Stop on selected queue; tabs must ignore it.
+    const html = renderToStaticMarkup(<Board overview={overview} preferredId="idle-preferred" />);
+    const build = tabMarkup(html, "q");
+    const beta = tabMarkup(html, "b");
+    const paused = tabMarkup(html, "p");
+    const blocked = tabMarkup(html, "x");
+    expect(build).not.toContain("queue-tab-status");
+    expect(build).toMatch(/aria-label="Build, 1 in queue"/);
+    expect(beta).toContain('class="queue-tab-status status-running"');
+    expect(beta).toMatch(/aria-label="Beta, 2 in queue, running"/);
+    expect(beta).toContain('d="M6 4v16l13-8Z"');
+    expect(paused).toContain('class="queue-tab-status status-paused"');
+    expect(paused).toMatch(/aria-label="PausedQ, 1 in queue, paused"/);
+    expect(blocked).toContain('class="queue-tab-status status-blocked"');
+    expect(blocked).toMatch(/aria-label="BlockedQ, 1 in queue, blocked"/);
+    // Unselected Beta uses orderedGraphs[0] (running), not preferredId idle.
+    expect(beta).not.toMatch(/status-paused|status-blocked/);
+  });
+});
 
 it("labels duplicate visible and hidden queues and describes each blocked row", () => {
   const overview = overviewWithGraph({ id: "g", name: "Build", status: "idle", blocked: false });
