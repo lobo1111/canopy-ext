@@ -99,10 +99,18 @@ export async function applyQueueChange(
   }
   const spec = snapshot.specs.find(s => s.id === specId);
   const member = snapshot.members?.find(m => m.id === specId);
-  // Add: already-member is a soft guard (no double-add). Completed stays blocked; failed may add.
-  // Skipped still proactive-reopens. Remove uses all terminals.
-  if (action === "add" && member) {
-    throw new Error("Spec already queued");
+  // Add: already-member on any known project queue is a soft guard (no double-add).
+  // Completed stays blocked; failed may add. Skipped still proactive-reopens. Remove uses all terminals.
+  if (action === "add") {
+    if (member) throw new Error("Spec already queued");
+    for (const queue of snapshot.queues) {
+      if (queue.id === queueId) continue;
+      let other = snapshot.otherQueueMemberIds?.[queue.id];
+      if (other === undefined) {
+        other = (await client.listQueueMembers(queue.id)).map(row => row.id);
+      }
+      if (other.includes(specId)) throw new Error("Spec already queued");
+    }
   }
   if (!same(ids, change.expected)) throw new Error("Queue changed or unavailable. Refresh and try again.");
   const invalidStatus = action === "add" ? isDoneSpec : isTerminalSpec;

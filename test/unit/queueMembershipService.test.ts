@@ -227,6 +227,35 @@ it("reports already queued without double-add", async () => {
   expect(client.reopenSkippedSpec).not.toHaveBeenCalled();
 });
 
+it("refuses add when the spec is only in another visible queue", async () => {
+  const { snapshot, drop, apply, client } = setup(["a"]);
+  snapshot.queues.push({ id: "other", name: "Beta" });
+  snapshot.otherQueueMemberIds = { other: ["new"] };
+  await expect(apply(drop("new", 1))).rejects.toThrow(/already queued/i);
+  expect(client.queueAddSpec).not.toHaveBeenCalled();
+  expect(client.listQueueMembers).not.toHaveBeenCalled();
+});
+
+it("refetches missing other-queue membership before refusing or allowing add", async () => {
+  const { snapshot, drop, apply, client } = setup(["a"]);
+  snapshot.queues.push({ id: "other", name: "Beta" });
+  snapshot.otherQueueMemberIds = {};
+  client.listQueueMembers
+    .mockResolvedValueOnce([pending("new")])
+    .mockResolvedValueOnce([...snapshot.members!, pending("new")]);
+  await expect(apply(drop("new", 1))).rejects.toThrow(/already queued/i);
+  expect(client.listQueueMembers).toHaveBeenCalledWith("other");
+  expect(client.queueAddSpec).not.toHaveBeenCalled();
+
+  client.listQueueMembers.mockReset();
+  client.listQueueMembers
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([...snapshot.members!, pending("new")]);
+  await apply(drop("new", 1));
+  expect(client.listQueueMembers).toHaveBeenCalledWith("other");
+  expect(client.queueAddSpec).toHaveBeenCalledWith("q", "new");
+});
+
 it("reopens once after status refusal then adds failed", async () => {
   const { snapshot, drop, apply, client } = setup(["a"]);
   snapshot.specs[0].status = "failed";

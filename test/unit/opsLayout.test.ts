@@ -40,6 +40,7 @@ it("scrolls linked cards horizontally with vertical drop markers", () => {
 
 it("themes the board and keeps icon targets at least 24px", () => {
   expect(css).toMatch(/\.ops-board \.ops-icon\s*\{[^}]*min-width: 24px;[^}]*min-height: 24px;[^}]*background: transparent/);
+  expect(css).toMatch(/\.ops-board \.ops-icon\[aria-disabled=true\]\s*\{[^}]*opacity:\s*\.6/);
   expect(css).toMatch(/\.ops-board select, \.ops-board option\s*\{[^}]*--vscode-dropdown-background[^}]*--vscode-dropdown-foreground[^}]*--vscode-dropdown-border/);
 });
 

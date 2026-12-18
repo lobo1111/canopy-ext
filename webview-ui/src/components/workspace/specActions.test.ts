@@ -146,7 +146,7 @@ describe("Dashboard row enqueue (selected queue)", () => {
   });
 });
 
-it("scopes Queued to the selected tab; other-queue membership stays enqueueable", () => {
+it("disables enqueue for any known queue membership and names the holding queue", () => {
   const change = vi.fn();
   const actions = new SpecActions("p", () => {});
   const buildId = snapshot.queues[0].id;
@@ -163,11 +163,23 @@ it("scopes Queued to the selected tab; other-queue membership stays enqueueable"
   };
   const onBuild = dashboardQueue(overview, undefined, change);
   expect(onBuild("First", actions).hint).toBe("Already queued in Build");
-  expect(onBuild("z", actions).disabled).toBe(false);
-  expect(onBuild("a", actions).disabled).toBe(false);
+  expect(onBuild("First", actions).draggable).toBe(false);
+  expect(onBuild("z", actions).hint).toBe("Already queued in Beta");
+  expect(onBuild("z", actions).disabled).toBe(true);
+  expect(onBuild("z", actions).destination).toBe("Beta");
+  expect(onBuild("z", actions).draggable).toBe(false);
+  expect(onBuild("a", actions).hint).toBe("Already queued in Beta");
+  expect(onBuild("a", actions).disabled).toBe(true);
   onBuild("a", actions).add();
+  expect(change).not.toHaveBeenCalled();
+
+  const free = onBuild("c", actions);
+  expect(free.disabled).toBe(false);
+  expect(free.hint).toBe("Add to Build");
+  expect(free.draggable).toBe(true);
+  free.add();
   expect(change).toHaveBeenCalledWith({
-    action: "add", specId: "a", queueId: buildId, projectHash: "p",
+    action: "add", specId: "c", queueId: buildId, projectHash: "p",
     expected: ["First"], beforeSpecId: null, requestId: expect.any(String),
   });
   expect(change.mock.calls[0][0]).not.toHaveProperty("graphId");
@@ -179,20 +191,31 @@ it("scopes Queued to the selected tab; other-queue membership stays enqueueable"
     otherQueueMemberIds: { [buildId]: ["First"] },
   }, undefined, change);
   expect(onBeta("a", actions).hint).toBe("Already queued in Beta");
-  expect(onBeta("First", actions).disabled).toBe(false);
+  expect(onBeta("First", actions).hint).toBe("Already queued in Build");
+  expect(onBeta("First", actions).disabled).toBe(true);
+  expect(onBeta("First", actions).destination).toBe("Build");
+  expect(onBeta("First", actions).draggable).toBe(false);
   expect(onBeta("z", actions).hint).toBe("Already queued in Beta");
   onBeta("First", actions).add();
-  expect(change.mock.calls.at(-1)).toEqual([{
-    action: "add", specId: "First", queueId: "b", projectHash: "p",
-    expected: ["a", "z"], beforeSpecId: null, requestId: expect.any(String),
-  }]);
+  expect(change).toHaveBeenCalledTimes(1);
 
   const unknown = dashboardQueue({
     ...overview, selectedQueueId: "b", members: undefined, otherQueueMemberIds: {},
   }, undefined, change)("z", actions);
   expect(unknown.hint).toContain("Retry");
   unknown.add();
-  expect(change).toHaveBeenCalledTimes(2);
+  expect(change).toHaveBeenCalledTimes(1);
+
+  const incomplete = dashboardQueue({
+    ...overview,
+    selectedQueueId: buildId,
+    members: [],
+    otherQueueMemberIds: {},
+  }, undefined, change)("z", actions);
+  expect(incomplete.hint).toContain("Queue membership unavailable");
+  expect(incomplete.disabled).toBe(true);
+  incomplete.add();
+  expect(change).toHaveBeenCalledTimes(1);
 });
 
 it("refuses a project-hidden destination with the hide reason and no posts", () => {

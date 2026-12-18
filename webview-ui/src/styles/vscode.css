@@ -1759,6 +1759,7 @@ select optgroup {
   cursor: pointer;
 }
 .ops-board .ops-icon[aria-disabled=false]:hover { background: var(--canopy-list-hover); }
+.ops-board .ops-icon[aria-disabled=true] { cursor: default; opacity: .6; }
 .ops-board select, .ops-board option {
   background: var(--vscode-dropdown-background, var(--canopy-input-bg));
   color: var(--vscode-dropdown-foreground, var(--canopy-fg));

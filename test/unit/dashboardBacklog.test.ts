@@ -96,11 +96,15 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
         add = find('[aria-label="Already queued in Build"]');
         check(add && add.getAttribute("aria-disabled") === "true", "queued on selected tab");
         snapshot.members = original;
-        // Member of other queue must stay enqueueable on the selected tab.
+        // Member of another visible queue is disabled on the selected tab (FIX-30).
         snapshot.otherQueueMemberIds.b = ["z"];
         render();
-        add = find('[aria-label="Enqueue Zulu to Build"]');
-        check(add && add.getAttribute("aria-disabled") === "false", "other-queue member still enqueueable");
+        add = find('[aria-label="Already queued in Beta"]');
+        check(add && add.getAttribute("aria-disabled") === "true", "other-queue member disabled naming Beta");
+        check(!add.closest("tr")?.draggable, "other-queue member not draggable");
+        const beforeOtherAdd = submissions().length;
+        flushSync(() => add.click());
+        check(submissions().length === beforeOtherAdd, "other-queue add() no-op");
         snapshot.otherQueueMemberIds.b = [];
         click(find('[aria-label="Expand Zulu"]'));
         click(find('[aria-label="Sort by Name"]'));
@@ -405,38 +409,42 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
               check(button && button.getAttribute("aria-disabled") === "true" &&
                 find(".project-queues [aria-selected=true]").textContent.includes("Same · a"),
                 "queued on selected tab");
-              // Switch selected tab: member of a stays enqueueable on b.
+              // Switch selected tab: member of a stays disabled on b, naming holding queue (FIX-30).
               overview.selectedQueueId = "b";
               overview.otherQueueMemberIds = { a: ["z"] };
               overview.members = [];
               refresh();
-              button = find('[aria-label="Enqueue Zulu to Same · b"]');
-              check(button && button.getAttribute("aria-disabled") === "false",
-                "tab switch flips other-queue member to enqueueable");
+              button = find('[aria-label="Already queued in Same · a"]');
+              check(button && button.getAttribute("aria-disabled") === "true",
+                "tab switch keeps other-queue member disabled naming holding queue");
+              check(!button.closest("tr")?.draggable, "other-queue member not draggable on other tab");
               overview.selectedQueueId = "a";
               overview.members = [{id:"z", name:"Zulu", status:"pending"}];
               overview.otherQueueMemberIds = { b: [] };
               refresh();
               check(find('[aria-label="Already queued in Same · a"]'), "tab switch back to Queued");
+              check(!find('[aria-label="Already queued in Same · a"]').closest("tr")?.draggable,
+                "selected-queue member not draggable");
+              // Cross-tab DnD still works for a spec that is not queued anywhere (Alpha).
               const previousPosts = window.posts.length;
               const dataTransfer = new DataTransfer();
               const fire = (node, type) => flushSync(() => node.dispatchEvent(new DragEvent(type, {bubbles:true,dataTransfer})));
               const beta = find("#queue-tab-b");
-              const queuedRow = () => find(".backlog-disclosure")?.closest("tr")
-                || find('[aria-label^="Enqueue Zulu"], [aria-label^="Already queued"]').closest("tr");
-              fire(queuedRow(), "dragstart");
+              const alphaRow = () => find('[aria-label="Enqueue Alpha to Same · a"]')?.closest("tr");
+              check(alphaRow()?.draggable, "non-queued row draggable");
+              fire(alphaRow(), "dragstart");
               overview.members = [{id:"z", name:"Zulu", status:"running"}];
               refresh();
               fire(beta, "drop");
               check(window.posts.length === previousPosts, "meaningful membership mid-drag tab refused");
               overview.members = [{id:"z", name:"Zulu", status:"pending"}];
               refresh();
-              fire(queuedRow(), "dragstart");
+              fire(alphaRow(), "dragstart");
               refresh();
               fire(beta, "drop");
               const addPost = window.posts.slice(previousPosts).find(post => post.type === "changeQueue");
               check(addPost?.change?.action === "add" && addPost.change.queueId === "b" &&
-                addPost.change.specId === "z", "equivalent refresh mid-tab-drop");
+                addPost.change.specId === "a", "equivalent refresh mid-tab-drop for free row");
               message({type:"queueResult", update:{
                 projectHash: addPost.change.projectHash, queueId: addPost.change.queueId,
                 requestId: addPost.change.requestId, specId: addPost.change.specId, pending:false}});
@@ -444,26 +452,18 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
               check(selectAfterAdd?.request?.action === "select" && selectAfterAdd.request.queueId === "b",
                 "tab add auto-select");
               overview.selectedQueueId = "b";
-              overview.members = [];
+              overview.members = [{id:"a", name:"Alpha", status:"pending"}];
               overview.otherQueueMemberIds = { a: ["z"] };
               message({type:"projectQueueResult", request: selectAfterAdd.request});
               refresh();
               overview.selectedQueueId = "a";
-              overview.members = [];
-              overview.otherQueueMemberIds = { b: ["z"] };
+              overview.members = [{id:"z", name:"Zulu", status:"pending"}];
+              overview.otherQueueMemberIds = { b: ["a"] };
               refresh();
-              const liveRow = find('[aria-label="Enqueue Zulu to Same · a"]')?.closest("tr");
-              check(liveRow?.draggable, "live row draggable");
-              const notifyFrom = window.posts.length;
-              fire(liveRow, "dragstart");
-              fire(find("#queue-tab-b"), "drop");
-              const last = window.posts.at(-1);
-              const notify = window.posts.find((post, index) =>
-                index >= notifyFrom && post.type === "notifyUser");
-              check(notify?.level === "info" && /Already queued/i.test(notify.message) &&
-                last?.request?.action === "select" &&
-                !find(".project-queues").textContent.includes(notify.message),
-                "tab drop still selects");
+              const liveQueued = find('[aria-label="Already queued in Same · b"]');
+              check(liveQueued && liveQueued.getAttribute("aria-disabled") === "true" &&
+                !liveQueued.closest("tr")?.draggable,
+                "member only of other queue stays disabled and not draggable");
               document.body.setAttribute("data-result", "passed");
             } catch (error) {
               document.body.setAttribute("data-result",
@@ -599,8 +599,11 @@ it.skipIf(!chromium)("right-aligns Backlog enqueue across viewports and enqueue 
         update = undefined;
         snapshot.otherQueueMemberIds.b = ["a"];
         render();
-        check(find('[aria-label="Enqueue Alpha to Build"]'), "other-queue member still enqueueable");
+        check(find('[aria-label="Already queued in Beta"]'), "other-queue member disabled naming Beta");
+        check(!find('[aria-label="Already queued in Beta"]').closest("tr")?.draggable,
+          "other-queue member not draggable");
         snapshot.members = [{ id: "a", name: "Alpha", status: "pending" }];
+        snapshot.otherQueueMemberIds.b = [];
         render();
         check(find('[aria-label="Already queued in Build"]'), "queued on selected");
         assertAligned(find('[aria-label="Already queued in Build"]').closest("tr"), "queued");
@@ -608,7 +611,9 @@ it.skipIf(!chromium)("right-aligns Backlog enqueue across viewports and enqueue 
         snapshot.members = [];
         snapshot.otherQueueMemberIds = { [snapshot.queues[0].id]: ["a"], b: [] };
         render();
-        check(find('[aria-label="Enqueue Alpha to Beta"]'), "tab switch flips to enqueueable");
+        check(find('[aria-label="Already queued in Build"]'), "tab switch keeps holding-queue disable");
+        check(find('[aria-label="Already queued in Build"]').getAttribute("aria-disabled") === "true",
+          "holding queue named after tab switch");
         snapshot.queues = [];
         snapshot.members = [];
         snapshot.selectedQueueId = undefined;

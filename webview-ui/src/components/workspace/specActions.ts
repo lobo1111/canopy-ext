@@ -3,7 +3,10 @@ import {
   selectedQueue, enqueueRefuseReason, type QueueRequest, buildSpecActionRequest,
   type ExtToWebviewMessage, type ProjectOverviewSnapshot, type QueueUpdate, type SpecRunGraphOption,
 } from "@shared/protocol";
+import { findHoldingQueue, membershipComplete, queueLabel } from "@shared/queueMembership";
 import { postMessage } from "../../vscodeApi";
+
+export { queueLabel };
 
 type Result = Extract<ExtToWebviewMessage, { type: "specActionResult" }>;
 type OtherMembers = ProjectOverviewSnapshot["otherQueueMemberIds"];
@@ -74,12 +77,6 @@ export function useSpecActions(
   return actions;
 }
 
-export function queueLabel(queues: ProjectOverviewSnapshot["queues"], queue: ProjectOverviewSnapshot["queues"][number]) {
-  const name = queue.name || "Queue";
-  return queues.some(other => other.id !== queue.id && (other.name || "Queue") === name)
-    ? name + " · " + queue.id.slice(0, 8) : name;
-}
-
 /** Graph-scoped enqueue eligibility: destination must appear in overview.queues when known. */
 export function graphQueue(
   overview: Pick<ProjectOverviewSnapshot, "queues" | "hiddenQueues">,
@@ -91,10 +88,11 @@ export function graphQueue(
   return reason ? { disabled: true as const, reason } : { disabled: false as const, reason: undefined };
 }
 
-/** Queue-id enqueue used by Queue strip tab DnD and Dashboard Backlog (FEAT-66). */
+/** Queue-id enqueue used by Queue strip tab DnD and Dashboard Backlog (FEAT-66 / FIX-30). */
 export function queueDestination(overview: ProjectOverviewSnapshot, update?: QueueUpdate, change?: (request: QueueRequest) => void) {
   const tab = selectedQueue(overview);
   const pending = update?.pending && update.projectHash === overview.projectHash;
+  const knownMembership = membershipComplete(overview);
   const destinations = new Map(overview.queues.map(queue => {
     const active = queue.id === tab?.id;
     const members = active ? overview.members : overview.otherQueueMemberIds?.[queue.id];
@@ -104,11 +102,13 @@ export function queueDestination(overview: ProjectOverviewSnapshot, update?: Que
 
   return (id: string, actions: SpecActions, queueId = tab?.id) => {
     const queue = queueId ? destinations.get(queueId) : undefined;
+    const holding = findHoldingQueue(overview, id);
     const hiddenReason = queueId && !queue ? enqueueRefuseReason(overview, queueId) : undefined;
     const reason = overview.status === "offline" ? "Canopy daemon unreachable. Use Retry to retry."
       : !queue ? (hiddenReason ?? "No visible queues. Create a queue to add specs.")
       : overview.graphsUnavailable ? "Queue bindings unavailable. Use Retry to retry."
-      : !queue.expected || overview.queueError ? "Queue membership unavailable. Use Retry to retry."
+      : !queue.expected || overview.queueError || (!holding && !knownMembership)
+        ? "Queue membership unavailable. Use Retry to retry."
       : pending || overview.clearingId ? "Updating queue…" : undefined;
     const entry = actions.get(id);
     const adding = update?.action === "add" && update.queueId === queueId &&
@@ -116,17 +116,19 @@ export function queueDestination(overview: ProjectOverviewSnapshot, update?: Que
     const waiting = entry && !entry.result;
     const confirmed = entry?.result?.ok && entry.action === "queue" && entry.queueId === queueId
       && entry.members === queue?.members;
-    const queued = queue?.ids.has(id) || confirmed;
-    const disabled = reason ?? (waiting ? "Spec action in progress." : queued ? `Already queued in ${queue?.label}` : undefined);
+    const queued = !!holding || confirmed;
+    const holdingLabel = holding?.label ?? queue?.label;
+    const disabled = reason ?? (waiting ? "Spec action in progress."
+      : queued ? `Already queued in ${holdingLabel}` : undefined);
     return {
       queued: !!queued,
-      draggable: !reason && !waiting,
+      draggable: !reason && !waiting && !queued,
       error: adding && update.error ? queue?.label + " — " + update.error : undefined,
       success: adding && !pending && !update.error ? "Added to " + queue?.label : undefined,
       adding: adding && pending,
       pending: !!(pending && update.specId === id),
       label: (adding && pending) || waiting && entry.action === "queue" ? "Queueing…" : queued ? "Queued" : "Add",
-      destination: queue?.label,
+      destination: queued ? holdingLabel : queue?.label,
       hint: disabled ?? `Add to ${queue?.label || "Queue"}`,
       disabled: !!disabled,
       result: entry?.queueId !== queueId || entry?.fromReader || (entry?.result?.ok && !confirmed) ? undefined : entry?.result,
