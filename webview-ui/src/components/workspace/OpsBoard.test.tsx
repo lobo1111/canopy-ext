@@ -90,28 +90,62 @@ describe("Queue member labels", () => {
     const html = renderToStaticMarkup(<Board overview={overview} preferredId={preferredId} />);
     const queue = html.split("<h2>Queue</h2>")[1];
     const list = queueList(html);
+    const headLi = list.match(/<li[^>]*data-member="head"[^>]*>/)?.[0] ?? "";
+    const nextLi = list.match(/<li[^>]*data-member="next"[^>]*>/)?.[0] ?? "";
     const head = list.split('data-member="head"')[1].split("</li>")[0];
     const next = list.split('data-member="next"')[1].split("</li>")[0];
     expect(next).toMatch(/status-pending[^>]*>Waiting</);
-    return { head, processor: queue.split("<li")[0] };
+    return { head, headLi, nextLi, list, processor: queue.split("<li")[0] };
   }
 
   it.each([
-    ["paused", false, "Paused"],
-    ["running", false, "Working"],
-    ["paused", true, "Paused"],
-    ["running", true, "Working"],
-  ] as const)("shows %s with blocked=%s as %s on the head", (status, blocked, label) => {
-    const { head, processor } = render(overviewWithGraph({ id: "g", name: "Build", status, blocked }));
-    expect(head).toMatch(new RegExp(`status-running[^>]*>${label}<`));
+    ["paused", false, "Paused", "running", false],
+    ["running", false, "Working", "running", false],
+    ["paused", true, "blocked", "blocked", true],
+    ["running", true, "blocked", "blocked", true],
+  ] as const)("shows %s with blocked=%s as %s on the head", (status, blocked, label, pillStatus, problem) => {
+    const { head, headLi, nextLi, processor } = render(
+      overviewWithGraph({ id: "g", name: "Build", status, blocked }),
+    );
+    expect(head).toMatch(new RegExp(`status-${pillStatus}[^>]*>${label}<`));
     expect(head).not.toContain(label === "Paused" ? "Working" : "Paused");
+    if (problem) {
+      expect(headLi).toContain("problem");
+      expect(nextLi).not.toContain("problem");
+      expect(head).not.toContain(">Working<");
+    } else {
+      expect(headLi).not.toContain("problem");
+      expect(nextLi).not.toContain("problem");
+    }
     const primary = blocked ? "blocked" : status;
     expect(processor).toMatch(new RegExp(`status-${primary}[^>]*>${primary}<`));
+  });
+
+  it("paints a failed processor head as problem with failed pill", () => {
+    const { head, headLi, nextLi, processor } = render(
+      overviewWithGraph({ id: "g", name: "Build", status: "failed", blocked: false }),
+    );
+    expect(headLi).toContain("problem");
+    expect(nextLi).not.toContain("problem");
+    expect(head).toMatch(/status-failed[^>]*>failed</);
+    expect(head).not.toContain(">Working<");
+    expect(processor).toMatch(/status-failed[^>]*>failed</);
+  });
+
+  it("keeps healthy running head blue Working without problem chrome", () => {
+    const { head, headLi, nextLi, list } = render(
+      overviewWithGraph({ id: "g", name: "Build", status: "running", blocked: false }),
+    );
+    expect(head).toMatch(/status-running[^>]*>Working</);
+    expect(headLi).not.toContain("problem");
+    expect(nextLi).not.toContain("problem");
+    expect(list.match(/class="[^"]*problem/g) ?? []).toHaveLength(0);
   });
 
   it("keeps Working without a bound processor", () => {
     const overview = overviewWithGraph({ id: "g", name: "Build", status: "paused", blocked: false, queueId: "other" });
     expect(render(overview).head).toContain(">Working<");
+    expect(render(overview).headLi).not.toContain("problem");
     overview.graphs = [];
     expect(render(overview).head).toContain(">Working<");
   });

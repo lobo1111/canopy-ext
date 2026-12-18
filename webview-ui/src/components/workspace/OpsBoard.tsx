@@ -231,16 +231,25 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
               const insertion = marker === "end" && i === active.length - 1 ? "insert-end"
                 : marker === i + "before" ? "insert-before"
                 : marker === i + "after" ? "insert-after" : undefined;
+              const effective = processor
+                ? effectiveGraphStatus(processor.status, processor.blocked)
+                : undefined;
+              const processorProblem = !!processor &&
+                (processor.blocked === true || /^(blocked|failed)$/i.test(effective ?? ""));
+              const isActiveHead = i === 0 && member.status === "running";
+              const problem = (processorProblem && isActiveHead) || member.status === "failed";
+              const problemHead = problem && processorProblem && isActiveHead && effective;
+              const pillStatus = problemHead ? effective : member.status;
+              const pillLabel = problemHead ? effective
+                : member.status === "running"
+                  ? (processor?.status === "paused" && !processorProblem ? "Paused" : "Working")
+                  : member.status === "pending" ? "Waiting" : member.status;
               return <li key={member.id} data-member={member.id} data-position={i} {...draggable(source, writable && member.status === "pending")}
-                className={insertion}>
+                className={[insertion, problem && "problem"].filter(Boolean).join(" ") || undefined}>
                 {i > 0 && <span className="queue-link" aria-hidden="true"/>}
                 <div className="queue-meta">
                   <code className="ops-name">{codes.get(member.id)?.trim() || member.id.slice(0, 8)}</code>
-                  <StatusPill status={member.status}>
-                    {member.status === "running"
-                      ? (processor?.status === "paused" ? "Paused" : "Working")
-                      : member.status === "pending" ? "Waiting" : member.status}
-                  </StatusPill>
+                  <StatusPill status={pillStatus}>{pillLabel}</StatusPill>
                 </div>
                 {node && <span className="ops-name queue-node" title={node}>{node}</span>}
                 <div className="queue-actions">

@@ -1702,6 +1702,10 @@ select optgroup {
   border: 1px solid var(--canopy-border);
   border-radius: 5px;
 }
+.ops-target .queue-strip li.problem {
+  border-color: color-mix(in srgb, var(--vscode-charts-red, #f14c4c) 50%, var(--canopy-border));
+  color: var(--vscode-errorForeground, var(--vscode-charts-red, #f14c4c));
+}
 .queue-link {
   position: absolute;
   top: 50%;

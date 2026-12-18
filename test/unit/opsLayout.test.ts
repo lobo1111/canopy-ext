@@ -28,6 +28,9 @@ it("scrolls linked cards horizontally with vertical drop markers", () => {
   expect(css).toContain("inset 2px 0 var(--vscode-focusBorder)");
   expect(css).toContain("inset -2px 0 var(--vscode-focusBorder)");
   expect(css).toMatch(/forced-colors: active[^@]*border-left: 2px solid Highlight[^@]*border-right: 2px solid Highlight/);
+  expect(css).toMatch(
+    /\.ops-target \.queue-strip li\.problem\s*\{[^}]*(--vscode-charts-red|--vscode-errorForeground)/,
+  );
 });
 
 it("themes the board and keeps icon targets at least 24px", () => {
