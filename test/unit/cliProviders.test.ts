@@ -223,7 +223,7 @@ describe("CLI progress JSONL", () => {
   async function replay(Provider: typeof CursorCliProvider, events: unknown[]) {
     const cli = { enabled: true, command: "test", ...emptyFlags, model: "", extraArgs: [] };
     const provider = new Provider(() => ({
-      enabled: true, provider: "cursor", autoFallback: false, fallbackOrder: [],
+      enabled: true, provider: "cursor", fallbackOrder: [],
       timeoutMs: 1000, providers: new Map([["cursor", cli]]),
     }), { debug: vi.fn() } as unknown as ConstructorParameters<typeof CursorCliProvider>[1]);
     const runner = await import("../../src/services/ai/cliRunner");
@@ -264,7 +264,6 @@ describe("CLI progress JSONL", () => {
       () => ({
         enabled: true,
         provider: "cursor",
-        autoFallback: false,
         fallbackOrder: [],
         timeoutMs: 1000,
         providers: new Map([["cursor", cli]]),

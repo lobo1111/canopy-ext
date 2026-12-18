@@ -102,6 +102,7 @@ describe("native chat settings during Live evaluation", () => {
     const properties = manifest.contributes.configuration.properties;
     expect(properties["canopy.ai.provider"].default).toBe("auto");
     expect(properties["canopy.ai.provider"]).not.toHaveProperty("enum");
+    expect(properties).not.toHaveProperty(["canopy.ai.autoFallback"]);
     expect(properties["canopy.ai.fallbackOrder"].items).not.toHaveProperty("enum");
     expect(properties["canopy.ai.fallbackOrder"].default).toEqual(["cursor", "codex"]);
   });

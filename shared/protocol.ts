@@ -88,7 +88,6 @@ export interface AiProviderStatus {
   enabled: boolean;
   configuredProvider: AiProviderChoice;
   activeProvider?: string;
-  autoFallback: boolean;
   notice?: string;
   selectedModel: string;
   providers: AiProviderOption[];

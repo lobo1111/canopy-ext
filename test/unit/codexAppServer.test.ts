@@ -460,7 +460,6 @@ describe("CodexCliProvider app-server process", () => {
       () => ({
         enabled: true,
         provider: "codex",
-        autoFallback: false,
         fallbackOrder: [],
         timeoutMs: 30_000,
         providers: new Map([["codex", cli]]),

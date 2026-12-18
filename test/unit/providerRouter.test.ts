@@ -22,7 +22,6 @@ function baseConfig(overrides: Partial<AiConfig> = {}): AiConfig {
   const base: AiConfig = {
     enabled: true,
     provider: "auto",
-    autoFallback: true,
     fallbackOrder: ["cursor", "codex"],
     timeoutMs: 5_000,
     providers: new Map(["cursor", "codex"].map(id => [id, {
@@ -88,131 +87,113 @@ describe("ProviderRouter", () => {
     ).rejects.toBeInstanceOf(AiUnavailableError);
   });
 
-  it("uses the preferred provider when fallback is disabled", async () => {
-    const cursor = fakeProvider("cursor");
-    const codex = fakeProvider("codex", {
-      complete: async () => {
-        throw new Error("should not run");
-      },
-    });
-    const router = new ProviderRouter(
-      [cursor, codex],
-      baseConfig({ provider: "cursor", autoFallback: false }),
-      mockLogger(),
-    );
+  const turn = { messages: [], tools: [] };
+  function tracked(id: string) {
+    const provider = fakeProvider(id);
+    return {
+      ...provider,
+      isAvailable: vi.fn(provider.isAvailable),
+      complete: vi.fn(provider.complete),
+    };
+  }
 
-    const result = await router.complete({
-      messages: [],
-      tools: [],
-      scope: { kind: "general" },
-    });
-    expect(result.providerId).toBe("cursor");
-    expect(result.content).toBe("cursor-ok");
+  it("pins a provider independently of Auto order", async () => {
+    const cursor = tracked("cursor");
+    const codex = tracked("codex");
+    const router = new ProviderRouter([cursor, codex],
+      baseConfig({ provider: "cursor", fallbackOrder: ["codex"] }), mockLogger());
+    await expect(router.complete(turn)).resolves.toMatchObject({ providerId: "cursor", content: "cursor-ok" });
+    expect(cursor.complete).toHaveBeenCalledOnce();
+    expect(codex.isAvailable).not.toHaveBeenCalled();
+    expect(codex.complete).not.toHaveBeenCalled();
   });
 
-  it("falls back when preferred provider is unavailable", async () => {
-    const cursor = fakeProvider("cursor", { available: false });
-    const codex = fakeProvider("codex");
-    const router = new ProviderRouter(
-      [cursor, codex],
-      baseConfig({ provider: "cursor", autoFallback: true }),
-      mockLogger(),
-    );
-
-    const result = await router.complete({
-      messages: [],
-      tools: [],
-      scope: { kind: "general" },
+  it.each(["missing", "disabled", "unavailable", "probe failure"])("fails a %s pin in isolation", async state => {
+    const cursor = tracked("cursor");
+    const codex = tracked("codex");
+    const config = baseConfig({ provider: "cursor" });
+    if (state === "missing") config.providers.delete("cursor");
+    if (state === "disabled") config.providers.get("cursor")!.enabled = false;
+    if (state === "unavailable") cursor.isAvailable.mockResolvedValue(false);
+    if (state === "probe failure") cursor.isAvailable.mockRejectedValue(new Error(state));
+    const router = new ProviderRouter([cursor, codex], config, mockLogger());
+    await expect(router.complete(turn)).rejects.toMatchObject({
+      name: "AiUnavailableError", failures: [{ providerId: "cursor", reason: expect.stringContaining(state) }],
     });
-    expect(result.providerId).toBe("codex");
+    expect(router.getStatus().providers).toContainEqual(expect.objectContaining({ id: "cursor", available: false }));
+    expect(router.getStatus().notice).toContain("cursor");
+    expect(cursor.complete).not.toHaveBeenCalled();
+    expect(codex.isAvailable).not.toHaveBeenCalled();
+    expect(codex.complete).not.toHaveBeenCalled();
   });
 
-  it("falls back when preferred provider fails at runtime", async () => {
-    const cursor = fakeProvider("cursor", {
-      complete: async () => {
-        throw new Error("boom");
-      },
+  it.each(["auto", "cursor"])("ends a failed %s turn and recovers on the next turn", async provider => {
+    const cursor = tracked("cursor");
+    const codex = tracked("codex");
+    const router = new ProviderRouter([cursor, codex], baseConfig({ provider, notice: "warning" }), mockLogger());
+    await router.complete(turn);
+    expect(router.getStatus().activeProvider).toBe("cursor");
+    cursor.complete.mockClear().mockRejectedValueOnce(new Error("connection aborted by server"));
+    await expect(router.complete(turn)).rejects.toMatchObject({
+      name: "AiUnavailableError", failures: [{ providerId: "cursor", reason: "connection aborted by server" }],
     });
-    const codex = fakeProvider("codex");
-    const router = new ProviderRouter(
-      [cursor, codex],
-      baseConfig({ provider: "auto", autoFallback: true }),
-      mockLogger(),
-    );
-
-    const result = await router.complete({
-      messages: [],
-      tools: [],
-      scope: { kind: "general" },
-    });
-    expect(result.providerId).toBe("codex");
+    expect(cursor.complete).toHaveBeenCalledOnce();
+    expect(router.getStatus().activeProvider).toBeUndefined();
+    expect(router.getStatus().notice).toBe("warning cursor failed: connection aborted by server");
+    await router.complete(turn);
+    expect(router.getStatus().notice).toBe("warning");
+    expect(codex.isAvailable).not.toHaveBeenCalled();
+    expect(codex.complete).not.toHaveBeenCalled();
   });
 
-  it("respects fallback order in auto mode", async () => {
-    const calls: string[] = [];
-    const cursor = fakeProvider("cursor", {
-      available: false,
-      complete: async () => {
-        calls.push("cursor");
-        return { content: "c", providerId: "cursor" };
-      },
-    });
-    const codex = fakeProvider("codex", {
-      complete: async () => {
-        calls.push("codex");
-        return { content: "x", providerId: "codex" };
-      },
-    });
-    const router = new ProviderRouter(
-      [cursor, codex],
-      baseConfig({
-        provider: "auto",
-        fallbackOrder: ["codex", "cursor"],
-      }),
-      mockLogger(),
-    );
-
-    const result = await router.complete({
-      messages: [],
-      tools: [],
-      scope: { kind: "general" },
-    });
-    expect(result.providerId).toBe("codex");
-    expect(calls).toEqual(["codex"]);
+  it("uses live Auto priority and skips failed probes", async () => {
+    const cursor = tracked("cursor");
+    const codex = tracked("codex");
+    const router = new ProviderRouter([cursor, codex],
+      baseConfig({ fallbackOrder: ["codex", "cursor"] }), mockLogger());
+    codex.isAvailable.mockRejectedValueOnce(new Error("offline"));
+    expect((await router.complete(turn)).providerId).toBe("cursor");
+    expect(codex.complete).not.toHaveBeenCalled();
+    expect((await router.complete(turn)).providerId).toBe("codex");
+    expect(cursor.isAvailable).toHaveBeenCalledOnce();
+    expect(cursor.complete).toHaveBeenCalledOnce();
+    expect(codex.complete).toHaveBeenCalledOnce();
   });
 
-  it("reports all failures when every provider fails", async () => {
-    const router = new ProviderRouter(
-      [
-        fakeProvider("cursor", {
-          complete: async () => {
-            throw new Error("cursor down");
-          },
-        }),
-        fakeProvider("codex", {
-          complete: async () => {
-            throw new Error("codex down");
-          },
-        }),
-      ],
-      baseConfig(),
-      mockLogger(),
-    );
+  it.each([true, false])("reports Auto exhaustion without an attempt (empty order %s)", async empty => {
+    const cursor = tracked("cursor");
+    const codex = tracked("codex");
+    cursor.isAvailable.mockResolvedValue(false);
+    codex.isAvailable.mockResolvedValue(false);
+    const router = new ProviderRouter([cursor, codex], baseConfig(empty ? { fallbackOrder: [] } : {}), mockLogger());
+    await expect(router.complete(turn)).rejects.toMatchObject({ name: "AiUnavailableError", failures: [] });
+    expect(router.getStatus().notice).toContain("Auto found no available provider");
+    expect(cursor.isAvailable).toHaveBeenCalledTimes(empty ? 0 : 1);
+    expect(codex.isAvailable).toHaveBeenCalledTimes(empty ? 0 : 1);
+    expect(cursor.complete).not.toHaveBeenCalled();
+    expect(codex.complete).not.toHaveBeenCalled();
+  });
 
-    try {
-      await router.complete({
-        messages: [],
-        tools: [],
-        scope: { kind: "general" },
-      });
-      expect.fail("expected failure");
-    } catch (err) {
-      expect(err).toBeInstanceOf(AiUnavailableError);
-      const unavailable = err as AiUnavailableError;
-      expect(unavailable.failures).toHaveLength(2);
-      expect(unavailable.message).toContain("cursor down");
-      expect(unavailable.message).toContain("codex down");
-    }
+  it.each(["probe", "stream"])("stops during %s without another probe", async stage => {
+    const controller = new AbortController();
+    const cursor = tracked("cursor");
+    const codex = tracked("codex");
+    if (stage === "probe") cursor.isAvailable.mockImplementation(async () => {
+      controller.abort();
+      return false;
+    });
+    cursor.complete.mockImplementation(async request => {
+      request.onChunk?.("partial");
+      throw new Error("cancelled");
+    });
+    const router = new ProviderRouter([cursor, codex], baseConfig(), mockLogger());
+    await expect(router.complete({
+      ...turn, signal: controller.signal, onChunk: () => controller.abort(),
+    })).rejects.toMatchObject({ name: "AbortError" });
+    expect(router.getStatus().notice).toBeUndefined();
+    expect(cursor.complete).toHaveBeenCalledTimes(stage === "probe" ? 0 : 1);
+    expect(codex.isAvailable).not.toHaveBeenCalled();
+    expect(codex.complete).not.toHaveBeenCalled();
   });
 
   it("supports registering a custom provider", async () => {
@@ -250,7 +231,7 @@ describe("ProviderRouter", () => {
           },
         }),
       ],
-      baseConfig({ provider: "codex", autoFallback: false }),
+      baseConfig({ provider: "codex" }),
       mockLogger(),
     );
     const result = await router.complete({

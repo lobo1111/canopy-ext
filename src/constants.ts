@@ -31,7 +31,6 @@ export const SETTINGS = {
   refreshIntervalMs: "canopy.refreshIntervalMs",
   aiEnabled: "canopy.ai.enabled",
   aiProvider: "canopy.ai.provider",
-  aiAutoFallback: "canopy.ai.autoFallback",
   aiFallbackOrder: "canopy.ai.fallbackOrder",
   aiTimeoutMs: "canopy.ai.timeoutMs",
   aiCursorEnabled: "canopy.ai.cursor.enabled",

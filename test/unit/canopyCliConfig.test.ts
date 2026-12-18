@@ -73,10 +73,17 @@ function load(values: Record<string, unknown> = {}) {
     expect(key).not.toMatch(/\.command$/);
     return values[key] ?? fallback;
   };
-  return readAiConfig({ get } as WorkspaceConfiguration, home);
+  return readAiConfig({ get, inspect: (key: string) => ({ globalValue: values[key] }) } as WorkspaceConfiguration, home);
 }
 
-it("keeps eligible CLIs in file order and resolves fallback and missing selections", () => {
+it("appends discovered providers only for an unset Auto order", () => {
+  expect(load().fallbackOrder).toEqual(["cursor", "codex", "claude", "grok"]);
+  expect(load({ "ai.fallbackOrder": [] }).fallbackOrder).toEqual([]);
+  expect(load({ "ai.fallbackOrder": ["cursor", "codex"] }).fallbackOrder).toEqual(["cursor", "codex"]);
+  expect(load({ "ai.autoFallback": true })).not.toHaveProperty("autoFallback");
+});
+
+it("keeps eligible CLIs in file order and preserves missing pins", () => {
   expect(readCanopyCliConfig(home).clis[0]).toMatchObject({
     headless: false, supports_working_dir: false, headless_mode: "", yolo_flag: "",
     working_dir_flag: "", tool_name: "", model_flag: "", invocation_template: "",
@@ -85,12 +92,12 @@ it("keeps eligible CLIs in file order and resolves fallback and missing selectio
     "ai.provider": "gone", "ai.fallbackOrder": ["grok", "gone", "grok"],
     "ai.claude.enabled": false,
   });
-  expect(config.provider).toBe("auto");
+  expect(config.provider).toBe("gone");
   expect(config.notice).toContain("gone");
-  expect(config.fallbackOrder).toEqual(["grok", "claude", "cursor", "codex"]);
-  const router = new ProviderRouter([], config, {} as Logger);
+  expect(config.fallbackOrder).toEqual(["grok"]);
+  const router = new ProviderRouter([], config, { warn: vi.fn() } as unknown as Logger);
   expect(router.getStatus().providers.map(p => p.label)).toEqual([
-    "Auto", "claude", "Cursor Agent", "grok", "codex",
+    "Auto", "claude", "Cursor Agent", "grok", "codex", "gone (missing)",
   ]);
   expect(router.getStatus().providers[1].available).toBe(false);
   expect(router.getStatus().modelTarget).toBeUndefined();
@@ -137,8 +144,12 @@ it.each(["missing", "invalid", "directory"])("reports a %s config through turn f
   if (kind === "directory") mkdirSync(path);
   const config = load();
   expect(config.providers.size).toBe(0);
-  const router = new ProviderRouter([], config, {} as Logger);
-  await expect(router.complete({ messages: [], tools: [] })).rejects.toThrow("No AI providers are enabled.");
+  const router = new ProviderRouter([], config, { warn: vi.fn() } as unknown as Logger);
+  const message = "Auto found no available provider. Check the Auto order or choose a provider.";
+  await expect(router.complete({ messages: [], tools: [] })).rejects.toMatchObject({
+    name: "AiUnavailableError", message, failures: [],
+  });
+  expect(router.getStatus().notice).toContain(message);
   expect(router.getStatus().notice).toContain(`"${path}": `);
 });
 

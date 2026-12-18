@@ -239,7 +239,7 @@ export function activate(context: vscode.ExtensionContext): void {
       aiConfig = next;
       providerRouter.updateConfig(next);
       logger.info(
-        `AI config updated: enabled=${next.enabled} provider=${next.provider} autoFallback=${next.autoFallback}`,
+        `AI config updated: enabled=${next.enabled} provider=${next.provider}`,
       );
     }),
     ...registerCommands({

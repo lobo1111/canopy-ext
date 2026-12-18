@@ -28,15 +28,16 @@ export function readAiConfig(
     });
   }
   const choice = config.get<string>("ai.provider", "auto");
-  const order = config.get<string[]>("ai.fallbackOrder", ["cursor", "codex"]);
+  const setting = config.inspect?.<string[]>("ai.fallbackOrder");
+  const order = setting?.workspaceFolderValue ?? setting?.workspaceValue ?? setting?.globalValue
+    ?? ["cursor", "codex", ...providers.keys()];
   if (choice !== "auto" && !providers.has(choice)) {
-    notices.push(`Provider "${choice}" is missing. Using Auto.`);
+    notices.push(`Provider "${choice}" is missing.`);
   }
   return {
     enabled: config.get<boolean>("ai.enabled", true),
-    provider: providers.has(choice) ? choice : "auto",
-    autoFallback: config.get<boolean>("ai.autoFallback", true),
-    fallbackOrder: [...new Set([...order, ...providers.keys()])].filter(id => providers.has(id)),
+    provider: choice,
+    fallbackOrder: [...new Set(order)].filter(id => providers.has(id)),
     timeoutMs: Math.max(1000, config.get<number>("ai.timeoutMs", 120_000)),
     providers,
     notice: notices.join(" ") || undefined,

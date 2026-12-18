@@ -14,7 +14,7 @@ Projects:
 
 Extension configuration:
 - Inspect current Canopy settings (\`canopy.*\`)
-- Change AI provider / model / fallback / skill / daemon settings via tools
+- Change AI provider, model, Auto selection order, skill or daemon settings via tools. Auto selects the first available enabled provider once per turn and never retries with another provider.
 - Open the Settings UI focused on Canopy when the user wants a visual editor
 - Only modify keys under \`canopy.*\`; never touch unrelated VS Code settings
 

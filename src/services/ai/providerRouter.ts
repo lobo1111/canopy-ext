@@ -128,7 +128,6 @@ export class ProviderRouter {
       enabled: this.config.enabled,
       configuredProvider: this.config.provider,
       activeProvider: this.activeProviderId,
-      autoFallback: this.config.autoFallback,
       notice: [this.config.notice, this.notice].filter(Boolean).join(" ") || undefined,
       modelTarget: target,
       modelRevision: this.modelRevision,
@@ -282,64 +281,74 @@ export class ProviderRouter {
       throw new AiDisabledError();
     }
 
-    const candidates = this.buildCandidateOrder();
-    if (candidates.length === 0) {
-      this.notice = "No AI providers are enabled.";
-      this.activeProviderId = undefined;
-      this.emitStatus();
-      throw new AiUnavailableError("No AI providers are enabled.");
+    const { provider: choice, fallbackOrder, timeoutMs } = this.config;
+    const ids = choice === "auto" ? fallbackOrder : [choice];
+    const candidates = ids.filter(id => this.isProviderConfigEnabled(id))
+      .map(id => this.providers.get(id));
+    const availability = this.availability;
+    const { signal } = request;
+    if (signal?.aborted) throw abortError();
+    if (choice !== "auto") {
+      if (!this.config.providers.has(choice)) {
+        throw this.unavailable(`Provider "${choice}" is missing.`, choice);
+      }
+      if (!candidates.length) throw this.unavailable(`${choice} is disabled.`, choice);
+      if (!candidates[0]) throw this.unavailable(`${choice} is unavailable.`, choice);
     }
 
-    const failures: Array<{ providerId: string; reason: string }> = [];
-    const timeoutMs = request.timeoutMs ?? this.config.timeoutMs;
-
-    for (let index = 0; index < candidates.length; index += 1) {
-      if (request.signal?.aborted) {
-        throw abortError();
-      }
-
-      const provider = candidates[index];
-      const availability = this.availability;
-      const available = await provider.isAvailable();
-      availability.set(provider.id, available);
-      if (!available) {
-        const reason = `${provider.label} CLI is not available`;
-        failures.push({ providerId: provider.id, reason });
-        this.logger.warn(`AI provider unavailable: ${provider.id}`, reason);
-        if (!this.config.autoFallback) {
-          break;
-        }
+    let selected: AiProvider | undefined;
+    for (const provider of candidates) {
+      if (!provider) continue;
+      let available = false;
+      try {
+        available = await provider.isAvailable();
+      } catch (err) {
+        if (signal?.aborted) throw abortError();
+        if (isAbortLike(err)) throw err;
+        availability.set(provider.id, false);
+        if (choice !== "auto") throw this.providerFailure(provider.id, err);
+        this.logger.warn(`Availability check failed for ${provider.id}`, String(err));
         continue;
       }
-
-      try {
-        this.logger.info(`Using AI provider: ${provider.id}`);
-        const result = await provider.complete({
-          ...request,
-          timeoutMs,
-        });
-        this.activeProviderId = provider.id;
-        this.notice = undefined;
-        this.emitStatus();
-        return result;
-      } catch (err) {
-        if (request.signal?.aborted || isAbortLike(err)) {
-          throw err;
-        }
-        const reason = err instanceof Error ? err.message : String(err);
-        failures.push({ providerId: provider.id, reason });
-        this.logger.warn(`AI provider failed: ${provider.id}`, reason);
-        const hasNext = index < candidates.length - 1;
-        if (!this.config.autoFallback || !hasNext) {
-          break;
-        }
+      if (signal?.aborted) throw abortError();
+      availability.set(provider.id, available);
+      if (available) {
+        selected = provider;
+        break;
       }
+      if (choice !== "auto") throw this.unavailable(`${choice} is unavailable.`, choice);
+    }
+    if (!selected) {
+      throw this.unavailable("Auto found no available provider. Check the Auto order or choose a provider.");
     }
 
-    this.activeProviderId = undefined;
-    this.notice = "No AI provider could complete the request.";
+    this.logger.info(`Using AI provider: ${selected.id}`);
+    let result: AiCompletionResult;
+    try {
+      result = await selected.complete({ ...request, timeoutMs: request.timeoutMs ?? timeoutMs });
+    } catch (err) {
+      if (signal?.aborted) throw abortError();
+      if (isAbortLike(err)) throw err;
+      throw this.providerFailure(selected.id, err);
+    }
+    if (signal?.aborted) throw abortError();
+    this.activeProviderId = selected.id;
+    this.notice = undefined;
     this.emitStatus();
-    throw new AiUnavailableError(formatFailures(failures), failures);
+    return result;
+  }
+
+  private providerFailure(id: string, err: unknown): AiUnavailableError {
+    const reason = err instanceof Error ? err.message : String(err);
+    return this.unavailable(`${id} failed: ${reason}`, id, reason);
+  }
+
+  private unavailable(message: string, providerId?: string, reason = message): AiUnavailableError {
+    this.activeProviderId = undefined;
+    this.notice = this.config.notice?.includes(message) ? undefined : message;
+    this.logger.warn(message);
+    this.emitStatus();
+    return new AiUnavailableError(message, providerId ? [{ providerId, reason }] : []);
   }
 
   private buildProviderOptions(): AiProviderOption[] {
@@ -348,33 +357,12 @@ export class ProviderRouter {
       label: cli.label,
       available: cli.enabled && (this.availability.get(id) ?? true),
     }));
-    return [{ id: "auto", label: "Auto", available: options.some(p => p.available) }, ...options];
-  }
-
-  private buildCandidateOrder(): AiProvider[] {
-    const enabledIds = this.config.fallbackOrder.filter((id) =>
-      this.isProviderConfigEnabled(id),
-    );
-
-    let orderedIds: AiProviderId[];
-    if (this.config.provider === "auto") {
-      orderedIds = enabledIds;
-    } else if (this.isProviderConfigEnabled(this.config.provider)) {
-      orderedIds = [this.config.provider];
-      if (this.config.autoFallback) {
-        for (const id of enabledIds) {
-          if (!orderedIds.includes(id)) {
-            orderedIds.push(id);
-          }
-        }
-      }
-    } else {
-      orderedIds = this.config.autoFallback ? enabledIds : [];
+    const { provider, fallbackOrder } = this.config;
+    if (provider !== "auto" && !this.config.providers.has(provider)) {
+      options.push({ id: provider, label: `${provider} (missing)`, available: false });
     }
-
-    return orderedIds
-      .map((id) => this.providers.get(id))
-      .filter((provider): provider is AiProvider => Boolean(provider));
+    const available = options.some(p => p.available && fallbackOrder.includes(p.id));
+    return [{ id: "auto", label: "Auto", available }, ...options];
   }
 
   private isProviderConfigEnabled(id: AiProviderId): boolean {
@@ -411,24 +399,13 @@ function ensureSelectedModelOption(
   return [...models, { id: selectedModel, label: `${selectedModel} (custom)` }];
 }
 
-function formatFailures(
-  failures: Array<{ providerId: string; reason: string }>,
-): string {
-  if (failures.length === 0) {
-    return "No AI provider could complete the request.";
-  }
-  return failures
-    .map((failure) => `${failure.providerId}: ${failure.reason}`)
-    .join("; ");
-}
-
 function isAbortLike(err: unknown): boolean {
   if (!err || typeof err !== "object") {
     return false;
   }
   const name = "name" in err ? String((err as { name: unknown }).name) : "";
   const message = "message" in err ? String((err as { message: unknown }).message) : "";
-  return name === "AbortError" || /aborted|abort/i.test(message);
+  return name === "AbortError" || /^abort(ed)?[.!]?$/i.test(message);
 }
 
 function abortError(): Error {

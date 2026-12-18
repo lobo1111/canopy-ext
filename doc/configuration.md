@@ -8,9 +8,8 @@ Search Settings for `@ext:lobo1111.canopy-ext`. Keep personal prompts in User Se
 | `canopy.daemonPort` | `7755` | Local Canopy daemon MCP HTTP port |
 | `canopy.refreshIntervalMs` | `5000` | Projects polling interval in milliseconds (minimum 1000 ms) |
 | `canopy.ai.enabled` | `true` | Enable AI responses in Canopy chats |
-| `canopy.ai.provider` | `"auto"` | Preferred AI provider. Use auto to follow canopy.ai.fallbackOrder (auto, cursor, codex) |
-| `canopy.ai.autoFallback` | `true` | Automatically try the next enabled provider when the preferred one is unavailable or fails |
-| `canopy.ai.fallbackOrder` | `["cursor","codex"]` | Provider priority order used for auto mode and fallback |
+| `canopy.ai.provider` | `"auto"` | Pin a single `[[clis]]` name or use `auto` to choose once per turn. |
+| `canopy.ai.fallbackOrder` | `["cursor","codex"]` | Auto checks enabled providers in this order and selects the first available one. |
 | `canopy.ai.timeoutMs` | `120000` | Per-turn timeout in milliseconds for CLI AI providers (minimum 1000 ms) |
 | `canopy.ai.cursor.enabled` | `true` | Enable the Cursor CLI AI provider |
 | `canopy.ai.cursor.command` | `"agent"` | Executable used for the Cursor CLI provider (agent or cursor-agent) |
@@ -27,4 +26,8 @@ Search Settings for `@ext:lobo1111.canopy-ext`. Keep personal prompts in User Se
 | `canopy.chat.projectSkill.enabled` | `true` | Enable default instructions for project context chat |
 | `canopy.chat.projectSkill.prompt` | `""` | Empty supplies no instructions |
 
-Use `cursor` and `codex` in the fallback list. Commands must resolve on the extension host. Extra arguments are arrays of strings. See [Chat](chat.md) for skill scope and next-send behavior.
+With the order unset, Auto checks `cursor`, then `codex`, then other headless CLIs from `~/.canopy/config.toml` in file order. An explicit list excludes omitted providers. Unknown names and duplicates are ignored. An empty list leaves Auto with no candidates.
+
+A pinned provider bypasses the Auto order. If it is missing, disabled or unavailable, the turn fails. Once a provider starts a turn, any failure ends that turn. Choose another provider manually to try again.
+
+Commands must resolve on the extension host. Extra arguments are arrays of strings. See [Chat](chat.md) for skill scope and next-send behavior.

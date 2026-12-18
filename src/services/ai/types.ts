@@ -27,7 +27,6 @@ export interface AiProviderCliConfig {
 export interface AiConfig {
   enabled: boolean;
   provider: AiProviderChoice;
-  autoFallback: boolean;
   fallbackOrder: AiProviderId[];
   timeoutMs: number;
   providers: Map<string, AiProviderCliConfig>;

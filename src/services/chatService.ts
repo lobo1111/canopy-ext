@@ -547,7 +547,7 @@ export class ChatService {
       });
     } catch (err) {
       if (!this.isLive(thread)) return;
-      if (abortController.signal.aborted || isAbortError(err)) {
+      if (abortController.signal.aborted || (!isAiUnavailableError(err) && isAbortError(err))) {
         if (!assistantMessage.content.trim()) {
           assistantMessage.content = "Stopped.";
           this.emitter.emit("message", thread.scope, { ...assistantMessage });
@@ -562,12 +562,18 @@ export class ChatService {
       }
 
       const message = describeLlmError(err);
+      const provider = isAiUnavailableError(err) ? err.failures[0]?.providerId : undefined;
       this.logger.error("LLM completion failed");
       const idx = thread.messages.findIndex((m) => m.id === assistantId);
       if (idx >= 0 && !assistantMessage.content) {
         thread.messages.splice(idx, 1);
       }
+      if (provider && assistantMessage.content) {
+        assistantMessage.provider = provider;
+        this.emitter.emit("message", thread.scope, { ...assistantMessage });
+      }
       const errorMsg: ChatMessage = {
+        provider,
         id: nextId("msg"),
         role: "assistant",
         content: message,
@@ -942,7 +948,7 @@ function describeLlmError(err: unknown): string {
     return "AI is turned off. Enable canopy.ai.enabled in Settings to chat with Cursor or Codex.";
   }
   if (isAiUnavailableError(err)) {
-    return `No AI provider is available. ${err.message}`;
+    return err.message;
   }
   const message = err instanceof Error ? err.message : String(err);
   return `Sorry, I couldn't complete that: ${message}`;

@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { ChatService, DemoLlmProvider, type LlmProvider } from "../../src/services/chatService";
 import { AttachmentStaging } from "../../src/services/attachmentStaging";
-import { AiDisabledError } from "../../src/services/ai/types";
+import { AiDisabledError, AiUnavailableError } from "../../src/services/ai/types";
 import type { ActionRegistry } from "../../src/tools/actionRegistry";
 import type { Logger } from "../../src/output/logger";
 
@@ -609,6 +609,33 @@ describe("ChatService", () => {
     const selected = service.selectChat(second, first.chatId!);
     expect(selected.chatId).toBe(first.chatId);
     expect(service.getHistory(selected).some((m) => m.content === "one")).toBe(true);
+  });
+
+  it("tags both partial output and the failure with the selected provider", async () => {
+    const service = new ChatService(mockRegistry(), {
+      complete: async ({ onChunk }) => {
+        onChunk?.("partial");
+        throw new AiUnavailableError("custom failed: offline", [{ providerId: "custom", reason: "offline" }]);
+      },
+    }, mockLogger());
+    const scope = service.ensureScope({ kind: "general" });
+    await service.sendUserMessage(scope, "hi");
+    expect(service.getHistory(scope).slice(1)).toMatchObject([
+      { provider: "custom", content: "partial" },
+      { provider: "custom", content: "custom failed: offline" },
+    ]);
+  });
+
+  it("leaves Auto exhaustion untagged", async () => {
+    const service = new ChatService(mockRegistry(), {
+      complete: async () => { throw new AiUnavailableError("Auto found no available provider."); },
+    }, mockLogger());
+    const scope = service.ensureScope({ kind: "general" });
+    await service.sendUserMessage(scope, "hi");
+    const messages = service.getHistory(scope);
+    expect(messages).toHaveLength(2);
+    expect(messages[1].provider).toBeUndefined();
+    expect(messages[1].content).toBe("Auto found no available provider.");
   });
 
   it("keeps the latest progress separate from provider errors", async () => {
