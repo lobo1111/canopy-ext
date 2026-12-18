@@ -573,9 +573,26 @@ it("reconciles a selected tab before acknowledging it and advances its waiting w
   expect(manageProjectQueue).toHaveBeenCalledWith(request);
   expect(post.mock.calls[0][0]).toMatchObject({ type: "projectOverview", overview: { selectedQueueId: "b" } });
   expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "projectQueueResult", request }));
-  expect(info).toHaveBeenCalledWith("Queue selected");
+  expect(info).not.toHaveBeenCalled();
   await vi.waitFor(() => expect(changeQueue).toHaveBeenCalledWith(
     expect.objectContaining({ action: "start", graphId: "beta", queueId: "b" })));
+});
+
+it("toasts select failures without an info toast", async () => {
+  const request = { action: "select", projectHash: "p", queueId: "b", requestId: "switch" } as const;
+  const post = vi.fn();
+  const manageProjectQueue = vi.fn();
+  const getOverview = vi.fn(async () => ({
+    projectHash: "p", queues: [{ id: "a" }, { id: "b" }], selectedQueueId: "a", specs: [], graphs: [], members: [],
+  }));
+  const host = new WebviewPanelManager({} as never, {} as never,
+    { getOverview, manageProjectQueue } as never, {} as never, { warn: vi.fn() } as never);
+  host["panels"].set("p", { itemId: "p", messenger: { post }, changingQueue: true } as never);
+  await host["handleMessage"]("p", { type: "projectQueue", request });
+  expect(manageProjectQueue).not.toHaveBeenCalled();
+  expect(post).toHaveBeenCalledWith({ type: "projectQueueResult", request, error: "Queue update already in progress" });
+  expect(notify).toHaveBeenCalledWith("Queue update already in progress");
+  expect(info).not.toHaveBeenCalled();
 });
 
 it("serializes restore with member writes and refreshes before acknowledging", async () => {

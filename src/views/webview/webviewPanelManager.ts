@@ -296,7 +296,7 @@ export class WebviewPanelManager implements vscode.Disposable {
           error = err instanceof Error ? err.message : String(err);
         }
         if (error !== undefined) notify.error(error);
-        else notify.info(this.projectQueueSuccessMessage(active, request));
+        else if (request.action !== "select") notify.info(this.projectQueueSuccessMessage(active, request));
         active.messenger.post({ type: "projectQueueResult", request, error });
         break;
       }
@@ -504,7 +504,6 @@ export class WebviewPanelManager implements vscode.Disposable {
 
   private projectQueueSuccessMessage(active: ActivePanel, request: ProjectQueueRequest): string {
     if (request.action === "create") return `Created ${request.name}`;
-    if (request.action === "select") return "Queue selected";
     const label = this.queueName(active, request.queueId) ?? "Queue";
     if (request.action === "show") return `Restored ${label}`;
     return `${label} hidden from this project`;
