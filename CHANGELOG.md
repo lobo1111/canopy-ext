@@ -1,3 +1,22 @@
+## v0.4.0
+
+- feat(notify): Notify when a queue item goes Working, Blocked, or Done (#95) (648e7ff)
+- fix(dashboard): Enqueue hover shows one bubble, not native title stacked on Tooltip (#93) (00816cd)
+- fix(dashboard): Grey out enqueue when spec is already in any queue (#91) (b4d7745)
+- fix(dashboard): Queue position outcome is notification-only (#89) (d74f33f)
+- fix(dashboard): Backlog section border includes the specs table (#87) (7bea01e)
+- feat(chat): Middle-click closes a chat tab (#85) (fc48834)
+- fix(dashboard): Stop Queue selected toast on tab switch (#83) (50ae2e9)
+- fix(dashboard): Restore backlog→queue and in-queue DnD reorder (#81) (e6eccc1)
+- feat(ops): Remove project workspace header title badge and Refresh (#79) (013ae29)
+- feat(dashboard): Backlog enqueue uses selected queue; icon replaces Add (#77) (7e1c8a4)
+- feat(chat): Chat tab strip + button opens a new chat (#75) (6ab3eb1)
+- feat(webview): Action outcomes use VS Code notifications instead of webview text (#73) (f1e91f7)
+- feat(webview): Hover helper text uses bubble tooltips (#71) (f4d86a4)
+- feat(dashboard): Queue tabs show item count and run/block/paused status icon (#69) (ce62bb6)
+- feat(dashboard): Highlight blocked or failed Queue strip cards in red (#67) (3c00cc3)
+- feat(dashboard): Backlog Add targets graphs; create same-named queue on first enqueue (#65) (a12fc33)
+
 ## v0.3.0
 
 - feat(chat): Open Project Chat on graph blocked to investigate and auto-fix easy blockers (#61) (8d247b1)
