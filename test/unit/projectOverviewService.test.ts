@@ -237,7 +237,7 @@ it("revalidates queue controls against fresh bindings and status and retries a r
     graphControlRun: vi.fn().mockRejectedValueOnce(new Error("refused")).mockResolvedValue({}),
     graphControlPause: vi.fn(),
   };
-  const service = new ProjectOverviewService(client as never, {} as never, mockLogger());
+  const service = new ProjectOverviewService(client as never, { refreshAfterWrite: vi.fn().mockResolvedValue(undefined) } as never, mockLogger());
   const graph = { id: "g", name: "Build", queueId: "q", status: "idle", blocked: false };
   const snapshot = {
     projectHash: "p", status: "active", queues: [{ id: "q", name: "Primary" }],
@@ -266,13 +266,33 @@ describe("Queue Start", () => {
 
   function setup(status: string) {
     const client = { graphControlReset: vi.fn(), graphControlRun: vi.fn(), graphControlPause: vi.fn() };
-    const service = new ProjectOverviewService(client as never, {} as never, mockLogger());
+    const refreshAfterWrite = vi.fn().mockResolvedValue(undefined);
+    const service = new ProjectOverviewService(client as never, { refreshAfterWrite } as never, mockLogger());
     const graph = { id: "g", name: "Build", queueId: "q", status, blocked: false };
     vi.spyOn(service, "getOverview").mockResolvedValue({
       projectHash: "p", status: "active", queues: [{ id: "q", name: "Primary" }], graphs: [graph],
     } as ProjectOverviewSnapshot);
-    return { client, service, graph };
+    return { client, service, graph, refreshAfterWrite };
   }
+
+  it("awaits one pull after reset and run, including partial success", async () => {
+    const { client, service, refreshAfterWrite } = setup("completed");
+    let release!: () => void;
+    refreshAfterWrite.mockReturnValueOnce(new Promise<void>(resolve => { release = resolve; }));
+    const done = vi.fn();
+    const pending = service.changeQueue(start).then(done);
+    await vi.waitFor(() => expect(refreshAfterWrite).toHaveBeenCalledOnce());
+    expect(client.graphControlRun).toHaveBeenCalledOnce();
+    expect(done).not.toHaveBeenCalled();
+    release();
+    await pending;
+    client.graphControlRun.mockRejectedValueOnce(new Error("refused"));
+    await expect(service.changeQueue(start)).rejects.toThrow("refused");
+    expect(refreshAfterWrite).toHaveBeenCalledTimes(2);
+    client.graphControlReset.mockRejectedValueOnce(new Error("denied"));
+    await expect(service.changeQueue(start)).rejects.toThrow("denied");
+    expect(refreshAfterWrite).toHaveBeenCalledTimes(2);
+  });
 
   it.each(["completed", "failed"])("waits for reset before running the same queue on %s", async status => {
     const { client, service } = setup(status);
@@ -328,9 +348,19 @@ describe("Queue Start", () => {
   });
 });
 
+it("refreshes only successful finished-member removals", async () => {
+  const queueRemoveSpec = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("busy"));
+  const refreshAfterWrite = vi.fn().mockResolvedValue(undefined);
+  const service = new ProjectOverviewService({ queueRemoveSpec } as never, { refreshAfterWrite } as never, mockLogger());
+  await service.removeFinished("q", "done");
+  expect(refreshAfterWrite).toHaveBeenCalledOnce();
+  await expect(service.removeFinished("q", "other")).rejects.toThrow("busy");
+  expect(refreshAfterWrite).toHaveBeenCalledOnce();
+});
+
 it("protects the first active member on a fresh read and removes waiting members without pausing", async () => {
   const client = { queueRemoveSpec: vi.fn(), graphControlPause: vi.fn() };
-  const service = new ProjectOverviewService(client as never, {} as never, mockLogger());
+  const service = new ProjectOverviewService(client as never, { refreshAfterWrite: vi.fn().mockResolvedValue(undefined) } as never, mockLogger());
   const graph = { id: "g", name: "Build", queueId: "q", status: "running", blocked: false };
   const expected = ["finished", "a", "b"];
   const snapshot: ProjectOverviewSnapshot = {
@@ -417,6 +447,7 @@ describe("Dashboard project queues", () => {
       getProjectContext: vi.fn().mockResolvedValue({ activity: [], project_knowledge: [] }),
     };
     const projects = {
+      refreshAfterWrite: vi.fn().mockResolvedValue(undefined),
       getProject: (hash: string) => ({ workdir_hash: hash, path: "/p" }),
       getConnection: vi.fn().mockReturnValue("connected"), getDaemonStatus: vi.fn(), getConnectionError: vi.fn(),
     };
@@ -433,7 +464,7 @@ describe("Dashboard project queues", () => {
   }
 
   it("persists explicit opt-ins, appends to B, isolates other projects and hides locally", async () => {
-    const { client, service, base, read, create, target, reload, canonical, queues } = fixture();
+    const { client, projects, service, base, read, create, target, reload, canonical, queues } = fixture();
     expect((await read())?.queues.map(q => q.id)).toEqual(["a"]);
     expect(client.createQueue).not.toHaveBeenCalled();
     await expect(create("   ")).rejects.toThrow("Enter a queue name");
@@ -459,6 +490,7 @@ describe("Dashboard project queues", () => {
     await target("hide", "b");
     expect((await read())?.queues).toEqual([]);
     expect(queues.map(q => q.id)).toContain("b");
+    expect(projects.refreshAfterWrite).toHaveBeenCalledTimes(2);
   });
 
   it("preserves selection through failed discovery and falls back on confirmed disappearance", async () => {

@@ -23,7 +23,8 @@ function setup() {
     reorderQueue: vi.fn(async (_q: string, order: string[]) =>
       members.sort((a,b) => order.indexOf(a.id) - order.indexOf(b.id))),
   };
-  const projects = { getProject: () => ({ path: "/project" }) } as never;
+  const refreshAfterWrite = vi.fn();
+  const projects = { refreshAfterWrite, getProject: () => ({ path: "/project" }) } as never;
   const service = new ProjectWorkspaceService(client as never, projects, {} as never);
   const host = new WebviewPanelManager({} as never, projects, {} as never, service, {} as never);
   const post = vi.fn();
@@ -34,13 +35,14 @@ function setup() {
     return post.mock.lastCall?.[0].result;
   }
   warn.mockReset();
-  return { send, client, members, post };
+  return { send, client, members, post, refreshAfterWrite };
 }
 
 it("lists all queues and round trips add, adjacent moves and confirmed removal", async () => {
-  const { send, client, members } = setup();
+  const { send, client, members, refreshAfterWrite } = setup();
   expect((await send(undefined, { queueId: undefined })).data?.selected).toBe("q");
   const data = (await send()).data!;
+  expect(refreshAfterWrite).not.toHaveBeenCalled();
   expect(data.queues).toHaveLength(2);
   expect(data.candidates).toEqual([{ id: "c", name: "C" }]);
   expect(client.listGraphs).toHaveBeenCalledWith("/project");
@@ -50,6 +52,7 @@ it("lists all queues and round trips add, adjacent moves and confirmed removal",
     expect(result.data?.members.map(m => m.id)).toEqual([...order]);
     expect(result.data?.members).toEqual(members);
   }
+  expect(refreshAfterWrite).toHaveBeenCalledTimes(4);
   expect(client.reorderQueue.mock.calls).toEqual([["r", ["a","c","b"]], ["r", ["a","b","c"]]]);
   expect(client.queueAddSpec).toHaveBeenCalledWith("r", "c");
   expect(warn).toHaveBeenCalledWith(expect.stringMatching(/C.*Second/), { modal: true }, "Remove");
@@ -58,7 +61,7 @@ it("lists all queues and round trips add, adjacent moves and confirmed removal",
 
 
 it("guards confirmation, cancellation, stale order and daemon refusal", async () => {
-  const { send, client, members } = setup();
+  const { send, client, members, refreshAfterWrite } = setup();
   const change: MembershipChange = { action: "remove", specId: "a", expected: ["a", "b"] };
   let release!: () => void;
   warn.mockReturnValueOnce(new Promise<void>(resolve => { release = resolve; }));
@@ -74,6 +77,7 @@ it("guards confirmation, cancellation, stale order and daemon refusal", async ()
   warn.mockResolvedValueOnce("Remove");
   client.queueRemoveSpec.mockRejectedValueOnce(new Error("running"));
   expect((await send(change)).error).toBe("running");
+  expect(refreshAfterWrite).not.toHaveBeenCalled();
 });
 
 it("rejects partial, duplicate, stale and boundary moves and out-of-project adds", async () => {

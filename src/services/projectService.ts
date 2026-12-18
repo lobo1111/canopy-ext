@@ -26,6 +26,7 @@ export class ProjectService {
   private connectionError: string | undefined;
   private daemonStatus: DaemonStatus | undefined;
   private pollTimer: NodeJS.Timeout | undefined;
+  private refreshPending = false;
   private refreshInFlight: Promise<void> | undefined;
   private disposed = false;
 
@@ -124,16 +125,25 @@ export class ProjectService {
       return this.refreshInFlight;
     }
 
+    this.refreshPending = false;
     this.refreshInFlight = this.doRefresh().finally(() => {
       this.refreshInFlight = undefined;
     });
     return this.refreshInFlight;
   }
 
+  // An older poll may already have read stale data. The first waiter starts
+  // the next pull and clears the flag. Other writers share that pull.
+  async refreshAfterWrite(): Promise<void> {
+    this.refreshPending = true;
+    if (this.refreshInFlight) await this.refreshInFlight;
+    return this.refreshPending ? this.refresh() : this.refreshInFlight;
+  }
+
   async addProject(projectPath: string): Promise<CanopyProject> {
     const registered = await this.client.registerProject(projectPath);
     this.logger.info(`Registered project ${registered.name}`, registered.path);
-    await this.refresh();
+    await this.refreshAfterWrite();
     return (
       this.getProject(registered.workdir_hash) ?? {
         ...registered,
@@ -145,7 +155,7 @@ export class ProjectService {
   async removeProject(projectHash: string): Promise<void> {
     await this.client.unregisterProject(projectHash);
     this.logger.info(`Unregistered project ${projectHash}`);
-    await this.refresh();
+    await this.refreshAfterWrite();
   }
 
   private async doRefresh(): Promise<void> {

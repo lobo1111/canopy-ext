@@ -27,7 +27,8 @@ function setup(ids = ["external", "a", "b"]) {
     if (!intent) throw new Error("Unexpected no-op");
     return { ...intent, projectHash: "p", queueId: "q", requestId: "request" };
   }
-  return { client, snapshot, drop, apply: (change: QueueChange) => applyQueueChange(client, snapshot, change) };
+  const committed = vi.fn();
+  return { client, snapshot, drop, committed, apply: (change: QueueChange) => applyQueueChange(client, snapshot, change, committed) };
 }
 
 it.each([
@@ -260,13 +261,13 @@ it("rechecks raw order, membership, terminal status and graph availability befor
   const remove = { projectHash: "p", queueId: "q", requestId: "r", action: "remove" as const,
     specId: "a", expected: ["a", "b"] };
   snapshot.graphsUnavailable = true;
-  await expect(applyQueueChange(client, snapshot, remove)).rejects.toThrow("Refresh to check");
-  await expect(applyQueueChange(client, snapshot, { ...remove, expected: ["b", "a"] })).rejects.toThrow("Queue changed");
-  await expect(applyQueueChange(client, snapshot, { ...remove, specId: "x" })).rejects.toThrow("Invalid queue source");
+  await expect(applyQueueChange(client, snapshot, remove, vi.fn())).rejects.toThrow("Refresh to check");
+  await expect(applyQueueChange(client, snapshot, { ...remove, expected: ["b", "a"] }, vi.fn())).rejects.toThrow("Queue changed");
+  await expect(applyQueueChange(client, snapshot, { ...remove, specId: "x" }, vi.fn())).rejects.toThrow("Invalid queue source");
   snapshot.specs = [{ ...pending("a"), status: "completed" }];
-  await expect(applyQueueChange(client, snapshot, remove)).rejects.toThrow("Invalid queue source");
+  await expect(applyQueueChange(client, snapshot, remove, vi.fn())).rejects.toThrow("Invalid queue source");
   expect(client.queueRemoveSpec).not.toHaveBeenCalled();
-  await applyQueueChange(client, snapshot, { ...remove, specId: "b" });
+  await applyQueueChange(client, snapshot, { ...remove, specId: "b" }, vi.fn());
   expect(client.queueRemoveSpec.mock.calls).toEqual([["q", "b"]]);
   expect(client.reopenSkippedSpec).not.toHaveBeenCalled();
   expect(client.reorderQueue).not.toHaveBeenCalled();
@@ -317,4 +318,11 @@ it("reorders only the selected non-first queue and rejects stale targets", async
   await apply(drop("b", 1));
   await expect(apply({ ...drop("b", 1), queueId: "first" })).rejects.toThrow("changed");
   expect(client.reorderQueue.mock.calls).toEqual([["q", ["external", "b", "a"]]]);
+});
+
+it("does not invalidate a move that keeps the order", async () => {
+  const { apply, drop, committed, client } = setup(["a", "b"]);
+  await apply({ ...drop("a", 2), beforeSpecId: "b" });
+  expect(client.reorderQueue).not.toHaveBeenCalled();
+  expect(committed).not.toHaveBeenCalled();
 });

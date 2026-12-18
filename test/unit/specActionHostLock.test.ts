@@ -302,15 +302,24 @@ it.each(["a", "b"])("refreshes only the current spec after an action on a with %
   const runOrQueueSpec = () => new Promise(resolve => {
     finish = () => resolve({ ok: true, message: "started", graphId: "g", queueId: "q" });
   });
-  const host = new WebviewPanelManager({} as never, {} as never, { getOverview } as never,
+  let changed!: () => void;
+  const projects = {
+    onChanged(listener: () => void) { changed = listener; },
+    getItems: () => [], getItem: vi.fn(),
+  };
+  const host = new WebviewPanelManager({} as never, projects as never, { getOverview } as never,
     { getSpecDetail, runOrQueueSpec } as never, { warn: vi.fn() } as never);
   host["panels"].set("p", { itemId: "p", messenger: { post } } as never);
+  host["panels"].get("p")!.unsubscribers = [];
+  host["bindEvents"](host["panels"].get("p")!);
   const open = (specId: string) => host["handleMessage"]("p", { type: "requestSpecDetail", projectHash: "p", specId });
   await open("a");
   const action = host["handleMessage"]("p", {
     type: "runSpecNow", projectHash: "p", specId: "a", graphId: "g", queueId: "q",
   });
   await open(selected);
+  changed();
+  expect(getOverview).not.toHaveBeenCalled();
   getSpecDetail.mockClear();
   finish();
   await action;

@@ -85,7 +85,9 @@ describe("runOrQueueSpec", () => {
       graphControlRun,
       listGraphs: vi.fn().mockResolvedValue(overrides?.graphs ?? defaultGraphs),
     } as unknown as CanopyClient;
+    const refreshAfterWrite = vi.fn().mockResolvedValue(undefined);
     const projects = {
+      refreshAfterWrite,
       getProject: vi.fn(() => ({
         workdir_hash: "hash",
         path: "/tmp/workspace",
@@ -93,11 +95,24 @@ describe("runOrQueueSpec", () => {
       })),
     } as unknown as ProjectService;
     const service = new ProjectWorkspaceService(client, projects, mockLogger());
-    return { service, listQueueMembers, queueAddSpec, reopenSkippedSpec, graphControlRun };
+    return { service, refreshAfterWrite, listQueueMembers, queueAddSpec, reopenSkippedSpec, graphControlRun };
   }
 
+  it("refreshes a committed reopen when enqueue still fails", async () => {
+    const { service, refreshAfterWrite } = setup({
+      addErrors: [new Error("cannot add: status is failed"), new Error("denied")],
+    });
+    refreshAfterWrite.mockRejectedValueOnce(new Error("refresh unavailable"));
+    const result = await service.runOrQueueSpec("hash", {
+      action: "queue", specId: "s", graphId: "g1", queueId: "q1",
+    });
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain("denied");
+    expect(refreshAfterWrite).toHaveBeenCalledOnce();
+  });
+
   it("T1: Run now adds the exact spec once then launches with the selected queue", async () => {
-    const { service, queueAddSpec, graphControlRun } = setup({
+    const { service, queueAddSpec, graphControlRun, refreshAfterWrite } = setup({
       runResult: { executionId: "exec-1" },
     });
     const result = await service.runOrQueueSpec("hash", {
@@ -106,6 +121,7 @@ describe("runOrQueueSpec", () => {
       graphId: "g1",
       queueId: "q1",
     });
+    expect(refreshAfterWrite).toHaveBeenCalledOnce();
     expect(queueAddSpec).toHaveBeenCalledTimes(1);
     expect(queueAddSpec).toHaveBeenCalledWith("q1", "spec-feat4");
     expect(graphControlRun).toHaveBeenCalledTimes(1);

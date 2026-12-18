@@ -36,6 +36,8 @@ export interface ActiveProjectRef {
 interface ActivePanel {
   overviewRequest?: symbol;
   changingQueue?: boolean;
+  pendingSpecWrites?: number;
+  overviewDeferred?: boolean;
   /** Suppresses FIX-18 auto-Start retries for the same completed epoch (`queueId:graphId`). */
   advancedGraphs?: Map<string, string>;
   manualQueues?: Set<string>;
@@ -207,7 +209,9 @@ export class WebviewPanelManager implements vscode.Disposable {
         if (item) {
           active.messenger.post({ type: "itemUpdated", item });
         }
-        void this.pushOverview(active);
+        // The spec action reconciles after updating manual queue state.
+        if (active.pendingSpecWrites) active.overviewDeferred = true;
+        else void this.pushOverview(active);
       }),
     );
   }
@@ -716,9 +720,12 @@ export class WebviewPanelManager implements vscode.Disposable {
       let result: Awaited<ReturnType<ProjectWorkspaceService["runOrQueueSpec"]>>;
       try {
         if (action === "queue") (active.manualQueues ??= new Set()).add(queueId);
+        active.pendingSpecWrites = (active.pendingSpecWrites ?? 0) + 1;
         result = await this.workspace.runOrQueueSpec(active.itemId, { action, specId, graphId, queueId });
       } catch (err) {
         result = { ok: false, message: err instanceof Error ? err.message : String(err), graphId, queueId };
+      } finally {
+        active.pendingSpecWrites = (active.pendingSpecWrites ?? 1) - 1;
       }
       if (this.panels.get(active.itemId) !== active) {
         return;
@@ -736,8 +743,11 @@ export class WebviewPanelManager implements vscode.Disposable {
         queueId: result.queueId,
         executionId: result.executionId,
       });
-      if (result.ok || result.refreshRequired) {
-        if (active.requestedSpecId === specId) await this.pushSpecDetail(active, specId);
+      if ((result.ok || result.refreshRequired) && active.requestedSpecId === specId) {
+        await this.pushSpecDetail(active, specId);
+      }
+      if (result.ok || result.refreshRequired || active.overviewDeferred) {
+        active.overviewDeferred = false;
         await this.pushOverview(active);
       }
     } finally {

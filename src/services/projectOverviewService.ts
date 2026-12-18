@@ -1,3 +1,4 @@
+import { withDaemonWrites } from "./daemonWrite";
 import { selectedQueue, hideQueueBlockReason, type ProjectQueueRequest, isTerminalSpec, queueProcessor, processorBusy, type QueueRequest } from "@shared/protocol";
 import { applyQueueChange } from "./queueMembershipService";
 import type {
@@ -41,10 +42,12 @@ export class ProjectOverviewService {
     if (request.action === "create") {
       const name = request.name.trim();
       if (!name) throw new Error("Enter a queue name.");
-      const selected = await this.client.createQueue(name);
-      const prefs = this.prefs(hash);
-      await this.save(hash, { ...prefs, selected, optedIn: [...prefs.optedIn, selected] });
-      return;
+      return withDaemonWrites(this.projects, async committed => {
+        const selected = await this.client.createQueue(name);
+        committed();
+        const prefs = this.prefs(hash);
+        await this.save(hash, { ...prefs, selected, optedIn: [...prefs.optedIn, selected] });
+      });
     }
     const id = request.queueId;
     // Validate the destination before saving it. A failed switch leaves the current tab intact.
@@ -70,15 +73,20 @@ export class ProjectOverviewService {
     private readonly state?: import("vscode").Memento,
   ) {}
 
-  removeFinished(queueId: string, specId: string): Promise<void> {
-    return this.client.queueRemoveSpec(queueId, specId);
+  async removeFinished(queueId: string, specId: string): Promise<void> {
+    await this.client.queueRemoveSpec(queueId, specId);
+    await this.projects.refreshAfterWrite();
   }
 
   async changeQueue(change: QueueRequest): Promise<void> {
+    return withDaemonWrites(this.projects, committed => this.applyChange(change, committed));
+  }
+
+  private async applyChange(change: QueueRequest, committed: () => void): Promise<void> {
     const snapshot = await this.getOverview(change.projectHash);
     if (!snapshot) throw new Error("Project unavailable");
     if (change.action === "add" || change.action === "move" || change.action === "remove") {
-      return applyQueueChange(this.client, snapshot, change);
+      return applyQueueChange(this.client, snapshot, change, committed);
     }
     const graph = queueProcessor(snapshot, "preferredId" in change ? change.preferredId : undefined);
     if (snapshot.queueError || snapshot.projectHash !== change.projectHash || snapshot.status === "offline" ||
@@ -91,6 +99,7 @@ export class ProjectOverviewService {
       if (needsReset) {
         try {
           await this.client.graphControlReset(graph.id);
+          committed();
         } catch (error) {
           throw new Error(`Queue reset failed. ${error instanceof Error ? error.message : String(error)}`);
         }
@@ -104,6 +113,7 @@ export class ProjectOverviewService {
     } else {
       await this.client.graphControlPause(graph.id);
     }
+    committed();
   }
 
   async getOverview(projectHash: string, requestedId?: string): Promise<ProjectOverviewSnapshot | undefined> {

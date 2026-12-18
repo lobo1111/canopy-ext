@@ -6,6 +6,7 @@ export async function queueAddSpecAllowingStatusReopen(
   client: Pick<CanopyClient, "reopenSkippedSpec" | "queueAddSpec">,
   queueId: string,
   specId: string,
+  committed: () => void,
 ): Promise<void> {
   try {
     await client.queueAddSpec(queueId, specId);
@@ -13,8 +14,10 @@ export async function queueAddSpecAllowingStatusReopen(
     const message = err instanceof Error ? err.message : String(err);
     if (!isStatusRefusal(message)) throw err;
     await client.reopenSkippedSpec(specId);
+    committed();
     await client.queueAddSpec(queueId, specId);
   }
+  committed();
 }
 
 // An accepted add can still be absent or terminal in the first membership read.
@@ -77,6 +80,7 @@ export async function applyQueueChange(
   client: Pick<CanopyClient, "listQueueMembers" | "reopenSkippedSpec" | "queueAddSpec" | "queueRemoveSpec" | "reorderQueue">,
   snapshot: ProjectOverviewSnapshot,
   change: QueueChange | QueueRemove,
+  committed: () => void,
 ): Promise<void> {
   const { queueId, specId, action } = change;
   const ids = snapshot.members?.map(m => m.id);
@@ -101,7 +105,9 @@ export async function applyQueueChange(
   if (action === "remove") {
     const reason = queueRemovalBlockReason(snapshot, specId);
     if (reason) throw new Error(reason);
-    return client.queueRemoveSpec(queueId, specId);
+    await client.queueRemoveSpec(queueId, specId);
+    committed();
+    return;
   }
   const { beforeSpecId } = change;
   const next = ids.filter(id => id !== specId);
@@ -109,15 +115,20 @@ export async function applyQueueChange(
   if (index < 0) throw new Error("Invalid destination");
   next.splice(index, 0, specId);
   if (action === "move") {
-    if (!same(ids, next)) await client.reorderQueue(queueId, next);
+    if (same(ids, next)) return;
+    await client.reorderQueue(queueId, next);
+    committed();
     return;
   }
   if (change.graphId !== undefined && (snapshot.graphsUnavailable ||
       !snapshot.graphs.some(g => g.id === change.graphId && g.queueId === queueId))) {
     throw new Error("Graph no longer bound to the project Queue");
   }
-  if (spec?.status === "skipped") await client.reopenSkippedSpec(specId);
-  await queueAddSpecAllowingStatusReopen(client, queueId, specId);
+  if (spec?.status === "skipped") {
+    await client.reopenSkippedSpec(specId);
+    committed();
+  }
+  await queueAddSpecAllowingStatusReopen(client, queueId, specId, committed);
   const actual = (await confirmActiveMember(client, queueId, specId)).map(m => m.id);
   try {
     if (same(actual, next)) return;

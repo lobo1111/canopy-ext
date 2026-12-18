@@ -85,6 +85,35 @@ describe("ProjectService", () => {
     expect(service.getItem("aaa")?.description).toBe("1 / 1 / 2");
   });
 
+  it("serializes writes behind a stale poll and publishes counts before resolving", async () => {
+    const releases: Array<() => void> = [];
+    vi.mocked(client.listAllSpecs).mockImplementation(() => new Promise(resolve => {
+      const queued = releases.length;
+      releases.push(() => resolve(Array.from({ length: queued }, (_, i) => ({
+        id: String(i), name: "spec", status: "pending", workdir: "/tmp/alpha",
+      }))));
+    }));
+    const poll = service.refresh();
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    const counts = () => service.getProject("aaa")?.counts.queued;
+    const first = service.refreshAfterWrite().then(counts);
+    const second = service.refreshAfterWrite().then(counts);
+    const reader = service.refresh();
+    expect(client.status).toHaveBeenCalledTimes(2); // setup + poll
+    releases[0]();
+    await Promise.all([poll, reader]);
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    expect(counts()).toBe(0);
+    const third = service.refreshAfterWrite().then(counts);
+    expect(client.status).toHaveBeenCalledTimes(3);
+    releases[1]();
+    expect(await Promise.all([first, second])).toEqual([1, 1]);
+    await vi.waitFor(() => expect(releases).toHaveLength(3));
+    releases[2]();
+    expect(await third).toBe(2);
+    expect(client.status).toHaveBeenCalledTimes(4);
+  });
+
   it("filters by name", () => {
     service.setFilter("csc");
     expect(service.getProjects().map((p) => p.name)).toEqual(["bravo-csc"]);

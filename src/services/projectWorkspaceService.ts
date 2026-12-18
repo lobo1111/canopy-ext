@@ -1,3 +1,4 @@
+import { withDaemonWrites } from "./daemonWrite";
 import { isDeepStrictEqual } from "node:util";
 import { specBelongsToProject } from "./projectService";
 import type { QueuesRequest, QueuesResult, QueuesData } from "@shared/protocol";
@@ -94,12 +95,14 @@ export class ProjectWorkspaceService {
     if (change && (!queue || queue.id !== scope.queueId)) throw new Error("Queue unavailable");
     if (!queue) return { ...scope, data };
 
+    const projects = this.projects;
     async function readOrChange(): Promise<QueuesResult> {
       if (change) {
         const saved = await applyMembershipChange(client, queue.id, change,
           async () => (await pending()).some(spec => spec.id === change.specId),
           name => confirm(name, queue.name));
         if (!saved) return { ...scope, cancelled: true };
+        await projects.refreshAfterWrite();
       }
       try {
         data.members = await client.listQueueMembers(queue.id);
@@ -276,10 +279,10 @@ export class ProjectWorkspaceService {
     }
 
     try {
-      return await withQueueLock(input.queueId, async () => {
+      return await withQueueLock(input.queueId, () => withDaemonWrites(this.projects, async committed => {
         const members = await this.client.listQueueMembers(input.queueId);
         if (members.some(m => m.id === input.specId)) throw new Error("Spec already queued");
-        await queueAddSpecAllowingStatusReopen(this.client, input.queueId, input.specId);
+        await queueAddSpecAllowingStatusReopen(this.client, input.queueId, input.specId, committed);
         await confirmActiveMember(this.client, input.queueId, input.specId);
         if (input.action === "queue") {
           return {
@@ -313,7 +316,7 @@ export class ProjectWorkspaceService {
             queueId: input.queueId,
           };
         }
-      });
+      }));
     } catch (err) {
       return {
         ok: false,
