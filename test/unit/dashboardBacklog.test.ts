@@ -124,8 +124,18 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             render();
             const tabs = document.querySelectorAll(".project-queues [role=tab]");
             const count = window.posts.length;
-            tabs[0].dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowRight", bubbles:true}));
-            check(document.activeElement === tabs[1] && count === window.posts.length, "manual tab focus");
+            const createTool = find('.queue-tools [aria-label="Create queue"]');
+            const hideTool = find('.queue-tools [aria-label="Hide queue"]');
+            flushSync(() => hideTool.click());
+            check(hideTool.disabled && !find(".queue-form"), "blocked hide");
+            const keyDown = key => flushSync(() => document.activeElement.dispatchEvent(
+              new KeyboardEvent("keydown", {key, bubbles:true})));
+            tabs[0].focus();
+            for (const [key,index] of [["ArrowLeft",1],["ArrowRight",0],["End",1],["Home",0],["ArrowRight",1]]) {
+              keyDown(key);
+              check(document.activeElement === tabs[index] && tabs[index].tabIndex === 0 &&
+                tabs[1-index].tabIndex === -1 && tabs[0].ariaSelected === "true" && count === window.posts.length, key);
+            }
             click(tabs[1]);
             const request = window.posts.at(-1).request;
             check(request.action === "select" && request.queueId === "b" && !find(".queue-strip"), "switch clears strip");
@@ -154,8 +164,22 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             check(moves.at(-1).queueId === "b" && moves.at(-1).action === "add", "append to B");
             update = undefined;
             render();
-            flushSync(() => find(".queue-actions button").click());
-            const input = find(".queue-actions input");
+            const beforeForms = window.posts.length;
+            for (const tool of [createTool, hideTool]) {
+              for (const escape of [true,false]) {
+                flushSync(() => tool.click());
+                check(find(".queue-form").previousElementSibling.matches(".queue-chrome"), "inline form");
+                if (escape) keyDown("Escape");
+                else flushSync(() => find(".queue-form button[type=button]").click());
+                check(!find(".queue-form") && document.activeElement === tool && window.posts.length === beforeForms,
+                  "cancel " + tool.title);
+              }
+            }
+            flushSync(() => createTool.click());
+            const input = find(".queue-form input");
+            check(document.activeElement === input, "create focus");
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"   ");
+            flushSync(() => input.dispatchEvent(new Event("input",{bubbles:true})));
             const submit = () => flushSync(() => input.form.requestSubmit());
             submit();
             check(input.ariaInvalid === "true" && window.posts.at(-1).request.action === "select", "blank name");
@@ -169,9 +193,16 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             render();
             reply(created);
             check(find(".project-queues [aria-selected=true]").textContent === "Gamma", "created selected");
-            flushSync(() => find(".queue-actions button:last-child").click());
-            check(document.activeElement.textContent === "Cancel" && find("form").textContent.includes("stay in Canopy"), "hide confirmation");
-            flushSync(() => find("form").requestSubmit());
+            flushSync(() => hideTool.click());
+            check(document.activeElement.textContent === "Cancel" && find(".queue-form").textContent.includes("stay in Canopy"), "hide confirmation");
+            snapshot.members = original;
+            render();
+            check(find(".queue-form .btn").disabled && find("#hide-reason"), "refreshed hide block");
+            flushSync(() => find(".queue-form").requestSubmit());
+            check(window.posts.at(-1).request === created, "blocked submit sent nothing");
+            snapshot.members = [];
+            render();
+            flushSync(() => find(".queue-form").requestSubmit());
             const hidden = window.posts.at(-1).request;
             check(hidden.action === "hide" && hidden.queueId === "c", "hide selected");
             snapshot.queues.pop();
@@ -180,6 +211,22 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             render();
             reply(hidden);
             check(!find(".project-queues [role=tablist]").textContent.includes("Gamma") && document.body.textContent.includes("Gamma hidden from this project") && find("[data-position]"), "hide fallback");
+            snapshot.queues = [snapshot.queues[0]];
+            snapshot.members = [];
+            snapshot.graphs = [];
+            render();
+            flushSync(() => hideTool.click());
+            flushSync(() => find(".queue-form").requestSubmit());
+            const last = window.posts.at(-1).request;
+            check(last.action === "hide" && last.queueId === graph.queueId, "hide last");
+            snapshot.queues = [];
+            snapshot.selectedQueueId = undefined;
+            render();
+            let focusFrame;
+            window.requestAnimationFrame = callback => { focusFrame = callback; return 1; };
+            reply(last);
+            focusFrame();
+            check(document.activeElement === createTool && !hideTool.isConnected, "last hide focus");
             document.body.dataset.result = "passed";
           }, 50);
         }, 50);

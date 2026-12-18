@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { hideQueueBlockReason, selectedQueue, type ProjectOverviewSnapshot, type ProjectQueueRequest } from "@shared/protocol";
 import { useExtensionMessage } from "../../hooks/useExtensionMessage";
 import { postMessage } from "../../vscodeApi";
+import { Icon } from "./OpsIcon";
 
 export function QueueTabs({ overview, busy, onPending }: {
   overview: ProjectOverviewSnapshot;
@@ -19,7 +20,7 @@ export function QueueTabs({ overview, busy, onPending }: {
   const pendingName = useRef("");
   const root = useRef<HTMLDivElement>(null);
   const create = useRef<HTMLButtonElement>(null);
-  const remove = useRef<HTMLButtonElement>(null);
+  const hide = useRef<HTMLButtonElement>(null);
   const blocked = hideQueueBlockReason(overview);
   const disabled = busy || !!overview.queueError || overview.status === "offline";
   const invalid = error === "Enter a queue name.";
@@ -64,7 +65,7 @@ export function QueueTabs({ overview, busy, onPending }: {
 
   function cancel() {
     if (pending.current) return;
-    (form === "create" ? create : remove).current?.focus();
+    (form === "create" ? create : hide).current?.focus();
     setForm(undefined);
     setError("");
   }
@@ -72,36 +73,40 @@ export function QueueTabs({ overview, busy, onPending }: {
   return <div className="project-queues" ref={root} onKeyDown={e => {
     if (form && e.key === "Escape") cancel();
   }}>
-    {!!queues.length && <div role="tablist" aria-label="Project queues">
-      {queues.map((q, index) => {
-        const label = (q.name || "Queue") + (queues.some(other => other !== q && other.name === q.name)
-          ? " · " + q.id.slice(0, 8) : "");
-        return <button role="tab" id={"queue-tab-" + q.id} key={q.id} title={label}
-          aria-controls="queue-panel" aria-selected={q.id === queue?.id} aria-disabled={disabled}
-          tabIndex={q.id === focus ? 0 : -1} onFocus={() => setFocus(q.id)}
-          onClick={() => {
-            if (disabled || q.id === queue?.id) return;
-            setForm(undefined);
-            send("select", q.id);
-          }} onKeyDown={event => {
-            const next = ({ ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: queues.length - 1 } as Record<string, number>)[event.key];
-            if (next === undefined) return;
-            event.preventDefault();
-            const tab = event.currentTarget.parentElement!.children[(next + queues.length) % queues.length] as HTMLElement;
-            tab.focus();
-            tab.scrollIntoView?.({ inline: "nearest", block: "nearest" });
-          }}>{label}</button>;
-      })}
-    </div>}
-    <div className="queue-actions">
-      <button className="btn secondary" ref={create} disabled={disabled}
-        onClick={() => { setError(""); setForm("create"); }}>Create queue</button>
-      {queue && <button className="btn secondary" ref={remove} disabled={disabled || !!blocked}
-        aria-describedby={blocked ? "hide-reason" : undefined}
-        onClick={() => { setError(""); setForm("hide"); }}>Remove</button>}
-      {queue && blocked && <span id="hide-reason" className="muted">{blocked}</span>}
+    <div className="queue-chrome">
+      {!!queues.length && <div role="tablist" aria-label="Project queues">
+        {queues.map((q, index) => {
+          const label = (q.name || "Queue") + (queues.some(other => other !== q && other.name === q.name)
+            ? " · " + q.id.slice(0, 8) : "");
+          return <button role="tab" id={"queue-tab-" + q.id} key={q.id} title={label}
+            aria-controls="queue-panel" aria-selected={q.id === queue?.id} aria-disabled={disabled}
+            tabIndex={q.id === focus ? 0 : -1} onFocus={() => setFocus(q.id)}
+            onClick={() => {
+              if (disabled || q.id === queue?.id) return;
+              setForm(undefined);
+              send("select", q.id);
+            }} onKeyDown={event => {
+              const next = ({ ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: queues.length - 1 } as Record<string, number>)[event.key];
+              if (next === undefined) return;
+              event.preventDefault();
+              const tab = event.currentTarget.parentElement!.children[(next + queues.length) % queues.length] as HTMLElement;
+              tab.focus();
+              tab.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+            }}>{label}</button>;
+        })}
+      </div>}
+      <div className="queue-tools">
+        <button type="button" className="ops-icon" ref={create} title="Create queue" aria-label="Create queue"
+          disabled={disabled} aria-disabled={disabled}
+          onClick={() => { setError(""); setForm("create"); }}><Icon name="plus"/></button>
+        {queue && <button type="button" className="ops-icon" ref={hide} title="Hide queue" aria-label="Hide queue"
+          disabled={disabled || !!blocked} aria-disabled={disabled || !!blocked}
+          aria-describedby={blocked ? "hide-reason" : undefined}
+          onClick={() => { setError(""); setForm("hide"); }}><Icon name="eyeOff"/></button>}
+      </div>
     </div>
-    {form && <form className="queue-actions" onSubmit={event => {
+    {queue && blocked && <div id="hide-reason" className="muted">{blocked}</div>}
+    {form && <form key={form} className="queue-form" onSubmit={event => {
       event.preventDefault();
       if (form !== "hide" || !blocked) send(form);
     }}>
@@ -112,7 +117,8 @@ export function QueueTabs({ overview, busy, onPending }: {
         <button className="btn" disabled={disabled}>Create</button>
       </> : <>
         <span>Hide ‘{queue?.name}’ from this project? The queue and its members stay in Canopy.</span>
-        <button className="btn" disabled={disabled || !!blocked}>Hide queue</button>
+        <button className="btn" disabled={disabled || !!blocked}
+          aria-describedby={blocked ? "hide-reason" : undefined}>Hide queue</button>
       </>}
       <button type="button" className="btn secondary" disabled={busy} autoFocus={form === "hide"}
         onClick={cancel}>Cancel</button>

@@ -1989,19 +1989,41 @@ select optgroup {
 .backlog-add:not(:hover):not(:focus) + .backlog-hint { display: none; }
 
 .project-queues { min-width: 0; flex: none; }
-.project-queues [role=tablist] { display: flex; overflow-x: auto; }
-.project-queues [role=tab] {
-  flex: none; padding: 6px 10px; background: transparent; color: inherit; font: inherit;
-  border: 0; border-bottom: 2px solid transparent; cursor: pointer;
+.queue-chrome {
+  display: flex;
+  align-items: center;
+  background: var(--canopy-bg);
+  border-bottom: 1px solid var(--canopy-border);
 }
-.project-queues [role=tab]:hover { background: var(--canopy-list-hover); }
-.project-queues [aria-selected=true] { border-bottom-color: currentColor; }
-.queue-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
-.queue-actions input {
+.queue-tools { display: flex; flex: none; margin-left: auto; }
+.project-queues [role=tablist] { display: flex; min-width: 0; overflow-x: auto; }
+.project-queues [role=tab] {
+  flex: none;
+  white-space: nowrap;
+  padding: 6px 10px;
+  background: var(--vscode-tab-inactiveBackground, var(--canopy-bg));
+  color: var(--vscode-tab-inactiveForeground, var(--vscode-descriptionForeground, var(--canopy-fg)));
+  font: inherit;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+.project-queues [role=tab][aria-selected=false][aria-disabled=false]:hover {
+  background: var(--vscode-tab-hoverBackground, var(--canopy-list-hover));
+}
+.project-queues [role=tab][aria-selected=true] {
+  background: var(--vscode-tab-activeBackground, var(--canopy-bg));
+  color: var(--vscode-tab-activeForeground, var(--canopy-fg));
+  font-weight: 600;
+  border-bottom-color: var(--vscode-focusBorder, var(--vscode-tab-activeBorder, currentColor));
+}
+.queue-chrome button:focus-visible { outline: 1px solid var(--vscode-focusBorder, currentColor); outline-offset: -3px; }
+.queue-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.queue-form input {
   min-width: 0; padding: 4px; color: var(--vscode-input-foreground); background: var(--vscode-input-background);
   border: 1px solid var(--canopy-border);
 }
-.queue-actions input[aria-invalid=true] { border-color: var(--vscode-inputValidation-errorBorder); }
+.queue-form input[aria-invalid=true] { border-color: var(--vscode-inputValidation-errorBorder); }
 @media (forced-colors: active) {
-  .project-queues [aria-selected=true] { border-bottom-color: Highlight; }
+  .project-queues [role=tab][aria-selected=true] { border-bottom-color: Highlight; }
 }

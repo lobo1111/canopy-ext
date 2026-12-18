@@ -1,3 +1,4 @@
+import { Icon } from "./OpsIcon";
 import { canMoveToGap, dropIntent } from "@shared/queueDrop";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { QueueTabs } from "./QueueTabs";
@@ -271,20 +272,4 @@ export function OpsBoard({ backlog, overview, update, onChange, onRetry, preferr
     </div>
     {backlog}
   </div>;
-}
-
-const paths = {
-  left: "M20 12H4m7-7-7 7 7 7",
-  right: "M4 12h16m-7-7 7 7-7 7",
-  remove: "M6 6l12 12M18 6 6 18",
-  retry: "M4 10a8 8 0 1 1 1 7M4 4v6h6",
-  start: "M6 4v16l13-8Z",
-  stop: "M8 5v14M16 5v14",
-};
-
-function Icon({ name }: { name: keyof typeof paths }) {
-  return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"
-    fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
-    <path d={paths[name]}/>
-  </svg>;
 }

@@ -162,12 +162,43 @@ it("opens Dashboard with Backlog and Queue only — no Graphs UI", () => {
   expect(html).toContain("Spec4");
 });
 
+it("keeps queue tools beside the tablist and links the selected tab to its panel", () => {
+  const overview = overviewWithGraph({ id: "g", name: "Build", status: "idle", blocked: false });
+  overview.queues.push({ id: "b", name: "Beta" });
+  overview.selectedQueueId = "b";
+  overview.members = [];
+  const render = () => renderToStaticMarkup(<Board overview={overview} />);
+  const chrome = render().split('class="project-queues"')[1].split('role="status"')[0];
+  expect(chrome).toContain('class="queue-chrome"><div role="tablist" aria-label="Project queues"');
+  expect(chrome).toMatch(/aria-controls="queue-panel" aria-selected="false"[^>]*>Primary.*aria-controls="queue-panel" aria-selected="true"[^>]*>Beta<\/button><\/div><div class="queue-tools">/);
+  expect(render()).toContain('id="queue-panel" aria-labelledby="queue-tab-b"');
+  for (const label of ["Create queue", "Hide queue"]) {
+    expect(chrome).toContain(`class="ops-icon" title="${label}" aria-label="${label}" aria-disabled="false"><svg aria-hidden="true"`);
+  }
+  expect(chrome).not.toMatch(/queue-actions|>Remove<|>Create queue</);
+  overview.members = [{ id: "x", name: "Task", status: "pending" }];
+  expect(render()).toContain('aria-label="Hide queue" disabled="" aria-disabled="true" aria-describedby="hide-reason"');
+  expect(render()).toContain('id="hide-reason" class="muted">Finish or remove active members first');
+});
+
+it.each([{ status: "offline" as const }, { queueError: "Read failed" }, { clearingId: "x" }])(
+  "disables queue navigation and tools for %o", state => {
+    const overview = overviewWithGraph({ id: "g", name: "Build", status: "idle", blocked: false });
+    overview.queues.push({ id: "b", name: "Beta" });
+    const html = renderToStaticMarkup(<Board overview={{ ...overview, members: [], ...state }} />);
+    expect(html.match(/role="tab"[^>]*aria-disabled="true"/g)).toHaveLength(2);
+    expect(html.match(/aria-label="(Create|Hide) queue" disabled="" aria-disabled="true"/g)).toHaveLength(2);
+  },
+);
+
 it("distinguishes empty, unavailable, offline and unbound states", () => {
   const overview = overviewWithGraph({ id: "g", name: "Build", status: "idle", blocked: false });
   overview.graphs = [];
   overview.queues = [];
   const render = () => renderToStaticMarkup(<Board overview={overview} />);
   expect(render()).toContain("No non-completed specs.");
+  expect(render()).toContain('aria-label="Create queue" aria-disabled="false"');
+  expect(render()).not.toContain('aria-label="Hide queue"');
   overview.specsUnavailable = true;
   expect(render()).toContain("Backlog unavailable");
   overview.specsUnavailable = false;
