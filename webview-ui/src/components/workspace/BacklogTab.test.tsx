@@ -88,6 +88,9 @@ describe.each([false, true])("Backlog disclosure embedded=%s", embedded => {
       expect(html).not.toMatch(/matching specs|type="search"|All statuses|All scopes|completed/);
       expect(html).toMatch(/<tbody>.*Expand failed.*Expand running.*Expand pending.*Expand skipped/);
       expect(html.match(/<td>/g)).toHaveLength(8);
+      expect(html.match(/aria-label="Queue for /g)).toHaveLength(4);
+      expect(html).toContain("No visible queues. Create a queue to add specs.");
+      expect(html).not.toContain("Graph for ");
       expect(html.match(/aria-label="Add [^"]+ to queue"/g)).toHaveLength(4);
     } else {
       expect(headers).toEqual(["Code", "Name", "Scope", "Graph", "Status"]);

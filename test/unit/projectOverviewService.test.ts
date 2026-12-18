@@ -483,6 +483,26 @@ describe("Dashboard project queues", () => {
     expect(client.listQueueMembers.mock.calls.flat().sort()).toEqual([canonical.id, "a", "other"].sort());
   });
 
+  it("appends to an inactive opted-in queue without selecting it or permitting inactive inserts", async () => {
+    const { client, service, base, read, create, target } = fixture();
+    await create();
+    await target("select", "a");
+    const request = { ...base, action: "add" as const, queueId: "b", specId: "x", expected: [], beforeSpecId: null };
+    expect((await read())?.otherQueueMemberIds).toEqual({ b: [] });
+    await expect(service.changeQueue({ ...request, expected: ["old"] })).rejects.toThrow("changed");
+    await expect(service.changeQueue({ ...request, beforeSpecId: "old" })).rejects.toThrow("changed");
+    client.listQueueMembers.mockImplementation(async id =>
+      id === "b" && client.queueAddSpec.mock.calls.length ? [{ id: "x", status: "pending" }] : []);
+    await service.changeQueue(request);
+    expect((await read())?.selectedQueueId).toBe("a");
+    await expect(service.changeQueue(request)).rejects.toThrow("already queued");
+    client.listQueueMembers.mockResolvedValue([]);
+    await target("select", "b");
+    await target("hide", "b");
+    await expect(service.changeQueue(request)).rejects.toThrow("unavailable");
+    expect(client.queueAddSpec.mock.calls).toEqual([["b", "x"]]);
+  });
+
   it("persists explicit opt-ins, appends to B, isolates other projects and hides locally", async () => {
     const { client, projects, service, base, read, create, target, reload, canonical, queues } = fixture();
     expect((await read())?.queues.map(q => q.id)).toEqual(["a"]);
@@ -495,13 +515,13 @@ describe("Dashboard project queues", () => {
       selectedQueueId: "b", members: [], queues: [{ id: "a" }, { id: "b", name: "Beta" }],
     });
     expect((await service.getOverview("66a74fbd"))?.queues.map(q => q.id)).toEqual([canonical.id, "a"]);
-    client.listQueueMembers.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "x", status: "pending" }]);
+    client.listQueueMembers.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "x", status: "pending" }]);
     await service.changeQueue({ ...base, action: "add", queueId: "b", specId: "x", expected: [], beforeSpecId: null });
     expect(client.queueAddSpec.mock.calls).toEqual([["b", "x"]]);
-    expect(client.listQueueMembers.mock.calls.slice(-2)).toEqual([["b"], ["b"]]);
+    expect(client.listQueueMembers.mock.calls.slice(-3)).toEqual([["b"], ["a"], ["b"]]);
     client.listQueueMembers.mockRejectedValueOnce(new Error("unavailable"));
     await expect(target("select", "a")).rejects.toThrow("unavailable");
-    expect(client.listQueueMembers).toHaveBeenLastCalledWith("a");
+    expect(client.listQueueMembers.mock.calls.slice(-2)).toEqual([["a"], ["b"]]);
     expect((await read())?.selectedQueueId).toBe("b");
     await target("select", "a");
     expect((await read())?.graphs[0].queueId).toBe("a");

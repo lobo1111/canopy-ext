@@ -18,7 +18,7 @@ export function dropIntent(active: readonly QueueMember[], source: Source, gap: 
   expected = active.map(member => member.id)) {
   const from = active.findIndex(member => member.id === source.specId);
   if (source.action === "add") {
-    if (from >= 0 || !Number.isInteger(gap) || gap < 0 || gap > active.length) return;
+    if (from >= 0 || expected.includes(source.specId) || !Number.isInteger(gap) || gap < 0 || gap > active.length) return;
   } else if (!canMoveToGap(active, from, gap)) return;
   return { ...source, expected, beforeSpecId: active[gap]?.id ?? null };
 }

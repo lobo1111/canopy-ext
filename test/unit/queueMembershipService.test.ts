@@ -113,6 +113,7 @@ it("maps visible gaps across refused removals and rejects terminal sources", asy
   await expect(apply(drop("finished", 0))).rejects.toThrow("Invalid queue source");
   await expect(apply(drop("new", 0))).rejects.toThrow("Invalid queue source");
   expect(client.queueAddSpec).not.toHaveBeenCalled();
+  expect(dropIntent([pending("a"), pending("b")], { action: "add", specId: "finished" }, 1, raw)).toBeUndefined();
   const intent = dropIntent([pending("a"), pending("b")], { action: "move", specId: "b" }, 0, raw);
   expect(intent?.expected).toEqual(raw);
   await apply({ ...drop("b", 0), ...intent });

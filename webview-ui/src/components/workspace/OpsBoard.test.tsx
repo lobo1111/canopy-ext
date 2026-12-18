@@ -136,7 +136,7 @@ it("opens Dashboard with Backlog and Queue and inline graph choices", () => {
   expect(backlog).not.toMatch(/Spec2|matching specs|type="search"|All statuses|All scopes/);
   expect(backlog.match(/Add Same to queue/g)).toHaveLength(6);
   expect(backlog.match(/aria-label="Sort by /g)).toHaveLength(2);
-  expect(backlog.match(/<select aria-label="Graph for Same"/g)).toHaveLength(6);
+  expect(backlog.match(/<select aria-label="Queue for Same"/g)).toHaveLength(6);
   expect(backlog).not.toMatch(/<h3|<details|ops-icon|Re-queue|Queued \/ pending|<strong>Queue/);
   expect(html).toContain("Compile");
   expect(html).not.toContain("Run progress");
@@ -245,6 +245,21 @@ it("keeps confirmed order during writes, refusal and failed refresh, scoped to q
   expect(retainConfirmed(overview, { ...failed, queues: [{ id: "other", name: "Other" }] }).members).toBeUndefined();
 });
 
+it("uses the same disambiguated labels for visible tabs and row options", () => {
+  const overview = overviewWithGraph({ id: "g", name: "Build", status: "idle", blocked: false });
+  overview.queues = [{ id: "abcdefgh-1", name: "Shared" }, { id: "ijklmnop-2", name: "Shared" }];
+  overview.selectedQueueId = "ijklmnop-2";
+  overview.members = [];
+  overview.otherQueueMemberIds = { "abcdefgh-1": [], hidden: [] };
+  overview.specs = [{ id: "s", name: "Task", status: "pending" }];
+  const html = renderToStaticMarkup(<Board overview={overview} />);
+  expect(html).toContain('>Shared · abcdefgh</button>');
+  expect(html).toContain('<option value="abcdefgh-1">Shared · abcdefgh</option>');
+  expect(html).toContain('<option value="ijklmnop-2" selected="">Shared · ijklmnop</option>');
+  expect(html).not.toContain('value="hidden"');
+  expect(html).not.toContain("Graph for Task");
+});
+
 it("hides completed specs without mutating the snapshot", () => {
   const overview = overviewWithGraph({ id: "1", name: "Alpha", status: "idle", blocked: false });
   overview.graphs.push({ id: "2", name: "Zulu", status: "running", blocked: false },
@@ -259,7 +274,7 @@ it("hides completed specs without mutating the snapshot", () => {
   expect(empty).not.toMatch(/filter|<table/);
   expect(html).not.toContain("Add Finished");
   expect(html).not.toContain("<details");
-  expect(html).toMatch(/<select aria-label="Graph for Active".*value="3" selected="">Beta.*Zulu.*Alpha.*<\/select><button[^>]*class="backlog-add"/);
+  expect(html).toMatch(/<select aria-label="Queue for Active".*value="q" selected="">Primary.*<\/select><button[^>]*class="backlog-add"/);
   expect(overview.graphs[0].name).toBe("Alpha");
 });
 
@@ -290,7 +305,7 @@ it.each(["idle", "running", "blocked", "pause_pending", "queued"])("gates named 
   expect(html).not.toContain('aria-label="Add Task"');
   overview.graphs = [];
   expect(render()).toMatch(/No graph bound.*<h2[^>]*>Backlog.*Expand Task/);
-  expect(render()).toMatch(/<select aria-label="Graph for Task" disabled="".*No graphs.*aria-disabled="true"/);
+  expect(render()).toMatch(/<select aria-label="Queue for Task".*Primary.*class="backlog-add".*aria-disabled="false"/);
 });
 
 it("FIX-18: Queue StatusPill keeps completed/paused/blocked labels (never coerce to failed)", () => {

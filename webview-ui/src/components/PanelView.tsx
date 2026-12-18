@@ -190,7 +190,7 @@ function ProjectPanel({
 
       <section className={tab === "dashboard" ? "workspace-body ops-body" : "workspace-body"}>
         {tab === "dashboard" ? (
-          <OpsBoard key={overview.projectHash}
+          <OpsBoard actions={actions} key={overview.projectHash}
             backlog={backlog}
             overview={overview}
             update={update}

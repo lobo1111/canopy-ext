@@ -68,83 +68,56 @@ export function useSpecActions(
   return actions;
 }
 
-export function dashboardQueue(overview: ProjectOverviewSnapshot, update?: QueueUpdate, change?: (request: QueueRequest) => void) {
-  const queue = selectedQueue(overview);
-  const pending = update?.pending && update.projectHash === overview.projectHash && update.queueId === queue?.id;
-  const ids = new Set(overview.members?.map(member => member.id));
-  const reason = overview.status === "offline" ? "Canopy daemon unreachable. Use Refresh to retry."
-    : !queue ? "No queue available."
-    : overview.graphsUnavailable ? "Queue bindings unavailable. Refresh to retry."
-    : !overview.members || overview.queueError ? "Queue membership unavailable. Refresh to retry."
-    : pending || overview.clearingId ? "Updating queue…" : undefined;
-
-  return (id: string, actions: SpecActions) => {
-    const entry = actions.get(id);
-    const adding = update?.action === "add" && update.queueId === queue?.id &&
-      update.projectHash === overview.projectHash && update.specId === id;
-    const waiting = entry && !entry.result;
-    const confirmed = entry?.result?.ok && entry.action === "queue" && entry.queueId === queue?.id
-      && entry.members === overview.members;
-    const queued = ids.has(id) || confirmed;
-    const disabled = reason ?? (waiting ? "Spec action in progress." : queued ? "Already queued." : undefined);
-    return {
-      error: adding ? update.error : undefined,
-      pending: !!(adding && pending),
-      label: (adding && pending) || waiting && entry.action === "queue" ? "Queueing…" : queued ? "Queued" : "Add",
-      destination: queue?.name,
-      hint: disabled ?? `Add to ${queue?.name || "Queue"}`,
-      disabled: !!disabled,
-      result: entry?.fromReader || (entry?.result?.ok && !confirmed) ? undefined : entry?.result,
-      add() {
-        if (disabled || !queue) return;
-        const request: QueueRequest = { action: "add", specId: id, projectHash: overview.projectHash,
-          queueId: queue.id, requestId: crypto.randomUUID(), beforeSpecId: null, expected: overview.members!.map(m => m.id) };
-        if (change) change(request);
-        else postMessage({ type: "changeQueue", change: request });
-      },
-    };
-  };
+export function queueLabel(queues: ProjectOverviewSnapshot["queues"], queue: ProjectOverviewSnapshot["queues"][number]) {
+  const name = queue.name || "Queue";
+  return queues.some(other => other.id !== queue.id && (other.name || "Queue") === name)
+    ? name + " · " + queue.id.slice(0, 8) : name;
 }
 
-// The reader and drag target the selected tab. Only the embedded Add targets a graph.
-export function graphQueue(overview: ProjectOverviewSnapshot, update?: QueueUpdate) {
+export function dashboardQueue(overview: ProjectOverviewSnapshot, update?: QueueUpdate, change?: (request: QueueRequest) => void) {
   const tab = selectedQueue(overview);
-  const memberships = new Map(Object.entries(overview.otherQueueMemberIds ?? {})
-    .map(([id, ids]) => [id, new Set(ids)] as const));
-  if (tab && overview.members && !overview.queueError) {
-    memberships.set(tab.id, new Set(overview.members.map(member => member.id)));
-  }
-  return (id: string, actions: SpecActions, graph?: SpecRunGraphOption) => {
-    const queueId = graph?.queueId;
-    const destination = graph?.queueName || overview.queues.find(q => q.id === queueId)?.name;
-    const ids = queueId ? memberships.get(queueId) : undefined;
-    const entry = actions.get(id);
-    const waiting = entry && !entry.result;
-    const matching = entry && entry.queueId === queueId;
-    const members = queueId === tab?.id ? overview.members : queueId && overview.otherQueueMemberIds?.[queueId];
-    const confirmed = matching && entry.action === "queue" && entry.result?.ok && entry.members === members;
-    const queued = ids?.has(id) || confirmed;
-    const updating = update?.projectHash === overview.projectHash && update.pending &&
-      (update.queueId === queueId || update.specId === id);
+  const pending = update?.pending && update.projectHash === overview.projectHash;
+  const destinations = new Map(overview.queues.map(queue => {
+    const active = queue.id === tab?.id;
+    const members = active ? overview.members : overview.otherQueueMemberIds?.[queue.id];
+    const expected = active ? overview.members?.map(member => member.id) : overview.otherQueueMemberIds?.[queue.id];
+    return [queue.id, { members, expected, ids: new Set(expected), label: queueLabel(overview.queues, queue) }];
+  }));
+
+  return (id: string, actions: SpecActions, queueId = tab?.id) => {
+    const queue = queueId ? destinations.get(queueId) : undefined;
     const reason = overview.status === "offline" ? "Canopy daemon unreachable. Use Refresh to retry."
+      : !queue ? "No visible queues. Create a queue to add specs."
       : overview.graphsUnavailable ? "Queue bindings unavailable. Refresh to retry."
-      : !graph ? "No graphs available."
-      : !queueId ? "No queue bound to this graph."
-      : !ids ? "Queue membership unavailable. Refresh to retry."
-      : updating || overview.clearingId ? "Updating queue…"
-      : waiting ? "Spec action in progress."
-      : queued ? "Already queued." : undefined;
+      : !queue.expected || overview.queueError ? "Queue membership unavailable. Refresh to retry."
+      : pending || overview.clearingId ? "Updating queue…" : undefined;
+    const entry = actions.get(id);
+    const adding = update?.action === "add" && update.queueId === queueId &&
+      update.projectHash === overview.projectHash && update.specId === id;
+    const waiting = entry && !entry.result;
+    const confirmed = entry?.result?.ok && entry.action === "queue" && entry.queueId === queueId
+      && entry.members === queue?.members;
+    const queued = queue?.ids.has(id) || confirmed;
+    const disabled = reason ?? (waiting ? "Spec action in progress." : queued ? `Already queued in ${queue?.label}` : undefined);
     return {
-      destination,
-      error: update?.projectHash === overview.projectHash && update.action === "add" &&
-        update.specId === id && update.queueId === queueId ? update.error : undefined,
-      hint: reason ?? `Add to ${destination || "Queue"}`,
-      disabled: !!reason,
-      label: waiting && matching && entry.action === "queue" ? "Queueing…" : queued ? "Queued" : "Add",
-      result: matching && entry.graphId === graph?.id && !entry.fromReader && (!entry.result?.ok || confirmed)
-        ? entry.result : undefined,
+      queued,
+      draggable: !reason && !waiting,
+      error: adding && update.error ? queue?.label + " — " + update.error : undefined,
+      success: adding && !pending && !update.error ? "Added to " + queue?.label : undefined,
+      adding: adding && pending,
+      pending: !!(pending && update.specId === id),
+      label: (adding && pending) || waiting && entry.action === "queue" ? "Queueing…" : queued ? "Queued" : "Add",
+      destination: queue?.label,
+      hint: disabled ?? `Add to ${queue?.label || "Queue"}`,
+      disabled: !!disabled,
+      result: entry?.queueId !== queueId || entry?.fromReader || (entry?.result?.ok && !confirmed) ? undefined : entry?.result,
       add() {
-        if (!reason) actions.submit(id, "queue", graph);
+        if (disabled || !queue?.expected || !queueId) return;
+        const request: QueueRequest = { action: "add", specId: id, projectHash: overview.projectHash,
+          queueId, requestId: crypto.randomUUID(), beforeSpecId: null, expected: queue.expected };
+        if (change) change(request);
+        else postMessage({ type: "changeQueue", change: request });
+        return request.requestId;
       },
     };
   };

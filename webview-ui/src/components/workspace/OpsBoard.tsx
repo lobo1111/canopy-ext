@@ -1,6 +1,7 @@
 import { Icon } from "./OpsIcon";
 import { canMoveToGap, dropIntent } from "@shared/queueDrop";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { dashboardQueue, type SpecActions } from "./specActions";
 import { QueueTabs } from "./QueueTabs";
 import { selectedQueue, queueProcessor, queueRemovalBlockReason, processorBusy, effectiveGraphStatus, isTerminalSpec, type CleanupRetry, type ProjectOverviewSnapshot,
   type QueueRequest, type QueueUpdate } from "@shared/protocol";
@@ -18,6 +19,7 @@ export function queueDropTarget(x: number, cards: readonly Pick<DOMRect, "left" 
 }
 
 interface Props {
+  actions?: SpecActions;
   backlog: React.ReactNode;
   overview: ProjectOverviewSnapshot;
   update?: QueueUpdate;
@@ -26,7 +28,7 @@ interface Props {
   preferredId?: string;
 }
 
-export function OpsBoard({ backlog, overview, update, onChange, onRetry, preferredId }: Props) {
+export function OpsBoard({ actions, backlog, overview, update, onChange, onRetry, preferredId }: Props) {
   const { projectHash, graphs, members: confirmed, queueError } = overview;
   const queue = selectedQueue(overview);
   const [switching, setSwitching] = useState(false);
@@ -34,7 +36,7 @@ export function OpsBoard({ backlog, overview, update, onChange, onRetry, preferr
   const offline = overview.status === "offline";
   const result = update && update.projectHash === projectHash && update.queueId === queue?.id
     ? update : undefined;
-  const busy = Boolean(switching || result?.pending || overview.clearingId);
+  const busy = Boolean(switching || (update?.projectHash === projectHash && update.pending) || overview.clearingId);
   const rawIds = members?.map(m => m.id) ?? [];
   const active = members?.filter(m => !isTerminalSpec(m.status));
   const codes = new Map(overview.specs.map(spec => [spec.id, spec.code]));
@@ -50,6 +52,9 @@ export function OpsBoard({ backlog, overview, update, onChange, onRetry, preferr
   const ids = active?.map(m => m.id) ?? [];
   const controlOrigin = useRef(false);
   const drag = useRef<{ source: MoveSource; snapshot: ProjectOverviewSnapshot }>();
+  const backlogControl = useRef(false);
+  const [hoverTab, setHoverTab] = useState<string>();
+  const append = useMemo(() => dashboardQueue(overview, update, onChange), [overview, update, onChange]);
   const [marker, setMarker] = useState<string>();
   const position = result?.specId ? ids.indexOf(result.specId) : -1;
 
@@ -93,6 +98,7 @@ export function OpsBoard({ backlog, overview, update, onChange, onRetry, preferr
 
   function clear() {
     drag.current = undefined;
+    setHoverTab(undefined);
     setMarker(undefined);
   }
 
@@ -135,12 +141,15 @@ export function OpsBoard({ backlog, overview, update, onChange, onRetry, preferr
     clear();
   }, [overview, writable]);
 
-  return <div className="ops-board" onClickCapture={event => {
+  return <div className="ops-board" onMouseDownCapture={event => {
+    backlogControl.current = !!(event.target as Element).closest(".backlog-tab :is(select, button)");
+  }} onClickCapture={event => {
     if (switching && (event.target as Element).closest(".backlog-tab")) event.stopPropagation();
   }} onDragEnd={clear} onDragStart={event => {
     const row = (event.target as Element).closest<HTMLElement>("tr[draggable=true]");
     const specId = row?.dataset.spec;
-    if (!specId || !writable) return;
+    if (!specId) return;
+    if (!writable || backlogControl.current || (event.target as Element).closest("select, button")) return event.preventDefault();
     event.dataTransfer.effectAllowed = "copy";
     event.dataTransfer.setData("application/x-canopy-spec", specId);
     drag.current = { source: { action: "add", specId }, snapshot: overview };
@@ -175,7 +184,19 @@ export function OpsBoard({ backlog, overview, update, onChange, onRetry, preferr
             }}><Icon name={action}/></button>;
         })}
       </div>}>
-        <QueueTabs overview={overview} busy={busy} onPending={setSwitching}/>
+        <QueueTabs overview={overview} busy={busy} onPending={setSwitching} update={update}
+          hoverTab={hoverTab} onHover={setHoverTab} dropTarget={(event, queueId, drop) => {
+            const current = drag.current;
+            if (!actions || !writable || current?.snapshot !== overview || current.source.action !== "add" ||
+                !event.dataTransfer.types.includes("application/x-canopy-spec") ||
+                (drop && event.dataTransfer.getData("application/x-canopy-spec") !== current.source.specId)) return;
+            const target = append(current.source.specId, actions, queueId);
+            if (target.disabled && !target.queued) return;
+            event.preventDefault();
+            if (drop) clear();
+            else setHoverTab(queueId);
+            return target;
+          }}/>
         <div className="queue-notices">
           {result?.error && result.action && result.action !== "remove" && result.action !== "add" && <div role="alert">{result.error}</div>}
           {offline && <div role="alert">Canopy daemon unreachable. Use Refresh to retry.

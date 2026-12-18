@@ -173,8 +173,12 @@ export function App() {
         // A replacement queue must not inherit the previous queue's lock or late replies.
         if (message.overview.queues.length || (!message.overview.queueError && message.overview.status !== "offline")) {
           const queueId = selectedQueue(message.overview)?.id;
-          if (pending.current?.queueId !== queueId) pending.current = undefined;
-          setUpdate(old => old?.queueId === queueId ? old : undefined);
+          const request = pending.current;
+          const visibleAppend = request?.action === "add" && request.beforeSpecId === null &&
+            message.overview.queues.some(q => q.id === request.queueId);
+          if (!visibleAppend && request?.queueId !== queueId) pending.current = undefined;
+          setUpdate(old => old?.queueId === queueId || (visibleAppend && old?.requestId === request.requestId)
+            ? old : undefined);
         }
         setFailure(undefined);
         setOverview(old => retainConfirmed(old, message.overview));

@@ -274,7 +274,7 @@ export interface ProjectOverviewSnapshot {
   graphsUnavailable?: boolean;
   queueError?: string;
   members?: QueueMember[];
-  /** Other bound queues. Missing entries mean membership is unknown. */
+  /** Other visible queues and explicit graph bindings. Missing entries mean membership is unknown. */
   otherQueueMemberIds?: Record<string, string[]>;
   clearingId?: string;
   removalFailures?: { id: string; error: string; attempt: number }[];

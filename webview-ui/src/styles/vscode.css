@@ -1988,7 +1988,16 @@ select optgroup {
 .backlog-add[aria-disabled="false"]:hover { background: var(--vscode-button-secondaryHoverBackground); }
 .backlog-name select { min-width: 0; width: 100%; }
 .backlog-name > :is([role="status"], [role="alert"]) { grid-column: 1 / -1; }
-.backlog-add:not(:hover):not(:focus) + .backlog-hint { visibility: hidden; }
+.backlog-name:not(:focus-within):not(:hover) .backlog-hint:not([data-empty]) { visibility: hidden; }
+.backlog-name :is(select, button):focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.ops-board .project-queues .queue-chrome [role="tab"].drop-target[aria-selected] {
+  background: var(--vscode-list-dropBackground, var(--canopy-input-bg));
+  box-shadow: inset 0 0 0 1px var(--vscode-focusBorder);
+}
+@media (max-width: 760px) {
+  .backlog-name { grid-template-columns: minmax(0, 1fr) min(40%, 14rem) auto; }
+  .backlog-hint { grid-column: 1 / -1; }
+}
 
 .project-queues { min-width: 0; flex: none; }
 .queue-chrome {

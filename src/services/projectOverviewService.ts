@@ -83,7 +83,11 @@ export class ProjectOverviewService {
   }
 
   private async applyChange(change: QueueRequest, committed: () => void): Promise<void> {
-    const snapshot = await this.getOverview(change.projectHash);
+    const append = change.action === "add" && change.beforeSpecId === null;
+    const snapshot = await this.getOverview(change.projectHash, append ? change.queueId : undefined);
+    if (append && snapshot?.selectedQueueId !== change.queueId) {
+      throw new Error("Queue unavailable. Refresh and try again.");
+    }
     if (!snapshot) throw new Error("Project unavailable");
     if (change.action === "add" || change.action === "move" || change.action === "remove") {
       return applyQueueChange(this.client, snapshot, change, committed);
@@ -277,9 +281,11 @@ export class ProjectOverviewService {
     }
 
     const otherQueueMemberIds: Record<string, string[]> = Object.create(null);
-    const targets = [...new Set(overviewGraphs.flatMap(graph =>
-      graph.queueId && !graph.queueIdInferred && graph.queueId !== selectedQueueId && bindings.has(graph.queueId)
-        ? [graph.queueId] : []))];
+    const destinations = new Set(overviewQueues.map(queue => queue.id));
+    for (const graph of overviewGraphs) {
+      if (graph.queueId && !graph.queueIdInferred && bindings.has(graph.queueId)) destinations.add(graph.queueId);
+    }
+    const targets = [...destinations].filter(id => id !== selectedQueueId);
     // Limit concurrent reads even on projects with many independent processors.
     await Promise.all(Array.from({ length: Math.min(4, targets.length) }, async () => {
       for (let id = targets.pop(); id; id = targets.pop()) {

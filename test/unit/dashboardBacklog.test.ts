@@ -25,6 +25,7 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
       stdin: { resolveDir: resolve("webview-ui/src"), loader: "tsx", contents: `
         import { createRoot } from "react-dom/client";
         import { flushSync } from "react-dom";
+        import { App } from "./App";
         import { PanelView } from "./components/PanelView";
         import "./styles/vscode.css";
 
@@ -53,42 +54,43 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
         }
         snapshot.graphs.unshift({...graph,id:"other",name:"Other",queueId:"hidden",queueName:"Hidden"},
           {...graph,id:"none",name:"Unbound",queueId:undefined});
+        snapshot.queues.push({id:"b", name:"Beta"});
         snapshot.otherQueueMemberIds = {hidden:[]};
         render();
-        const add = find('[aria-label="Add Zulu to queue"]');
-        let picker = find('[aria-label="Graph for Zulu"]');
+        const add = find('[aria-label="Add Zulu to queue Queue"]');
+        let picker = find('[aria-label="Queue for Zulu"]');
         const choose = id => {
           picker.value = id;
           flushSync(() => picker.dispatchEvent(new Event("change",{bubbles:true})));
         };
-        const submissions = () => window.posts.filter(m => m.type === "queueSpec");
+        const submissions = () => moves.filter(m => m.action === "add");
         function respond(ok) {
-          flushSync(() => window.dispatchEvent(new MessageEvent("message",{data:{
-            ...submissions().at(-1),type:"specActionResult",action:"queue",ok,message:ok?"Queued":"Refused"
-          }})));
+          update = { ...submissions().at(-1), pending:false, error:ok ? undefined : "Refused" };
+          render();
         }
-        check(picker.nextElementSibling === add && picker.value === "g", "ordered default");
-        choose("none");
+        check(picker.nextElementSibling === add && picker.value === graph.queueId && picker.options.length === 2, "queue default");
+        choose("b");
         click(add);
         check(!submissions().length && add.ariaDisabled === "true" &&
-          document.getElementById(add.getAttribute("aria-describedby")).textContent.includes("No queue"),"unbound");
-        choose("other");
+          document.getElementById(add.getAttribute("aria-describedby")).textContent.includes("Refresh"), "unknown");
+        snapshot.otherQueueMemberIds.b = [];
+        render();
         click(add);
         render();
         click(add);
-        check(submissions().length === 1 && submissions()[0].graphId === "other" &&
-          submissions()[0].queueId === "hidden" && submissions()[0].specId === "z" &&
+        check(submissions().length === 1 && !submissions()[0].graphId && picker.disabled &&
+          submissions()[0].queueId === "b" && submissions()[0].specId === "z" &&
           submissions()[0].projectHash === "p" && !find("[role=region]") && add.textContent === "Queueing…" &&
-          find('[aria-label="Graph for Alpha"]').value === "g", "row add");
-        choose("g");
-        click(add);
-        check(submissions().length === 1, "pending across choices");
+          find('[aria-label="Queue for Alpha"]').value === graph.queueId, "row add");
         respond(false);
-        check(!find(".backlog-name [role=alert]"), "late failure scoped");
+        check(find(".backlog-name [role=alert]").textContent.includes("Beta — Refused"), "target failure");
+        choose(graph.queueId);
+        check(!find(".backlog-name [role=alert]"), "failure scoped");
         click(add);
-        check(submissions().length === 2 && submissions()[1].graphId === "g" &&
-          submissions()[1].queueId === graph.queueId && !moves.length, "default queue");
+        check(submissions().length === 2 && !submissions()[1].graphId &&
+          submissions()[1].queueId === graph.queueId, "default queue");
         respond(true);
+        moves.length = 0;
         const original = snapshot.members;
         snapshot.members = [...original, snapshot.specs[0]];
         render();
@@ -107,16 +109,16 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
         setTimeout(() => {
           render();
           check(!find("[role=region]"), "selection restored after completion");
-          picker = find('[aria-label="Graph for Zulu"]');
-          choose("other");
-          check(picker.value === "other", "selection before remount");
+          picker = find('[aria-label="Queue for Zulu"]');
+          choose("b");
+          check(picker.value === "b", "selection before remount");
           click(find("#workspace-backlog"));
           check(find('[aria-sort=ascending]') && document.querySelectorAll(".backlog-disclosure").length === 3 && find("input[type=search]"), "sort or filters");
           click(find("#workspace-dashboard"));
-          check(find('[aria-label="Graph for Zulu"]').value === "g", "reset on remount");
+          check(find('[aria-label="Queue for Zulu"]').value === graph.queueId, "reset on remount");
           click(find('[aria-label="Expand Zulu"]'));
           render(snapshot.specs.slice(1));
-          setTimeout(() => {
+          setTimeout(async () => {
             check(document.activeElement === find(".backlog-tab h2") &&
               document.body.textContent.includes("Spec unavailable: z"), "missing row focus");
             const strip = find(".queue-strip");
@@ -136,7 +138,7 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             const select = find(".backlog-detail select");
             select.value = "alternate";
             flushSync(() => select.dispatchEvent(new Event("change", { bubbles:true })));
-            const rowAdd = find('.backlog-add[aria-label="Add Alpha to queue"]');
+            const rowAdd = find('.backlog-add[aria-label="Add Alpha to queue Queue"]');
             const readerAdd = find(".backlog-detail button.secondary");
             click(rowAdd);
             render();
@@ -145,14 +147,14 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             respond(false);
             render();
             check(document.activeElement === rowAdd && !readerAdd.disabled &&
-              find('.backlog-name [role="alert"]').textContent === "Refused" &&
+              find('.backlog-name [role="alert"]').textContent === "Queue — Refused" &&
               !find('.backlog-detail [role="alert"]'), "row error routing");
             flushSync(() => readerAdd.click());
             render();
             check(moves.at(-1).queueId === graph.queueId && !moves.at(-1).graphId && rowAdd.ariaDisabled === "true",
               "reader uses Dashboard queue despite alternate graph");
             update = undefined;
-            snapshot.queues.push({id:"b", name:"Beta"});
+
             render();
             const tabs = document.querySelectorAll(".project-queues [role=tab]");
             const count = window.posts.length;
@@ -180,6 +182,44 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             check(!find(".queue-strip"), "late response");
             reply(request, "Refused");
             check(find(".queue-strip") && find(".project-queues [role=alert]"), "restore failed selection");
+            const row = rowAdd.closest("tr");
+            async function dropRow(target, x = 9999) {
+              const dataTransfer = new DataTransfer();
+              const send = (node,type) => flushSync(() => node.dispatchEvent(new DragEvent(type,
+                {bubbles:true, cancelable:true, dataTransfer, clientX:x})));
+              send(row, "dragstart");
+              send(target, "dragover");
+              if (target === tabs[1]) {
+                for (let i = 0; i < 10 && !target.classList.contains("drop-target"); i++) {
+                  await new Promise(resolve => setTimeout(resolve, 20));
+                }
+                check(target.classList.contains("drop-target"), "tab highlight");
+              }
+              send(target, "drop");
+            }
+            await dropRow(find(".queue-strip"), find("[data-position]").getBoundingClientRect().right - 2);
+            check(moves.at(-1).beforeSpecId === "Last" && moves.at(-1).queueId === graph.queueId, "strip gap");
+            update = undefined;
+            render();
+            const beforeDrop = window.posts.length;
+            await dropRow(tabs[1]);
+            render();
+            check(moves.at(-1).queueId === "b" && moves.at(-1).beforeSpecId === null &&
+              window.posts.length === beforeDrop, "append before select");
+            respond(false);
+            check(window.posts.length === beforeDrop && tabs[0].ariaSelected === "true", "failed drop");
+            await dropRow(tabs[1]);
+            render();
+            respond(true);
+            check(window.posts.length === beforeDrop + 1 && window.posts.at(-1).request.queueId === "b",
+              "select once after drop");
+            for (let i = 0; i < 10 && !find(".project-queues").textContent.includes("Added to Beta"); i++) {
+              await new Promise(resolve => setTimeout(resolve, 20));
+            }
+            const afterAppend = moves.length;
+            reply(window.posts.at(-1).request, "Selection refused");
+            check(moves.length === afterAppend && find(".project-queues").textContent.includes("Added to Beta") &&
+              find(".project-queues [role=alert]").textContent.includes("Selection refused"), "selection failure after append " + find(".project-queues").textContent);
             click(tabs[1]);
             snapshot.selectedQueueId = "b";
             snapshot.otherQueueMemberIds[graph.queueId] = [];
@@ -187,15 +227,15 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             render();
             reply(window.posts.at(-1).request);
             check(!find("[data-position]") && find(".queue-strip") && tabs[1].ariaSelected === "true", "B empty");
-            const alpha = find('.backlog-add[aria-label="Add Alpha to queue"]');
+            const alpha = find('.backlog-add[aria-label="Add Alpha to queue Beta"]');
             alpha.closest("tr").dispatchEvent(drag("dragstart"));
             find(".queue-strip").dispatchEvent(drag("drop"));
             check(moves.at(-1).queueId === "b" && moves.at(-1).specId === "a" && !moves.at(-1).expected.length, "drop to B");
             update = undefined;
             render();
             click(alpha);
-            check(submissions().at(-1).queueId === graph.queueId && submissions().at(-1).graphId === "g" &&
-              tabs[1].ariaSelected === "true", "row independent of tab B");
+            check(submissions().at(-1).queueId === "b" && !submissions().at(-1).graphId &&
+              tabs[1].ariaSelected === "true", "row defaults to tab B");
             respond(true);
             update = undefined;
             render();
@@ -262,6 +302,40 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             reply(last);
             focusFrame();
             check(document.activeElement === createTool && !hideTool.isConnected, "last hide focus");
+            flushSync(() => root.render(<App />));
+            const message = data => flushSync(() => window.dispatchEvent(new MessageEvent("message",{data})));
+            const overview = { ...snapshot, queues:[{id:"a", name:"Same"}, {id:"b", name:"Same"}],
+              selectedQueueId:"a", otherQueueMemberIds:{b:[]} };
+            const refresh = () => message({type:"projectOverview", overview:{...overview}});
+            refresh();
+            picker = find('[aria-label="Queue for Zulu"]');
+            check(picker.options[1].text === "Same · b", "duplicate queue labels");
+            choose("b");
+            const button = picker.nextElementSibling;
+            click(button);
+            const change = window.posts.at(-1).change;
+            check(change.queueId === "b" && change.beforeSpecId === null && !change.graphId, "App destination");
+            overview.otherQueueMemberIds.b = ["z"];
+            refresh();
+            const result = patch => message({type:"queueResult", update:{...change,pending:false,...patch}});
+            result({requestId:"stale"});
+            result({queueId:"a"});
+            check(picker.disabled && button.textContent === "Queueing…", "pending across refresh and late replies");
+            result({});
+            check(!picker.disabled && button.textContent === "Queued" && document.activeElement === button &&
+              find(".project-queues [aria-selected=true]").textContent === "Same · a", "off-tab completion");
+            const previousPosts = window.posts.length;
+            const dataTransfer = new DataTransfer();
+            const fire = (node, type) => flushSync(() => node.dispatchEvent(new DragEvent(type, {bubbles:true,dataTransfer})));
+            const beta = find("#queue-tab-b");
+            fire(find(".backlog-disclosure").closest("tr"), "dragstart");
+            refresh();
+            fire(beta, "drop");
+            check(window.posts.length === previousPosts, "stale tab drag rejected");
+            fire(button.closest("tr"), "dragstart");
+            fire(beta, "drop");
+            check(window.posts.length === previousPosts + 1 && window.posts.at(-1).request.action === "select" &&
+              document.body.textContent.includes("Already queued in Same · b"), "duplicate selects without append");
             document.body.dataset.result = "passed";
           }, 50);
         }, 50);
@@ -271,7 +345,7 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
     });
     const file = resolve(dir, "index.html");
     writeFileSync(file, `<link rel="stylesheet" href="test.css"><main></main>
-      <script>window.posts = []; window.acquireVsCodeApi = () => ({postMessage: m => window.posts.push(m)}); window.onerror = msg => document.body.dataset.result ||= msg</script><script src="test.js"></script>`);
+      <script>window.onunhandledrejection = e => document.body.dataset.result ||= e.reason.message; window.posts = []; window.acquireVsCodeApi = () => ({postMessage: m => window.posts.push(m)}); window.onerror = msg => document.body.dataset.result ||= msg</script><script src="test.js"></script>`);
     const run = spawnSync("chromium", ["--headless", "--disable-gpu", "--no-first-run", "--no-sandbox",
       "--user-data-dir=" + resolve(dir, "profile"), "--virtual-time-budget=2000", "--dump-dom",
       pathToFileURL(file).href], { encoding: "utf8", timeout: 20000 });

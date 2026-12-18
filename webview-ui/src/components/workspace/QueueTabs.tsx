@@ -1,10 +1,16 @@
+import { queueLabel, type dashboardQueue } from "./specActions";
 import { useEffect, useRef, useState } from "react";
-import { hideQueueBlockReason, selectedQueue, type ProjectOverviewSnapshot, type ProjectQueueRequest } from "@shared/protocol";
+import { hideQueueBlockReason, selectedQueue, type ProjectOverviewSnapshot, type QueueUpdate, type ProjectQueueRequest } from "@shared/protocol";
 import { useExtensionMessage } from "../../hooks/useExtensionMessage";
 import { postMessage } from "../../vscodeApi";
 import { Icon } from "./OpsIcon";
 
-export function QueueTabs({ overview, busy, onPending }: {
+export function QueueTabs({ overview, busy, onPending, update, hoverTab, onHover, dropTarget }: {
+  update?: QueueUpdate;
+  hoverTab?: string;
+  onHover: (id?: string) => void;
+  dropTarget: (event: React.DragEvent, queueId: string, drop: boolean) =>
+    ReturnType<ReturnType<typeof dashboardQueue>> | undefined;
   overview: ProjectOverviewSnapshot;
   busy: boolean;
   onPending: (pending: boolean) => void;
@@ -17,6 +23,8 @@ export function QueueTabs({ overview, busy, onPending }: {
   const [notice, setNotice] = useState("");
   const [focus, setFocus] = useState(queue?.id);
   const pending = useRef<ProjectQueueRequest>();
+  const dropped = useRef<{ requestId: string; queueId: string; label: string }>();
+  const [dropNotice, setDropNotice] = useState("");
   const pendingName = useRef("");
   const root = useRef<HTMLDivElement>(null);
   const create = useRef<HTMLButtonElement>(null);
@@ -63,6 +71,26 @@ export function QueueTabs({ overview, busy, onPending }: {
     postMessage({ type: "projectQueue", request });
   }
 
+  useEffect(() => {
+    const target = dropped.current;
+    if (!target) return;
+    if (!queues.some(q => q.id === target.queueId)) {
+      dropped.current = undefined;
+      setDropNotice("");
+      return;
+    }
+    if (!update || update.requestId !== target.requestId || update.projectHash !== projectHash ||
+        update.queueId !== target.queueId || update.pending) return;
+    dropped.current = undefined;
+    if (update.error) {
+      setDropNotice("");
+      setError(target.label + " — " + update.error);
+      return;
+    }
+    setDropNotice("Added to " + target.label);
+    if (target.queueId !== queue?.id) send("select", target.queueId);
+  }, [update, queues, projectHash, queue?.id]);
+
   function cancel() {
     if (pending.current) return;
     (form === "create" ? create : hide).current?.focus();
@@ -76,14 +104,33 @@ export function QueueTabs({ overview, busy, onPending }: {
     <div className="queue-chrome">
       {!!queues.length && <div role="tablist" aria-label="Project queues">
         {queues.map((q, index) => {
-          const label = (q.name || "Queue") + (queues.some(other => other !== q && other.name === q.name)
-            ? " · " + q.id.slice(0, 8) : "");
+          const label = queueLabel(queues, q);
           return <button role="tab" id={"queue-tab-" + q.id} key={q.id} title={label}
+            className={hoverTab === q.id ? "drop-target" : undefined}
+            onDragOver={event => dropTarget(event, q.id, false)}
+            onDragLeave={() => onHover(undefined)}
+            onDrop={event => {
+              const target = dropTarget(event, q.id, true);
+              if (!target) return;
+              setError("");
+              setNotice("");
+              if (target.queued) {
+                setDropNotice(target.hint);
+                if (q.id !== queue?.id) send("select", q.id);
+                return;
+              }
+              const requestId = target.add();
+              if (requestId) {
+                dropped.current = { requestId, queueId: q.id, label };
+                setDropNotice("Adding to " + label + "…");
+              }
+            }}
             aria-controls="queue-panel" aria-selected={q.id === queue?.id} aria-disabled={disabled}
             tabIndex={q.id === focus ? 0 : -1} onFocus={() => setFocus(q.id)}
             onClick={() => {
               if (disabled || q.id === queue?.id) return;
               setForm(undefined);
+              setDropNotice("");
               send("select", q.id);
             }} onKeyDown={event => {
               const next = ({ ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: queues.length - 1 } as Record<string, number>)[event.key];
@@ -98,11 +145,11 @@ export function QueueTabs({ overview, busy, onPending }: {
       <div className="queue-tools">
         <button type="button" className="ops-icon" ref={create} title="Create queue" aria-label="Create queue"
           disabled={disabled} aria-disabled={disabled}
-          onClick={() => { setError(""); setForm("create"); }}><Icon name="plus"/></button>
+          onClick={() => { setError(""); setDropNotice(""); setForm("create"); }}><Icon name="plus"/></button>
         {queue && <button type="button" className="ops-icon" ref={hide} title="Hide queue" aria-label="Hide queue"
           disabled={disabled || !!blocked} aria-disabled={disabled || !!blocked}
           aria-describedby={blocked ? "hide-reason" : undefined}
-          onClick={() => { setError(""); setForm("hide"); }}><Icon name="eyeOff"/></button>}
+          onClick={() => { setError(""); setDropNotice(""); setForm("hide"); }}><Icon name="eyeOff"/></button>}
       </div>
     </div>
     {queue && blocked && <div id="hide-reason" className="muted">{blocked}</div>}
@@ -129,6 +176,7 @@ export function QueueTabs({ overview, busy, onPending }: {
         postMessage({ type: "refreshOverview", projectHash });
       }}>Refresh</button>}
     </div>}
+    <div role="status">{dropNotice}</div>
     <div role="status">{notice}</div>
   </div>;
 }
