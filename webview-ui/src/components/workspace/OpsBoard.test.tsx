@@ -1,10 +1,11 @@
 import { ProjectOverview } from "../ProjectOverview";
 import { queueProcessor, queueRemovalBlockReason } from "@shared/protocol";
 import { BacklogTab } from "./BacklogTab";
-import { GraphTab } from "./GraphTab";
+import { moveTabFocus } from "./tabNavigation";
+import { GraphTab, graphTabStop } from "./GraphTab";
 import { PanelView } from "../PanelView";
 import { retainConfirmed } from "../../App";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ProjectOverviewSnapshot } from "@shared/protocol";
 import { OpsBoard, queueDropTarget } from "./OpsBoard";
@@ -443,13 +444,15 @@ it("keeps five views and reports missing execution graphs without falling back t
     "dashboard", "backlog", "graph", "knowledge", "events",
   ]);
   const focus = { projectHash: "hash", graphId: "other", executionId: "old", attemptIds: ["a"] };
-  const render = () => renderToStaticMarkup(<GraphTab overview={overview} focus={focus} />);
+  const render = () => renderToStaticMarkup(<GraphTab overview={overview} graphId="g" focus={focus} />);
+  expect(render()).toMatch(/aria-selected="true"[^>]*>Other<\/button>/);
   expect(render()).toContain("Other · Pinned · old");
   expect(render()).toContain("Return to live processor");
   focus.executionId = "";
   expect(render()).toContain("Other · Execution unknown");
   expect(render()).not.toContain("Pinned · old");
   focus.projectHash = "different";
+  expect(render()).toMatch(/aria-selected="true"[^>]*>Build<\/button>/);
   expect(render()).not.toContain("Return to live processor");
   focus.projectHash = "hash";
   overview.graphs.pop();
@@ -465,11 +468,60 @@ it("orders all graphs and selects the processor independently of row defaults", 
   const overview = overviewWithGraph({ id: "idle", name: "Build", status: "idle", blocked: false });
   overview.graphs.push({ id: "live", name: "Other", status: "running", blocked: false });
   const render = (graphId?: string) => renderToStaticMarkup(<GraphTab overview={overview} graphId={graphId} />);
-  expect(render()).toMatch(/Project graph.*value="live".*value="idle" selected.*Run progress.*Build/);
-  expect(render("live")).toMatch(/value="live" selected.*Run progress.*Other/);
-  expect(render("gone")).toContain("Graph unavailable · gone");
+  overview.graphs.push({ id: "blocked", name: "Alpha", status: "idle", blocked: true });
+  const html = render();
+  expect(html).toContain('role="tablist" aria-label="Project graphs"');
+  expect(html).not.toContain("<select");
+  const strip = (markup: string) => markup.split('role="tabpanel"')[0];
+  expect([...strip(html).matchAll(/role="tab"[^>]*>([^<]+)/g)].map(m => m[1])).toEqual(["Alpha", "Other", "Build"]);
+  expect(strip(html)).toMatch(/aria-selected="true"[^>]*tabindex="0">Build/i);
+  expect(html).toMatch(/Run progress.*Build/);
+  expect(strip(render("live"))).toMatch(/aria-selected="true"[^>]*>Other/);
+  expect(render("live")).toMatch(/Run progress.*Other/);
+  const missing = render("gone");
+  expect(strip(missing)).not.toContain('aria-selected="true"');
+  expect(strip(missing)).toMatch(/tabindex="0">Alpha/i);
+  expect(missing).toContain("Graph unavailable · gone");
+  overview.graphs[1].queueId = "q";
+  expect(strip(renderToStaticMarkup(<GraphTab overview={overview} preferredId="idle" />)))
+    .toMatch(/aria-selected="true"[^>]*>Build/);
+  overview.queues = [];
+  expect(strip(render())).toMatch(/aria-selected="true"[^>]*>Alpha/);
+});
+
+it("keeps unavailable graphs out of the strip even with stale graph data", () => {
+  const overview = overviewWithGraph({ id: "g", name: "Build", status: "idle", blocked: false });
+  const render = () => renderToStaticMarkup(<GraphTab overview={overview} />);
+  overview.graphsUnavailable = true;
+  expect(render()).toMatch(/aria-label="Project graphs"><\/div>.*Retry.*role="alert" title="Graphs unavailable"/);
+  overview.status = "offline";
+  expect(render()).toMatch(/aria-label="Project graphs"><\/div>.*role="alert" title="Offline"/);
+  overview.status = "active";
+  overview.graphsUnavailable = false;
   overview.graphs = [];
-  expect(render()).toContain("No project graphs");
+  expect(render()).toMatch(/No graphs.*No project graphs/);
+});
+
+it("keeps the graph tab stop by ID across reorder and recovers after removal", () => {
+  const graphs = ["a", "b", "c"].map(id => ({ id, name: id, status: "idle", blocked: false }));
+  expect(graphTabStop(graphs.reverse(), "a", "b")).toBe("b");
+  graphs.splice(1, 1);
+  expect(graphTabStop(graphs, "a", "b")).toBe("a");
+  expect(graphTabStop(graphs, undefined, "b")).toBe("c");
+});
+
+it.each([
+  ["ArrowLeft", 0, 2], ["ArrowRight", 2, 0], ["Home", 1, 0], ["End", 1, 2],
+  ["Enter", 1, -1], [" ", 1, -1], ["Tab", 1, -1],
+] as const)("moves tab focus without activating on %s", (key, index, next) => {
+  const children = Array.from({ length: 3 }, () => ({ focus: vi.fn(), scrollIntoView: vi.fn() }));
+  const preventDefault = vi.fn();
+  moveTabFocus({ key, preventDefault, currentTarget: { parentElement: { children } } } as unknown as React.KeyboardEvent<HTMLButtonElement>, index);
+  expect(preventDefault).toHaveBeenCalledTimes(next < 0 ? 0 : 1);
+  children.forEach((tab, i) => {
+    expect(tab.focus).toHaveBeenCalledTimes(i === next ? 1 : 0);
+    expect(tab.scrollIntoView).toHaveBeenCalledTimes(i === next ? 1 : 0);
+  });
 });
 
 it("renders an expanded pending spec with loading and retry states inside Backlog", () => {

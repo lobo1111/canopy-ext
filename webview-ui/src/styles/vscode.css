@@ -1689,7 +1689,6 @@ select optgroup {
   cursor: pointer;
 }
 .ops-board .ops-icon[aria-disabled=false]:hover { background: var(--canopy-list-hover); }
-.graph-tab select, .graph-tab option,
 .ops-board select, .ops-board option {
   background: var(--vscode-dropdown-background, var(--canopy-input-bg));
   color: var(--vscode-dropdown-foreground, var(--canopy-fg));
@@ -1849,7 +1848,7 @@ select optgroup {
 .queues-tab [role=alert] { color: var(--vscode-errorForeground); }
 .queues-tab [aria-disabled=true] { opacity: 0.6; cursor: default; }
 
-.graph-tab select { max-width: 80%; padding: 4px; font: inherit; }
+.graph-tab { min-width: 0; }
 .graph-tab .run-progress { margin-top: 12px; }
 .spec-link {
   border: none;
@@ -2007,8 +2006,9 @@ select optgroup {
   border-bottom: 1px solid var(--canopy-border);
 }
 .queue-tools { display: flex; flex: none; margin-left: auto; }
-.project-queues [role=tablist] { display: flex; min-width: 0; overflow-x: auto; }
-.project-queues [role=tab] {
+.project-queues [role=tablist], .graph-tabs { display: flex; flex-wrap: nowrap; min-width: 0; overflow-x: auto; }
+.project-queues [role=tab],
+.graph-tabs > [role=tab] {
   flex: none;
   white-space: nowrap;
   padding: 6px 10px;
@@ -2019,16 +2019,18 @@ select optgroup {
   border-bottom: 2px solid transparent;
   cursor: pointer;
 }
-.project-queues [role=tab][aria-selected=false][aria-disabled=false]:hover {
+.project-queues [role=tab][aria-selected=false][aria-disabled=false]:hover,
+.graph-tabs > [role=tab][aria-selected=false][aria-disabled=false]:hover {
   background: var(--vscode-tab-hoverBackground, var(--canopy-list-hover));
 }
-.project-queues [role=tab][aria-selected=true] {
+.project-queues [role=tab][aria-selected=true],
+.graph-tabs > [role=tab][aria-selected=true] {
   background: var(--vscode-tab-activeBackground, var(--canopy-bg));
   color: var(--vscode-tab-activeForeground, var(--canopy-fg));
   font-weight: 600;
   border-bottom-color: var(--vscode-focusBorder, var(--vscode-tab-activeBorder, currentColor));
 }
-.queue-chrome button:focus-visible { outline: 1px solid var(--vscode-focusBorder, currentColor); outline-offset: -3px; }
+.queue-chrome button:focus-visible, .graph-tabs > button:focus-visible { outline: 1px solid var(--vscode-focusBorder, currentColor); outline-offset: -3px; }
 .queue-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .queue-form input {
   min-width: 0; padding: 4px; color: var(--vscode-input-foreground); background: var(--vscode-input-background);
@@ -2036,5 +2038,6 @@ select optgroup {
 }
 .queue-form input[aria-invalid=true] { border-color: var(--vscode-inputValidation-errorBorder); }
 @media (forced-colors: active) {
-  .project-queues [role=tab][aria-selected=true] { border-bottom-color: Highlight; }
+  .project-queues [role=tab][aria-selected=true],
+  .graph-tabs > [role=tab][aria-selected=true] { border-bottom-color: Highlight; }
 }

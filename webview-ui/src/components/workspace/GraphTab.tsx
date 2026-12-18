@@ -1,6 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { orderedGraphs, queueProcessor, type ProjectOverviewSnapshot } from "@shared/protocol";
 import { RunProgress, type RunFocus } from "./RunProgress";
+import { moveTabFocus } from "./tabNavigation";
+
+export function graphTabStop(graphs: ProjectOverviewSnapshot["graphs"], selected?: string, focused?: string) {
+  return graphs.find(g => g.id === focused)?.id ?? selected ?? graphs[0]?.id;
+}
 
 interface Props {
   overview: ProjectOverviewSnapshot;
@@ -28,17 +33,34 @@ export function GraphTab({ overview, preferredId, graphId, focus, epoch, refresh
   const unavailable = overview.status === "offline" ? "Offline" : overview.graphsUnavailable ? "Graphs unavailable"
     : target && !graph ? "Graph unavailable · " + target : undefined;
 
+  const tabs = overview.status === "offline" || overview.graphsUnavailable ? [] : graphs;
+  const selected = tabs.length ? graph?.id : undefined;
+  const [focused, setFocused] = useState<string>();
+  const stop = graphTabStop(tabs, selected, focused);
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setFocused(undefined);
+    strip.current?.querySelector('[aria-selected=true]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+  }, [overview.projectHash, selected]);
+  useEffect(() => {
+    if (focused && focused !== stop) setFocused(undefined);
+  }, [focused, stop]);
+
   return <div className="graph-tab" ref={container}>
-    <label>Graph{" "}
-      <select aria-label="Project graph" value={graph?.id ?? ""} disabled={!graphs.length}
-        onChange={event => onSelect?.(event.target.value)}>
-        {!graph && <option value="" disabled>{target ? "Graph unavailable" : "No graphs"}</option>}
-        {graphs.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-      </select>
-    </label>
-    <RunProgress key={JSON.stringify([overview.projectHash, graph?.id, epoch])}
-      projectHash={overview.projectHash} graph={graph} focus={pin} unavailable={unavailable}
-      refresh={refresh} specs={overview.specs} onOpenSpec={onOpenSpec}
-      onReturn={() => { returning.current = true; onSelect?.(); }} />
+    <div className="graph-tabs" role="tablist" aria-label="Project graphs" ref={strip}>
+      {tabs.map((g, index) => <button type="button" role="tab" key={g.id} id={"graph-tab-" + g.id}
+        aria-controls="graph-run-panel" aria-selected={g.id === selected} aria-disabled={false}
+        tabIndex={g.id === stop ? 0 : -1} onFocus={() => setFocused(g.id)}
+        onKeyDown={event => moveTabFocus(event, index)}
+        onClick={() => { if (g.id !== selected) onSelect?.(g.id); }}>{g.name}</button>)}
+    </div>
+    {!unavailable && !tabs.length && <span>No graphs</span>}
+    <div role="tabpanel" id="graph-run-panel" aria-labelledby={selected ? "graph-tab-" + selected : undefined}
+      aria-label={selected ? undefined : "Graph run"}>
+      <RunProgress key={JSON.stringify([overview.projectHash, graph?.id, epoch])}
+        projectHash={overview.projectHash} graph={graph} focus={pin} unavailable={unavailable}
+        refresh={refresh} specs={overview.specs} onOpenSpec={onOpenSpec}
+        onReturn={() => { returning.current = true; onSelect?.(); }} />
+    </div>
   </div>;
 }

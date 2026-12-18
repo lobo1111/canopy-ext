@@ -1,3 +1,4 @@
+import { moveTabFocus } from "./tabNavigation";
 import { queueLabel, type dashboardQueue } from "./specActions";
 import { useEffect, useRef, useState } from "react";
 import { hideQueueBlockReason, selectedQueue, type ProjectOverviewSnapshot, type QueueUpdate, type ProjectQueueRequest } from "@shared/protocol";
@@ -132,14 +133,7 @@ export function QueueTabs({ overview, busy, onPending, update, hoverTab, onHover
               setForm(undefined);
               setDropNotice("");
               send("select", q.id);
-            }} onKeyDown={event => {
-              const next = ({ ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: queues.length - 1 } as Record<string, number>)[event.key];
-              if (next === undefined) return;
-              event.preventDefault();
-              const tab = event.currentTarget.parentElement!.children[(next + queues.length) % queues.length] as HTMLElement;
-              tab.focus();
-              tab.scrollIntoView?.({ inline: "nearest", block: "nearest" });
-            }}>{label}</button>;
+            }} onKeyDown={event => moveTabFocus(event, index)}>{label}</button>;
         })}
       </div>}
       <div className="queue-tools">

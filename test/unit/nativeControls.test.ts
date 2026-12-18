@@ -20,7 +20,7 @@ it("clears native queue button colors while keeping the pointer", () => {
   });
 });
 
-it.each([".chat-controls select", ".ops-board select", ".graph-tab select"])(
+it.each([".chat-controls select", ".ops-board select"])(
   "%s falls back to panel tokens when dropdown colors are missing", selector => {
     const styles = declarations(selector);
     const ops = selector !== ".chat-controls select";
@@ -31,6 +31,22 @@ it.each([".chat-controls select", ".ops-board select", ".graph-tab select"])(
     );
   },
 );
+
+it("keeps graph tabs themed in one scrolling row", () => {
+  expect(declarations(".graph-tabs")).toMatchObject({
+    display: "flex", "flex-wrap": "nowrap", "overflow-x": "auto",
+  });
+  expect(declarations(".graph-tabs > [role=tab]")).toMatchObject({
+    flex: "none", "white-space": "nowrap",
+    background: "var(--vscode-tab-inactiveBackground, var(--canopy-bg))",
+    color: "var(--vscode-tab-inactiveForeground, var(--vscode-descriptionForeground, var(--canopy-fg)))",
+  });
+  expect(declarations(".graph-tabs > [role=tab][aria-selected=true]")).toMatchObject({
+    background: "var(--vscode-tab-activeBackground, var(--canopy-bg))",
+    color: "var(--vscode-tab-activeForeground, var(--canopy-fg))",
+  });
+  expect(declarations(".graph-tabs > button:focus-visible").outline).toContain("--vscode-focusBorder");
+});
 
 it("themes attempt controls, scroll regions and keyboard focus", () => {
   expect(declarations(".btn.secondary")).toMatchObject({
