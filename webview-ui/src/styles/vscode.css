@@ -1694,6 +1694,15 @@ select optgroup {
 }
 .ops-target .section-head { flex: none; flex-wrap: wrap; align-items: center; margin: 0; }
 .ops-board > .backlog-tab { min-width: 0; min-height: 0; overflow-y: auto; }
+.ops-board > .backlog-tab .ws-section {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--canopy-border);
+}
+.ops-board > .backlog-tab .section-head {
+  flex: none;
+  margin: 0;
+}
 .backlog-tab > * { flex: none; min-width: 0; }
 .ops-target { min-width: 0; max-height: 65vh; }
 .ops-target .ws-section { max-height: 65vh; overflow-y: auto; }

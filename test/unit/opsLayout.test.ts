@@ -10,6 +10,11 @@ it("stacks Queue over independently scrolling Backlog at every width", () => {
   expect(css).not.toContain(".ops-board .run-progress");
   expect(css).toMatch(/\.ops-target \.section-head\s*\{[^}]*flex: none; flex-wrap: wrap/);
   expect(css).toMatch(/\.ops-board > \.backlog-tab\s*\{[^}]*min-width: 0;\s*min-height: 0;\s*overflow-y: auto/);
+  expect(css).toMatch(
+    /\.ops-board > \.backlog-tab \.ws-section\s*\{[^}]*min-width: 0;[^}]*padding: 8px;[^}]*border: 1px solid var\(--canopy-border\)/,
+  );
+  expect(css).toMatch(/\.ops-board > \.backlog-tab \.section-head\s*\{[^}]*flex: none;[^}]*margin: 0/);
+  expect(css).not.toMatch(/\.ops-board > \.backlog-tab \.ws-section\s*\{[^}]*(max-height|overflow)/);
   expect(css).toMatch(/\.table-wrap\s*\{[^}]*overflow: auto/);
   expect(css).not.toMatch(/\.ops-board select\s*\{[^}]*max-width: 36%/);
   expect(css).toMatch(/\.queue-notices\s*\{[^}]*max-height:[^}]*overflow-y: auto/);

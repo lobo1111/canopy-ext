@@ -83,17 +83,19 @@ export function SearchInput({
 
 export function SectionCard({
   title,
+  titleTabIndex,
   action,
   children,
 }: {
   title: string;
+  titleTabIndex?: number;
   action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section className="ws-section">
       <div className="section-head">
-        <h2>{title}</h2>
+        <h2 tabIndex={titleTabIndex}>{title}</h2>
         {action}
       </div>
       {children}

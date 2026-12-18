@@ -32,7 +32,11 @@ interface BacklogTabProps {
 
 export function BacklogTab(props: BacklogTabProps) {
   if (props.overview.status === "offline" || props.overview.specsUnavailable) {
-    return <SectionCard title="Backlog"><p>Backlog unavailable</p></SectionCard>;
+    return (
+      <div className="ws-tab backlog-tab">
+        <SectionCard title="Backlog"><p>Backlog unavailable</p></SectionCard>
+      </div>
+    );
   }
   return <BacklogTable {...props} />;
 }
@@ -191,51 +195,57 @@ function BacklogTable({
       onBlur={event => {
         if (event.relatedTarget || event.target.isConnected) focusedRow.current = undefined;
       }}>
-      <div className="queue-summary">
-        {embedded ? <h2 tabIndex={-1}>Backlog</h2> : overview.queues.length === 0 ? (
-          <span className="muted">No queues bound to this project.</span>
-        ) : (
-          overview.queues.map((queue) => (
-            <div key={queue.id} className="queue-summary-item">
-              <strong>Queue</strong>
-              <span className="muted">
-                {queue.graphName ? `bound to ${queue.graphName}` : "unbound"}
-              </span>
-            </div>
-          ))
-        )}
-        {!embedded && <span role="status" className="muted">{filtered.length} matching specs</span>}
-      </div>
-
-      {!embedded && <>
-        <div className="toolbar-row">
-          <SearchInput
-            value={query}
-            onChange={setQuery}
-            placeholder="Filter backlog specs…"
-          />
+      {embedded ? (
+        <SectionCard title="Backlog" titleTabIndex={-1}>
+          {missing && <div role="status">Spec unavailable: {missing}</div>}
+          {table}
+        </SectionCard>
+      ) : (
+        <>
+          <div className="queue-summary">
+            {overview.queues.length === 0 ? (
+              <span className="muted">No queues bound to this project.</span>
+            ) : (
+              overview.queues.map((queue) => (
+                <div key={queue.id} className="queue-summary-item">
+                  <strong>Queue</strong>
+                  <span className="muted">
+                    {queue.graphName ? `bound to ${queue.graphName}` : "unbound"}
+                  </span>
+                </div>
+              ))
+            )}
+            <span role="status" className="muted">{filtered.length} matching specs</span>
+          </div>
+          <div className="toolbar-row">
+            <SearchInput
+              value={query}
+              onChange={setQuery}
+              placeholder="Filter backlog specs…"
+            />
+            <FilterChips
+              label="Status"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={statuses.map((s) => ({
+                id: s,
+                label: s === "all" ? "All statuses" : s,
+              }))}
+            />
+          </div>
           <FilterChips
-            label="Status"
-            value={statusFilter}
-            onChange={setStatusFilter}
-            options={statuses.map((s) => ({
+            label="Scope"
+            value={scopeFilter}
+            onChange={setScopeFilter}
+            options={scopes.map((s) => ({
               id: s,
-              label: s === "all" ? "All statuses" : s,
+              label: s === "all" ? "All scopes" : s,
             }))}
           />
-        </div>
-        <FilterChips
-          label="Scope"
-          value={scopeFilter}
-          onChange={setScopeFilter}
-          options={scopes.map((s) => ({
-            id: s,
-            label: s === "all" ? "All scopes" : s,
-          }))}
-        />
-      </>}
-      {missing && <div role="status">Spec unavailable: {missing}</div>}
-      {embedded ? table : <SectionCard title="Project specs">{table}</SectionCard>}
+          {missing && <div role="status">Spec unavailable: {missing}</div>}
+          <SectionCard title="Project specs">{table}</SectionCard>
+        </>
+      )}
     </div>
   );
 }

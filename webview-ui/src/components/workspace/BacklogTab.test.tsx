@@ -86,6 +86,8 @@ describe.each([false, true])("Backlog disclosure embedded=%s", embedded => {
     if (embedded) {
       expect(headers).toEqual(["Code", "Name"]);
       expect(html).not.toMatch(/matching specs|type="search"|All statuses|All scopes|completed/);
+      expect(html).not.toContain("queue-summary");
+      expect(html).toMatch(/class="ws-section"[^>]*>[\s\S]*<h2 tabindex="-1">Backlog<\/h2>[\s\S]*class="data-table"/);
       expect(html).toMatch(/<tbody>.*Expand failed.*Expand running.*Expand pending.*Expand skipped/);
       expect(html.match(/<td>/g)).toHaveLength(8);
       expect(html).not.toMatch(/<select|Graph for /);
@@ -94,6 +96,8 @@ describe.each([false, true])("Backlog disclosure embedded=%s", embedded => {
       expect(html.match(/aria-label="No visible queues\. Create a queue to add specs\."/g)).toHaveLength(4);
     } else {
       expect(headers).toEqual(["Code", "Name", "Scope", "Graph", "Status"]);
+      expect(html).toContain("queue-summary");
+      expect(html).toContain("<h2>Project specs</h2>");
       expect(html).toMatch(/5 matching specs.*type="search".*aria-pressed="true"[^>]*>All statuses.*aria-pressed="true"[^>]*>All scopes/);
       expect(html).toMatch(/<tbody>.*Expand failed.*Expand completed.*Expand running.*Expand pending.*Expand skipped/);
     }
@@ -106,6 +110,18 @@ describe.each([false, true])("Backlog disclosure embedded=%s", embedded => {
         detail={{ ...specs[1], description: "**full description**", sections: [], notes: [] }}
         loading={loading} initialScope={initialScope} sort={sort} onSort={() => {}} onOpenSpec={() => {}} />,
     );
+
+  it.skipIf(!embedded)("keeps empty and expanded detail inside the Backlog section card", () => {
+    const empty = renderToStaticMarkup(
+      <BacklogTab embedded overview={{ projectHash: "p", specs: [], queues: [] }}
+        sort={null} onSort={() => {}} onOpenSpec={() => {}} />,
+    );
+    expect(empty).not.toContain("queue-summary");
+    expect(empty).toMatch(/class="ws-section"[^>]*>[\s\S]*<h2 tabindex="-1">Backlog<\/h2>[\s\S]*No non-completed specs\./);
+    const expanded = render("b");
+    expect(expanded).toMatch(/class="ws-section"[^>]*>[\s\S]*<h2 tabindex="-1">Backlog<\/h2>[\s\S]*role="region"/);
+    expect(expanded).toContain("full description");
+  });
 
   it.each([{ status: "offline" as const }, { specsUnavailable: true }])("gates stale specs on %o", state => {
     const html = renderToStaticMarkup(

@@ -169,7 +169,8 @@ it("opens Dashboard with Backlog and Queue and inline graph choices", () => {
   expect(html).toMatch(/aria-current="page"[^>]*>\s*Dashboard/);
   expect(html.match(/<h2[^>]*>.*?<\/h2>/g)).toEqual(["<h2>Queue</h2>", '<h2 tabindex="-1">Backlog</h2>']);
   const backlog = html.split('<h2 tabindex="-1">Backlog</h2>')[1];
-  expect(html).toMatch(/queue-strip.*<h2[^>]*>Backlog.*<table/);
+  expect(html).toMatch(/queue-strip.*class="ws-section"[^>]*>[\s\S]*<h2 tabindex="-1">Backlog<\/h2>[\s\S]*<table/);
+  expect(html).not.toMatch(/backlog-tab[\s\S]*queue-summary/);
   expect(backlog).toMatch(/<tbody>.*Spec0.*Spec1.*Spec3.*Spec4.*Spec5.*Spec6/);
   expect(backlog).not.toMatch(/Spec2|matching specs|type="search"|All statuses|All scopes/);
   expect(backlog.match(/aria-label="Enqueue Same to Build"/g)).toHaveLength(5);
