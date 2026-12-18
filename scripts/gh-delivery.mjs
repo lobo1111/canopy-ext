@@ -172,7 +172,7 @@ function release(state) {
 
 function main() {
   if (phase === '--help') return console.log('start: reuse open [CODE] issue and local/remote canopy/CODE or create from origin/main\nland: reuse PR, squash and delete branch\nrelease: skip matching published tag');
-  check(['start', 'land', 'release'].includes(phase) && /^(FEAT|FIX)-[1-9]\d*$/.test(code)
+  check(['start', 'land', 'release'].includes(phase) && /^(FEAT|FIX|DOCS|CHORE)-[1-9]\d*$/.test(code)
     && name && message && file, 'Missing or invalid Canopy spec environment');
   check(!git('rev-parse', '--show-prefix'), 'Run at repository root');
   for (const flags of [[], ['--push']]) {

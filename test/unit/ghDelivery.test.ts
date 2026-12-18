@@ -12,7 +12,7 @@ const mockCommandsSource = String.raw`
 const fs = require('node:fs');
 const repo = 'https://github.com/lobo1111/canopy-ext';
 const issue = {number: 7, url: repo + '/issues/7'};
-const branch = 'canopy/FEAT-42';
+const branch = 'canopy/' + (process.env.CANOPY_SPEC_CODE ?? 'FEAT-42');
 const scenario = process.env.SCENARIO ?? '';
 const has = fs.existsSync;
 const mark = (name) => fs.writeFileSync(name, '');
@@ -70,15 +70,16 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(cwd, { recursive: true, force: true }));
 
-function run(phase: string, scenario = "", failure = "") {
+function run(phase: string, scenario = "", failure = "", code = "FEAT-42") {
   const result = spawnSync(process.execPath, ["-r", "./mock.cjs", resolve("scripts/gh-delivery.mjs"), phase], {
     cwd, encoding: "utf8", env: {
-      SCENARIO: scenario, CANOPY_SPEC_NAME: title, CANOPY_SPEC_CODE: "FEAT-42",
+      SCENARIO: scenario, CANOPY_SPEC_NAME: title, CANOPY_SPEC_CODE: code,
       CANOPY_SPEC_COMMIT_MESSAGE: title, CANOPY_SPEC_FILE: "full spec.md",
     },
   });
   expect(result.status, result.stderr).toBe(failure ? 1 : 0);
   if (failure) expect(result.stderr).toContain(failure);
+  return result;
 }
 function calls() {
   return readFileSync(join(cwd, "calls"), "utf8").trim().split("\n").map(line => JSON.parse(line) as string[]);
@@ -114,6 +115,21 @@ it("stops dirty and unrelated checkouts before issue creation", () => {
   run("start", "wrong", "Wrong starting branch");
   run("start", "dirty", "Dirty checkout");
   expect(calls().some(args => args[1] === "issue")).toBe(false);
+});
+
+it("accepts DOCS and CHORE codes and rejects invalid prefixes or zero ids", () => {
+  for (const code of ["DOCS-999", "CHORE-999"]) {
+    for (const marker of ["local", "main", "issue"]) {
+      rmSync(join(cwd, marker), { force: true });
+    }
+    run("start", "", "", code);
+    expect(calls()).toContainEqual(expect.arrayContaining(["--body-file", "full spec.md", `[${code}] ` + title]));
+    expect(calls()).toContainEqual(expect.arrayContaining(["--no-track", `canopy/${code}`]));
+  }
+
+  for (const code of ["STYLE-1", "FEAT-0"]) {
+    run("start", "", "Missing or invalid Canopy spec environment", code);
+  }
 });
 
 it("only lands passing tests and publishes the release asset through both CLIs", () => {
