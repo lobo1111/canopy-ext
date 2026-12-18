@@ -12,10 +12,11 @@ interface KnowledgeTabProps {
   knowledge?: ProjectKnowledgeSnapshot;
   removals?: ReadonlyMap<string, string>;
   onRemove?: (entryId: string) => void;
+  onRefresh?: () => void;
   loading?: boolean;
 }
 
-export function KnowledgeTab({ knowledge, loading, removals, onRemove }: KnowledgeTabProps) {
+export function KnowledgeTab({ knowledge, loading, removals, onRemove, onRefresh }: KnowledgeTabProps) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("all");
   const [expanded, setExpanded] = useState<string | undefined>();
@@ -75,7 +76,9 @@ export function KnowledgeTab({ knowledge, loading, removals, onRemove }: Knowled
         {!knowledge ? (
           <div role="status">Loading knowledge…</div>
         ) : knowledge.error ? (
-          <div role="alert">Failed to load knowledge: {knowledge.error} Use Refresh to retry.</div>
+          <div role="alert">Failed to load knowledge: {knowledge.error}
+            {onRefresh && <button type="button" className="btn secondary" onClick={onRefresh}>Retry</button>}
+          </div>
         ) : filtered.length === 0 ? (
           <EmptyState>{knowledge.entries.length ? "No knowledge entries match." : "No project knowledge yet."}</EmptyState>
         ) : null}

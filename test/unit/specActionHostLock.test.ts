@@ -665,7 +665,7 @@ it("toasts offline and queueError on transition only", async () => {
   await refresh();
   expect(notify).toHaveBeenCalledTimes(1);
   expect(notify).toHaveBeenCalledWith(
-    "Canopy daemon unreachable. Use Refresh to retry.",
+    "Canopy daemon unreachable. Use Retry to retry.",
   );
   notify.mockClear();
   await refresh();

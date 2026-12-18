@@ -1042,20 +1042,11 @@ select optgroup {
 
 .workspace-layout {
   display: grid;
-  grid-template-rows: auto auto 1fr;
+  grid-template-rows: auto 1fr;
   height: 100%;
   gap: 0;
   padding: 0;
   min-height: 0;
-}
-
-.workspace-header {
-  padding: 12px 16px 8px;
-  border-bottom: 1px solid var(--canopy-border);
-  position: sticky;
-  top: 0;
-  background: var(--canopy-bg);
-  z-index: 2;
 }
 
 .workspace-tabs {
@@ -1708,6 +1699,10 @@ select optgroup {
 .ops-target .ws-section { max-height: 65vh; overflow-y: auto; }
 .queue-notices { max-height: 12vh; overflow-y: auto; }
 .queue-notices:empty { display: none; }
+.queue-notices :focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: -2px;
+}
 .queue-strip { overflow-x: auto; flex: none; }
 .queue-strip p { position: relative; margin: 0; padding: 8px; }
 .queue-strip ol {
@@ -1799,7 +1794,6 @@ select optgroup {
 .ops-target .insert-before::before { content: "Before"; }
 .ops-target .insert-after::after { content: "After"; }
 .ops-target .insert-end::after { content: "At end"; }
-.workspace-header { overflow-wrap: anywhere; }
 .ops-target .pill { white-space: nowrap; max-width: 100%; }
 @media (forced-colors: active) {
   .ops-board .queue-strip .insert-before { border-left: 2px solid Highlight; }

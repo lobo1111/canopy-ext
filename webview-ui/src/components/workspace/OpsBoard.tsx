@@ -27,11 +27,12 @@ interface Props {
   overview: ProjectOverviewSnapshot;
   update?: QueueUpdate;
   onRetry?: (retry: CleanupRetry) => void;
+  onRefresh?: () => void;
   onChange?: (change: QueueRequest) => void;
   preferredId?: string;
 }
 
-export function OpsBoard({ switching = false, onPending, actions, backlog, overview, update, onChange, onRetry, preferredId }: Props) {
+export function OpsBoard({ switching = false, onPending, actions, backlog, overview, update, onChange, onRetry, onRefresh, preferredId }: Props) {
   const { projectHash, graphs, members: confirmed, queueError } = overview;
   const queue = selectedQueue(overview);
   const members = switching ? undefined : confirmed;
@@ -202,9 +203,12 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
             return target;
           }}/>
         <div className="queue-notices">
-          {offline && <div role="alert">Canopy daemon unreachable. Use Refresh to retry.
+          {offline && <div role="alert">Canopy daemon unreachable.
+            {onRefresh && <button type="button" className="btn secondary" onClick={onRefresh}>Retry</button>}
             {members && " Showing stale membership."}</div>}
-          {!offline && queueError && <div role="alert">{queueError}. {members && "Showing stale membership."} Refresh to retry.</div>}
+          {!offline && queueError && <div role="alert">{queueError}. {members && "Showing stale membership."}
+            {onRefresh && <button type="button" className="btn secondary" onClick={onRefresh}>Retry</button>}
+          </div>}
           {!queueError && !offline && !queue && <p>No queues in this project</p>}
           {result?.action === "remove" && result.error && <div role="alert">
             Could not remove {active?.[position]?.name ?? result.specId} from queue. {result.error}

@@ -190,7 +190,7 @@ it("scopes Queued to the selected tab; other-queue membership stays enqueueable"
   const unknown = dashboardQueue({
     ...overview, selectedQueueId: "b", members: undefined, otherQueueMemberIds: {},
   }, undefined, change)("z", actions);
-  expect(unknown.hint).toContain("Refresh");
+  expect(unknown.hint).toContain("Retry");
   unknown.add();
   expect(change).toHaveBeenCalledTimes(2);
 });

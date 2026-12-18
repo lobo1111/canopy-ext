@@ -19,7 +19,6 @@ import { KnowledgeTab } from "./workspace/KnowledgeTab";
 import { EventsTab } from "./workspace/EventsTab";
 import type { RunFocus } from "./workspace/RunProgress";
 import type { GraphExecution } from "@shared/protocol";
-import { StatusPill } from "./workspace/primitives";
 
 interface PanelViewProps {
   failure?: string;
@@ -133,6 +132,22 @@ function ProjectPanel({
     if (specId) requestSpecDetail?.(overview.projectHash, specId);
   };
 
+  const refreshWorkspace = () => {
+    postMessage({
+      type: "refreshOverview",
+      projectHash: overview.projectHash,
+    });
+    if (selectedSpecId) selectSpec(selectedSpecId);
+    if (tab === "graph") setRefresh(n => n + 1);
+    if (tab !== "events") return;
+    postMessage({
+      type: "requestTabData",
+      projectHash: overview.projectHash,
+      tab,
+      graphId: eventsGraphId,
+    });
+  };
+
   const backlog = (
     <BacklogTab onChangeQueue={onChangeQueue} actions={actions} update={update} embedded={tab === "dashboard"} overview={overview} onOpenSpec={selectSpec} sort={backlogSort}
       selectedSpecId={selectedSpecId} detail={specDetail} loading={tabLoading?.specDetail}
@@ -142,34 +157,6 @@ function ProjectPanel({
 
   return (
     <div className="panel-layout workspace-layout">
-      <header className="workspace-header">
-        <div className="overview-title-row">
-          <h1>{overview.name}</h1>
-          <StatusPill status={overview.status}>{overview.status}</StatusPill>
-          <button
-            className="btn secondary"
-            type="button"
-            onClick={() => {
-              postMessage({
-                type: "refreshOverview",
-                projectHash: overview.projectHash,
-              });
-              if (selectedSpecId) selectSpec(selectedSpecId);
-              if (tab === "graph") setRefresh(n => n + 1);
-              if (tab !== "events") return;
-              postMessage({
-                type: "requestTabData",
-                projectHash: overview.projectHash,
-                tab,
-                graphId: eventsGraphId,
-              });
-            }}
-          >
-            Refresh
-          </button>
-        </div>
-      </header>
-
       <nav className="workspace-tabs" aria-label="Workspace views">
         {TABS.map((item) => {
           const count = counts[item.id];
@@ -204,6 +191,7 @@ function ProjectPanel({
             overview={overview}
             update={update}
             onRetry={onRetry}
+            onRefresh={refreshWorkspace}
             onChange={onChangeQueue}
             preferredId={preferredId}
           />
@@ -227,6 +215,7 @@ function ProjectPanel({
             knowledge={knowledge}
             removals={removals}
             onRemove={onRemove}
+            onRefresh={refreshWorkspace}
             loading={tabLoading?.knowledge}
           />
         ) : null}

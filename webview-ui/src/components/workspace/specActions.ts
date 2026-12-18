@@ -105,10 +105,10 @@ export function queueDestination(overview: ProjectOverviewSnapshot, update?: Que
   return (id: string, actions: SpecActions, queueId = tab?.id) => {
     const queue = queueId ? destinations.get(queueId) : undefined;
     const hiddenReason = queueId && !queue ? enqueueRefuseReason(overview, queueId) : undefined;
-    const reason = overview.status === "offline" ? "Canopy daemon unreachable. Use Refresh to retry."
+    const reason = overview.status === "offline" ? "Canopy daemon unreachable. Use Retry to retry."
       : !queue ? (hiddenReason ?? "No visible queues. Create a queue to add specs.")
-      : overview.graphsUnavailable ? "Queue bindings unavailable. Refresh to retry."
-      : !queue.expected || overview.queueError ? "Queue membership unavailable. Refresh to retry."
+      : overview.graphsUnavailable ? "Queue bindings unavailable. Use Retry to retry."
+      : !queue.expected || overview.queueError ? "Queue membership unavailable. Use Retry to retry."
       : pending || overview.clearingId ? "Updating queue…" : undefined;
     const entry = actions.get(id);
     const adding = update?.action === "add" && update.queueId === queueId &&

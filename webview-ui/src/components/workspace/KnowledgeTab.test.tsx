@@ -49,6 +49,12 @@ describe("project knowledge", () => {
     expect(html.match(/role="alert"/g)).toHaveLength(1);
     expect(html).toContain("Failed to load knowledge: Offline");
     expect(html).not.toMatch(/0 entries|No project knowledge|No knowledge entries match/);
+    expect(html).not.toMatch(/>Retry</);
+    const withRetry = renderToStaticMarkup(
+      <KnowledgeTab knowledge={state.knowledge} onRefresh={() => {}} />,
+    );
+    expect(withRetry.match(/role="alert"/g)).toHaveLength(1);
+    expect(withRetry).toMatch(/Failed to load knowledge: Offline\s*<button[^>]*>Retry<\/button>/);
     state = knowledgeState(state, load("A"));
     expect(render(state.knowledge)).toContain("No project knowledge yet.");
     expect(render(state.knowledge)).not.toMatch(/role="alert"|No knowledge entries match/);

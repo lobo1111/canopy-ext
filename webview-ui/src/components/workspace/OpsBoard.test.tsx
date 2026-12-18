@@ -194,21 +194,48 @@ it("opens Dashboard with Backlog and Queue and inline graph choices", () => {
   expect(html).toContain("Spec4");
 });
 
-it.each(["active", "queued", "idle", "offline"] as const)("hides the project hash in both %s headers", (status) => {
+it.each(["active", "queued", "idle", "offline"] as const)("omits workspace header chrome for %s overview", (status) => {
   const overview = overviewWithGraph({ id: "g", name: "Build", status: "idle", blocked: false });
   overview.status = status;
   overview.projectHash = "66a74fbd";
+  overview.daemonLabel = "daemon-label-xyz";
   const html = renderToStaticMarkup(<PanelView overview={overview} />);
-  for (const markup of [html, renderToStaticMarkup(<ProjectOverview overview={overview} />)]) {
-    const header = markup.match(/<header class="(?:workspace|overview)-header".*?<\/header>/s)?.[0];
-    expect(header).toContain("<h1>canopy-ext</h1>");
-    expect(header).toContain(`<span class="pill status-${status}">${status}</span>`);
-    expect(header?.replace(/<[^>]+>/g, "")).not.toContain(overview.projectHash);
-    expect(header).toMatch(/<button[^>]*>Refresh<\/button>/);
-    expect(header).not.toMatch(/overview-meta|· Queue/);
-    expect(header).not.toContain(overview.path);
-    expect(header).not.toContain(overview.daemonLabel);
-  }
+  expect(html).not.toMatch(/workspace-header/);
+  expect(html).not.toMatch(/<h1>canopy-ext<\/h1>/);
+  expect(html).not.toMatch(/<button[^>]*>Refresh<\/button>/);
+  expect(html).toContain('aria-label="Workspace views"');
+  expect(html).not.toContain(overview.projectHash);
+  expect(html).not.toContain(overview.path);
+  expect(html).not.toContain(overview.daemonLabel);
+
+  const legacy = renderToStaticMarkup(<ProjectOverview overview={overview} />);
+  const header = legacy.match(/<header class="overview-header".*?<\/header>/s)?.[0];
+  expect(header).toContain("<h1>canopy-ext</h1>");
+  expect(header).toContain(`<span class="pill status-${status}">${status}</span>`);
+  expect(header?.replace(/<[^>]+>/g, "")).not.toContain(overview.projectHash);
+  expect(header).toMatch(/<button[^>]*>Refresh<\/button>/);
+  expect(header).not.toMatch(/overview-meta|· Queue/);
+  expect(header).not.toContain(overview.path);
+  expect(header).not.toContain(overview.daemonLabel);
+});
+
+it("offers Retry in OpsBoard offline and queueError alerts", () => {
+  const overview = overviewWithGraph({ id: "g", name: "Build", status: "idle", blocked: false });
+  overview.members = [{ id: "a", name: "A", status: "pending" }];
+  const offline = renderToStaticMarkup(
+    <Board overview={{ ...overview, status: "offline" }} onRefresh={() => {}} />,
+  );
+  expect(offline.match(/role="alert"/g)).toHaveLength(1);
+  expect(offline).toMatch(/role="alert"[^>]*>Canopy daemon unreachable\.\s*<button[^>]*>Retry<\/button>/);
+  expect(offline).toContain("Showing stale membership.");
+
+  const queueErr = renderToStaticMarkup(
+    <Board overview={{ ...overview, queueError: "Read failed" }} onRefresh={() => {}} />,
+  );
+  expect(queueErr.match(/role="alert"/g)).toHaveLength(1);
+  expect(queueErr).toMatch(/role="alert"[^>]*>Read failed\.\s*Showing stale membership\.\s*<button[^>]*>Retry<\/button>/);
+  expect(renderToStaticMarkup(<Board overview={{ ...overview, status: "offline" }} />))
+    .not.toMatch(/>Retry</);
 });
 
 it("keeps selection alone in the tablist and links the selected tab to its panel", () => {
@@ -669,7 +696,9 @@ it("keeps stale cards read-only offline and omits the node for a missing process
   overview.status = "offline";
   overview.members = ["running", "pending", "pending"].map((status, i) => ({ id: String(i), name: "Spec" + i, status }));
   const html = renderToStaticMarkup(<Board overview={overview} onChange={() => {}}/>);
-  expect(html).toMatch(/role="alert".*Refresh.*stale membership/);
+  expect(html).toMatch(/role="alert".*stale membership/);
+  expect(renderToStaticMarkup(<Board overview={overview} onRefresh={() => {}} />))
+    .toMatch(/role="alert"[^>]*>[\s\S]*<button[^>]*>Retry<\/button>/);
   const list = queueList(html);
   expect(list).toMatch(/Working.*Waiting.*Waiting/);
   expect(list).not.toMatch(/queue-node|Compile|draggable="true"|aria-disabled="false"/);

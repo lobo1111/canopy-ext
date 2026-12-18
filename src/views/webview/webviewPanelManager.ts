@@ -541,7 +541,7 @@ export class WebviewPanelManager implements vscode.Disposable {
     if (overview.projectHash !== active.itemId) return;
     if (!queueId || overview.queueError || overview.status === "offline" || !overview.members) {
       const failureKey = overview.status === "offline"
-        ? "Canopy daemon unreachable. Use Refresh to retry."
+        ? "Canopy daemon unreachable. Use Retry to retry."
         : overview.queueError;
       this.notifyOverviewError(active, failureKey);
       post(overview);
