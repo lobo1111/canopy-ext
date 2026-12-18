@@ -44,7 +44,6 @@ export function ProjectOverview({ overview, loading }: ProjectOverviewProps) {
         <div className="overview-title-row">
           <h1>{name}</h1>
           <span className={`pill status-${status}`}>{status}</span>
-          <span className="pill muted">{projectHash}</span>
           <button
             className="btn secondary"
             type="button"

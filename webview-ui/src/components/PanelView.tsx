@@ -137,7 +137,6 @@ function ProjectPanel({
         <div className="overview-title-row">
           <h1>{overview.name}</h1>
           <StatusPill status={overview.status}>{overview.status}</StatusPill>
-          <span className="pill muted">{overview.projectHash}</span>
           <button
             className="btn secondary"
             type="button"

@@ -146,21 +146,28 @@ it("opens Dashboard with Backlog and Queue and inline graph choices", () => {
   expect(html).toMatch(/role="tab"[^>]*>Primary<\/button>/);
   expect(backlog).toContain('draggable="true"');
   expect(html).not.toContain("kpi");
-  for (const markup of [html, renderToStaticMarkup(<ProjectOverview overview={overview} />)]) {
-    const header = markup.match(/<header class="(?:workspace|overview)-header".*?<\/header>/s)?.[0];
-    expect(header).toContain(overview.name);
-    expect(header).toContain(overview.status);
-    expect(header).toContain(overview.projectHash);
-    expect(header).toContain("Refresh");
-    expect(header).not.toMatch(/overview-meta|· Queue/);
-    expect(header).not.toContain(overview.path);
-    expect(header).not.toContain(overview.daemonLabel);
-  }
   expect(html).not.toContain("<strong>Primary</strong>");
   expect(html).not.toMatch(/queue <code>Primary<\/code>/);
   expect(html).toContain('aria-label="Start queue"');
   expect(html).toContain('aria-label="Stop queue"');
   expect(html).toContain("Spec4");
+});
+
+it.each(["active", "queued", "idle", "offline"] as const)("hides the project hash in both %s headers", (status) => {
+  const overview = overviewWithGraph({ id: "g", name: "Build", status: "idle", blocked: false });
+  overview.status = status;
+  overview.projectHash = "66a74fbd";
+  const html = renderToStaticMarkup(<PanelView overview={overview} />);
+  for (const markup of [html, renderToStaticMarkup(<ProjectOverview overview={overview} />)]) {
+    const header = markup.match(/<header class="(?:workspace|overview)-header".*?<\/header>/s)?.[0];
+    expect(header).toContain("<h1>canopy-ext</h1>");
+    expect(header).toContain(`<span class="pill status-${status}">${status}</span>`);
+    expect(header?.replace(/<[^>]+>/g, "")).not.toContain(overview.projectHash);
+    expect(header).toMatch(/<button[^>]*>Refresh<\/button>/);
+    expect(header).not.toMatch(/overview-meta|· Queue/);
+    expect(header).not.toContain(overview.path);
+    expect(header).not.toContain(overview.daemonLabel);
+  }
 });
 
 it("keeps queue tools beside the tablist and links the selected tab to its panel", () => {
