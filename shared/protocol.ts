@@ -456,6 +456,7 @@ export interface ProjectEventsSnapshot {
   projectHash: string;
   graphId?: string;
   graphName?: string;
+  /** Newest-first; at most the latest 100 durable events for the graph. */
   events: GraphEventEntry[];
   updatedAt: number;
 }

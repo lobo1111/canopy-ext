@@ -67,6 +67,11 @@ const SECTION_TITLES: Record<string, string> = {
   out_of_scope: "Out of scope",
 };
 
+/** Events tab snapshot size; daemon pages are oldest-first so we slide then reverse. */
+const EVENTS_TAB_LIMIT = 100;
+/** Hard stop while walking forward to the durable-log tail (100 × 500 = 50k events). */
+const EVENTS_TAB_MAX_PAGES = 500;
+
 export class ProjectWorkspaceService {
   constructor(
     private readonly client: CanopyClient,
@@ -450,16 +455,13 @@ export class ProjectWorkspaceService {
       };
     }
 
-    const page = await this.client.listGraphEvents(target.id, {
-      limit: 100,
-      includePayload: true,
-    });
+    const latest = await fetchLatestGraphEvents(this.client, target.id);
 
     return {
       projectHash: project.workdir_hash,
       graphId: target.id,
       graphName: target.name,
-      events: page.events.map((event) => mapGraphEvent(event, target.id)),
+      events: latest.map((event) => mapGraphEvent(event, target.id)),
       updatedAt: Date.now(),
     };
   }
@@ -715,6 +717,50 @@ export function toSpecRunGraphOption(
     runDisabledReason,
     queueDisabledReason,
   };
+}
+
+/**
+ * Walk graph.events oldest-first pages, keep a sliding window of the last
+ * EVENTS_TAB_LIMIT records, then reverse so the Events tab snapshot is newest-first.
+ */
+async function fetchLatestGraphEvents(
+  client: Pick<CanopyClient, "listGraphEvents">,
+  graphId: string,
+): Promise<CanopyGraphEventRecord[]> {
+  const window: CanopyGraphEventRecord[] = [];
+  let sinceId: number | undefined;
+  let pages = 0;
+
+  while (pages < EVENTS_TAB_MAX_PAGES) {
+    const page = await client.listGraphEvents(graphId, {
+      limit: EVENTS_TAB_LIMIT,
+      sinceId,
+      includePayload: true,
+    });
+
+    if (page.events.length === 0) {
+      break;
+    }
+
+    window.push(...page.events);
+    if (window.length > EVENTS_TAB_LIMIT) {
+      window.splice(0, window.length - EVENTS_TAB_LIMIT);
+    }
+
+    if (page.events.length < EVENTS_TAB_LIMIT) {
+      break;
+    }
+
+    const next = page.next_since_id;
+    if (next === undefined || next === sinceId) {
+      break;
+    }
+
+    sinceId = next;
+    pages += 1;
+  }
+
+  return window.reverse();
 }
 
 function mapGraphEvent(

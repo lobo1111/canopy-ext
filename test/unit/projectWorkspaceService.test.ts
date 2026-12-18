@@ -296,6 +296,181 @@ describe("ProjectWorkspaceService", () => {
     expect(detail?.notes).toHaveLength(1);
     expect(detail?.notes[0].author).toBe("Designer");
   });
+
+  describe("getEvents latest-100 newest-first", () => {
+    const graph = { id: "g1", name: "Feature to VSIX", status: "idle" };
+    const projects = {
+      getProject: vi.fn(() => ({
+        workdir_hash: "h1",
+        path: "/tmp/p",
+        name: "p",
+      })),
+    } as unknown as ProjectService;
+
+    function eventRows(from: number, to: number) {
+      const events = [];
+      for (let id = from; id <= to; id += 1) {
+        events.push({
+          id,
+          kind: "info",
+          message: `event ${id}`,
+          created_at: `2026-12-18T00:00:${String(id % 60).padStart(2, "0")}Z`,
+        });
+      }
+      return events;
+    }
+
+    function serviceWithEvents(
+      listGraphEvents: CanopyClient["listGraphEvents"],
+    ) {
+      return new ProjectWorkspaceService(
+        {
+          listGraphs: vi.fn(async () => [graph]),
+          listGraphEvents,
+        } as unknown as CanopyClient,
+        projects,
+        mockLogger(),
+        { getOverview: vi.fn() } as never,
+      );
+    }
+
+    it("pages past 100 and returns the newest 100 newest-first", async () => {
+      const listGraphEvents = vi.fn(async (_graphId, options?: { sinceId?: number }) => {
+        const since = options?.sinceId ?? 0;
+        if (since === 0) {
+          return { graph_id: "g1", events: eventRows(1, 100), next_since_id: 100 };
+        }
+        if (since === 100) {
+          return { graph_id: "g1", events: eventRows(101, 200), next_since_id: 200 };
+        }
+        if (since === 200) {
+          return { graph_id: "g1", events: eventRows(201, 250), next_since_id: 250 };
+        }
+        return { graph_id: "g1", events: [] };
+      });
+
+      const snapshot = await serviceWithEvents(listGraphEvents).getEvents("h1");
+      expect(snapshot?.events).toHaveLength(100);
+      expect(snapshot?.events[0].id).toBe("250");
+      expect(snapshot?.events[99].id).toBe("151");
+      expect(listGraphEvents).toHaveBeenCalledTimes(3);
+      expect(listGraphEvents).toHaveBeenNthCalledWith(1, "g1", {
+        limit: 100,
+        sinceId: undefined,
+        includePayload: true,
+      });
+      expect(listGraphEvents).toHaveBeenNthCalledWith(2, "g1", {
+        limit: 100,
+        sinceId: 100,
+        includePayload: true,
+      });
+      expect(listGraphEvents).toHaveBeenNthCalledWith(3, "g1", {
+        limit: 100,
+        sinceId: 200,
+        includePayload: true,
+      });
+    });
+
+    it("reverses a single full page and stops on empty follow-up", async () => {
+      const listGraphEvents = vi
+        .fn()
+        .mockResolvedValueOnce({
+          graph_id: "g1",
+          events: eventRows(1, 100),
+          next_since_id: 100,
+        })
+        .mockResolvedValueOnce({ graph_id: "g1", events: [] });
+
+      const snapshot = await serviceWithEvents(listGraphEvents).getEvents("h1");
+      expect(snapshot?.events).toHaveLength(100);
+      expect(snapshot?.events[0].id).toBe("100");
+      expect(snapshot?.events[99].id).toBe("1");
+      expect(listGraphEvents).toHaveBeenCalledTimes(2);
+    });
+
+    it("returns all events newest-first when fewer than 100", async () => {
+      const listGraphEvents = vi.fn(async () => ({
+        graph_id: "g1",
+        events: eventRows(1, 7),
+        next_since_id: 7,
+      }));
+
+      const snapshot = await serviceWithEvents(listGraphEvents).getEvents("h1");
+      expect(snapshot?.events.map((e) => e.id)).toEqual([
+        "7",
+        "6",
+        "5",
+        "4",
+        "3",
+        "2",
+        "1",
+      ]);
+      expect(listGraphEvents).toHaveBeenCalledTimes(1);
+    });
+
+    it("returns an empty snapshot when the graph has no events", async () => {
+      const listGraphEvents = vi.fn(async () => ({
+        graph_id: "g1",
+        events: [],
+      }));
+
+      const snapshot = await serviceWithEvents(listGraphEvents).getEvents("h1");
+      expect(snapshot?.events).toEqual([]);
+      expect(listGraphEvents).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops when next_since_id is missing on a full page", async () => {
+      const listGraphEvents = vi.fn(async () => ({
+        graph_id: "g1",
+        events: eventRows(1, 100),
+      }));
+
+      const snapshot = await serviceWithEvents(listGraphEvents).getEvents("h1");
+      expect(snapshot?.events).toHaveLength(100);
+      expect(snapshot?.events[0].id).toBe("100");
+      expect(listGraphEvents).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops when next_since_id does not advance", async () => {
+      const listGraphEvents = vi
+        .fn()
+        .mockResolvedValueOnce({
+          graph_id: "g1",
+          events: eventRows(1, 100),
+          next_since_id: 100,
+        })
+        .mockResolvedValueOnce({
+          graph_id: "g1",
+          events: eventRows(101, 200),
+          next_since_id: 100,
+        });
+
+      const snapshot = await serviceWithEvents(listGraphEvents).getEvents("h1");
+      expect(snapshot?.events).toHaveLength(100);
+      expect(snapshot?.events[0].id).toBe("200");
+      expect(snapshot?.events[99].id).toBe("101");
+      expect(listGraphEvents).toHaveBeenCalledTimes(2);
+    });
+
+    it("honors the page safety cap and returns the newest window scanned", async () => {
+      const listGraphEvents = vi.fn(async (_graphId, options?: { sinceId?: number }) => {
+        const since = options?.sinceId ?? 0;
+        const from = since + 1;
+        const to = since + 100;
+        return {
+          graph_id: "g1",
+          events: eventRows(from, to),
+          next_since_id: to,
+        };
+      });
+
+      const snapshot = await serviceWithEvents(listGraphEvents).getEvents("h1");
+      expect(listGraphEvents).toHaveBeenCalledTimes(500);
+      expect(snapshot?.events).toHaveLength(100);
+      expect(snapshot?.events[0].id).toBe("50000");
+      expect(snapshot?.events[99].id).toBe("49901");
+    });
+  });
 });
 
 it("distinguishes empty context from failure and retries full knowledge", async () => {
