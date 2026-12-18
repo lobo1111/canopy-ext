@@ -135,6 +135,7 @@ export interface CanopyGraphRecord {
   blocked?: boolean;
   blocker?: string | null;
   current_node?: string | null;
+  current_spec?: string | null;
   created_at?: string | null;
   queue?: { id?: string; name?: string } | null;
 }
@@ -386,6 +387,7 @@ export class CanopyClient {
         blocked: Boolean(r.blocked),
         blocker: (r.blocker as string | null | undefined) ?? null,
         current_node: (r.current_node as string | null | undefined) ?? null,
+        current_spec: (r.current_spec as string | null | undefined) ?? null,
         created_at: (r.created_at as string | null | undefined) ?? null,
         queue: queue
           ? { id: queue.id, name: queue.name }

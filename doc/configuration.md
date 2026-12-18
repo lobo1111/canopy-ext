@@ -7,6 +7,7 @@ Search Settings for `@ext:lobo1111.canopy-ext`. Keep personal prompts in User Se
 | `canopy.logLevel` | `"info"` | Minimum log level written to the Canopy Output channel (debug, info, warn, error) |
 | `canopy.daemonPort` | `7755` | Local Canopy daemon MCP HTTP port |
 | `canopy.refreshIntervalMs` | `5000` | Projects refresh immediately after local writes. Lower this polling interval for faster updates from external changes (minimum 1000 ms). |
+| `canopy.autoInvestigateBlockers` | `true` | When a registered project's graph becomes blocked, open Project Chat to investigate automatically |
 | `canopy.ai.enabled` | `true` | Enable AI responses in Canopy chats |
 | `canopy.ai.provider` | `"auto"` | Pin a single `[[clis]]` name or use `auto` to choose once per turn. |
 | `canopy.ai.fallbackOrder` | `["cursor","codex"]` | Auto checks enabled providers in this order and selects the first available one. |

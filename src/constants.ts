@@ -29,6 +29,7 @@ export const SETTINGS = {
   logLevel: "canopy.logLevel",
   daemonPort: "canopy.daemonPort",
   refreshIntervalMs: "canopy.refreshIntervalMs",
+  autoInvestigateBlockers: "canopy.autoInvestigateBlockers",
   aiEnabled: "canopy.ai.enabled",
   aiProvider: "canopy.ai.provider",
   aiFallbackOrder: "canopy.ai.fallbackOrder",

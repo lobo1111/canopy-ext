@@ -140,6 +140,8 @@ export interface ProjectOverviewGraph {
   currentNode?: string;
   /** Null when resolution was attempted but no safe label was found. */
   currentNodeName?: string | null;
+  /** Live graph current_spec when the daemon provides it. */
+  currentSpec?: string;
   blocked: boolean;
   blocker?: string;
   createdAt?: string;

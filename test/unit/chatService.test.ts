@@ -46,6 +46,14 @@ function mockRegistry(executeImpl?: (name: string) => Promise<string>): ActionRe
 }
 
 describe("ChatService", () => {
+  it("createChat accepts an optional title that skips default Chat N naming", () => {
+    const service = new ChatService(mockRegistry(), new DemoLlmProvider(), mockLogger());
+    const scope = service.ensureScope({ kind: "context", contextId: "p", label: "P" });
+    const created = service.createChat(scope, { title: "Blocked: Feature" });
+    const thread = service.listThreads(created).find((t) => t.id === created.chatId);
+    expect(thread?.title).toBe("Blocked: Feature");
+  });
+
   it("rejects stale callers, self and foreign stop targets without loading or mutating chats", () => {
     const storage = { load: vi.fn(), save: vi.fn() };
     const service = new ChatService(mockRegistry(), new DemoLlmProvider(), mockLogger(), storage as unknown as ChatStorage);

@@ -249,6 +249,7 @@ export class ProjectOverviewService {
         queueId: g.queue?.id,
         queueName: g.queue?.name,
         currentNode: g.current_node ?? undefined,
+        currentSpec: g.current_spec ?? undefined,
         blocked: Boolean(g.blocked),
         blocker: g.blocker ?? undefined,
         createdAt: formatCreatedAt(g.created_at),

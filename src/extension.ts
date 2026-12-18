@@ -12,6 +12,7 @@ import { ProjectService } from "./services/projectService";
 import { ProjectOverviewService } from "./services/projectOverviewService";
 import { ProjectWorkspaceService } from "./services/projectWorkspaceService";
 import { ChatService } from "./services/chatService";
+import { BlockedChatInvestigator } from "./services/blockedChatInvestigator";
 import { AttachmentStaging } from "./services/attachmentStaging";
 import {
   ChatToolBridge,
@@ -217,11 +218,25 @@ export function activate(context: vscode.ExtensionContext): void {
     bindProjectChat(project);
   });
 
+  const blockedInvestigator = new BlockedChatInvestigator({
+    projects,
+    client: canopyClient,
+    chatService,
+    contextChat,
+    logger,
+    notify,
+    isEnabled: () =>
+      vscode.workspace
+        .getConfiguration()
+        .get<boolean>(SETTINGS.autoInvestigateBlockers, true),
+  });
+
   context.subscriptions.push(createCanopyStatusBar(projects, panelManager));
   projects.start();
 
   context.subscriptions.push(
     logger,
+    blockedInvestigator,
     {
       dispose: () => {
         chatToolBridge.dispose();

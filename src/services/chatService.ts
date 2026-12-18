@@ -224,9 +224,14 @@ export class ChatService {
     return this.resolveThread(scope).busy;
   }
 
-  createChat(scope: ChatScope): ChatScope {
+  createChat(
+    scope: ChatScope,
+    options?: { title?: string },
+  ): ChatScope {
     const bucket = this.getOrCreateParent(scope);
-    const thread = this.createThread(bucket, `Chat ${bucket.threads.size + 1}`);
+    const custom = options?.title?.trim();
+    const title = custom || `Chat ${bucket.threads.size + 1}`;
+    const thread = this.createThread(bucket, title);
     bucket.activeChatId = thread.id;
     this.emitThreads(bucket);
     return thread.scope;
