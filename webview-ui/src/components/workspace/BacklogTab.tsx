@@ -263,11 +263,13 @@ function BacklogName({ spec, dashboard, options, target, actions, hintId }: {
         {!queue && <option value="">No queues</option>}
         {options}
       </select>
-      <button type="button" className="backlog-add"
-        aria-label={`Add ${identity} to queue${add?.destination ? " " + add.destination : ""}`}
-        aria-disabled={add?.disabled ?? true} aria-describedby={hintId}
-        onClick={() => add?.add()}>{add?.label ?? "Add"}</button>
-      <span id={hintId} className="backlog-hint muted" data-empty={!queue || undefined}>{add?.hint ?? "No visible queues. Create a queue to add specs."}</span>
+      <div className="backlog-actions">
+        <button type="button" className="backlog-add"
+          aria-label={`Add ${identity} to queue${add?.destination ? " " + add.destination : ""}`}
+          aria-disabled={add?.disabled ?? true} aria-describedby={hintId}
+          onClick={() => add?.add()}>{add?.label ?? "Add"}</button>
+        <span id={hintId} className="backlog-hint muted" data-empty={!queue || undefined}>{add?.hint ?? "No visible queues. Create a queue to add specs."}</span>
+      </div>
       {add?.adding && <span role="status">Adding to {add.destination}…</span>}
       {add?.success && <span role="status">{add.success}</span>}
       {add?.result?.ok && <span role="status">{add.result.message}</span>}

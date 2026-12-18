@@ -71,7 +71,8 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
         }
         // Bound queueId "hidden" stays for membership display only — never an enqueue destination.
         check([...picker.options].every(option => option.value !== "hidden"), "hidden queue absent from picker");
-        check(picker.nextElementSibling === add && picker.value === graph.queueId && picker.options.length === 2, "queue default");
+        check(picker.nextElementSibling?.classList.contains("backlog-actions") &&
+          picker.nextElementSibling.contains(add) && picker.value === graph.queueId && picker.options.length === 2, "queue default");
         choose("b");
         click(add);
         check(!submissions().length && add.ariaDisabled === "true" &&
@@ -351,7 +352,7 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             picker = find('[aria-label="Queue for Zulu"]');
             check(picker.options[1].text === "Same · b", "duplicate queue labels");
             choose("b");
-            const button = picker.nextElementSibling;
+            const button = picker.nextElementSibling.querySelector(".backlog-add");
             click(button);
             const change = window.posts.at(-1).change;
             check(change.queueId === "b" && change.beforeSpecId === null && !change.graphId, "App destination");
@@ -436,23 +437,32 @@ it.skipIf(!chromium)("right-aligns Backlog Add across viewports and enqueue stat
           const cell = row.querySelector(".backlog-name");
           const name = cell.children[0];
           const select = cell.querySelector("select");
+          const actions = cell.querySelector(".backlog-actions");
           const add = cell.querySelector(".backlog-add");
           const hint = cell.querySelector(".backlog-hint");
           check(name.nextElementSibling === select, label + ": select after name");
-          check(select.nextElementSibling === add, label + ": add after select");
+          check(select.nextElementSibling === actions, label + ": actions after select");
+          check(actions && actions.firstElementChild === add && add.nextElementSibling === hint,
+            label + ": actions wraps add then hint");
           const cellBox = cell.getBoundingClientRect();
           const selectBox = select.getBoundingClientRect();
           const addBox = add.getBoundingClientRect();
+          const actionsBox = actions.getBoundingClientRect();
           const nameBox = name.getBoundingClientRect();
           check(Math.abs((selectBox.top + selectBox.bottom) / 2 - (addBox.top + addBox.bottom) / 2) < 4,
             label + ": same line");
           const gap = addBox.left - selectBox.right;
-          if (expectWideGap) check(gap > 8, label + ": gap " + gap);
-          check(Math.abs(addBox.right - cellBox.right) <= 1,
-            label + ": right edge " + addBox.right + " vs " + cellBox.right);
+          // Wide viewports keep FIX-23 flex space; at ≤760 hint width can consume it down to the 8px grid gap.
+          if (expectWideGap && window.innerWidth > 760) check(gap > 8, label + ": gap " + gap);
+          else check(gap >= 7.5, label + ": min gap " + gap);
+          check(Math.abs(actionsBox.right - cellBox.right) <= 1,
+            label + ": right edge " + actionsBox.right + " vs " + cellBox.right);
           check(add.getAttribute("aria-describedby") === hint.id, label + ": describedby");
           const hintBox = hint.getBoundingClientRect();
-          check(hintBox.top + 0.5 >= Math.max(selectBox.bottom, addBox.bottom), label + ": hint below");
+          const addMid = (addBox.top + addBox.bottom) / 2;
+          const hintMid = (hintBox.top + hintBox.bottom) / 2;
+          check(Math.abs(hintMid - addMid) < 8, label + ": hint beside Add (vertical)");
+          check(hintBox.left + 0.5 >= addBox.right - 1, label + ": hint right of Add");
           check(!(selectBox.right > addBox.left + 1 && selectBox.left < addBox.right - 1 &&
             selectBox.bottom > addBox.top + 1 && selectBox.top < addBox.bottom - 1),
             label + ": select/add overlap");
@@ -461,7 +471,8 @@ it.skipIf(!chromium)("right-aligns Backlog Add across viewports and enqueue stat
             label + ": name/add overlap");
           for (const node of cell.querySelectorAll('[role="status"], [role="alert"]')) {
             const box = node.getBoundingClientRect();
-            check(box.top + 0.5 >= Math.max(selectBox.bottom, addBox.bottom), label + ": feedback below");
+            check(box.top + 0.5 >= Math.max(selectBox.bottom, addBox.bottom, actionsBox.bottom),
+              label + ": feedback below");
           }
           return { select, add, hint, cell };
         }

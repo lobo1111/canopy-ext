@@ -275,7 +275,7 @@ it("hides completed specs without mutating the snapshot", () => {
   expect(empty).not.toMatch(/filter|<table/);
   expect(html).not.toContain("Add Finished");
   expect(html).not.toContain("<details");
-  expect(html).toMatch(/<select aria-label="Queue for Active".*value="q" selected="">Primary.*<\/select><button[^>]*class="backlog-add"/);
+  expect(html).toMatch(/<select aria-label="Queue for Active".*value="q" selected="">Primary.*<\/select><div class="backlog-actions"><button[^>]*class="backlog-add"/);
   expect(overview.graphs[0].name).toBe("Alpha");
 });
 
