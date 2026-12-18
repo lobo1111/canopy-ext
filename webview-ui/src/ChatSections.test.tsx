@@ -113,6 +113,34 @@ it("does not render draft .chat-error chrome; notifyUser posts host toast payloa
   );
 });
 
+it("does not render sticky #ai-provider-notice header strip (FIX-32)", () => {
+  const withNotice = renderToStaticMarkup(
+    <ChatView
+      scope={{ kind: "general" }}
+      messages={[]}
+      aiStatus={{
+        enabled: true,
+        configuredProvider: "auto",
+        notice: "cursor failed: Command timed out after 360000ms",
+        providers: [],
+        models: [],
+        modelsLoading: false,
+        modelRevision: 0,
+        selectedModel: "",
+      }}
+    />,
+  );
+  expect(withNotice).not.toContain("ai-provider-notice");
+  expect(withNotice).not.toContain('aria-describedby="ai-provider-notice"');
+  expect(withNotice).not.toContain("cursor failed: Command timed out");
+  expect(withNotice).toContain('aria-label="AI provider"');
+
+  const plain = renderToStaticMarkup(
+    <ChatView scope={{ kind: "general" }} messages={[]} />,
+  );
+  expect(plain).not.toContain("ai-provider-notice");
+});
+
 it("keeps storage Retry banner chrome in App source path", () => {
   vi.stubGlobal("document", {
     getElementById: () => ({

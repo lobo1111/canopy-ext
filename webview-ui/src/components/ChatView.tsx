@@ -465,7 +465,6 @@ export function ChatView({
                 })
               }
               ref={providerRef}
-              aria-describedby="ai-provider-notice"
               aria-label="AI provider"
             >
               {(aiStatus?.providers ?? defaultProviders()).map((provider) => (
@@ -513,9 +512,6 @@ export function ChatView({
             </datalist>
           </label>
         </div>
-      </div>
-      <div id="ai-provider-notice" role="status" style={{ overflowWrap: "anywhere", color: "var(--vscode-errorForeground)" }}>
-        {aiStatus?.notice}
       </div>
 
       <div className="chat-tabs" onContextMenu={(event) => openTabMenu(event)}>

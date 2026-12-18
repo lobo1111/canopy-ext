@@ -23,6 +23,7 @@ import {
   ProviderRouter,
   readAiConfig,
 } from "./services/ai";
+import { observeAiStatusNotice } from "./services/ai/aiStatusNoticeNotify";
 import { assertTrustedProject, resolveCanopyWorkdir } from "./services/ai/workdir";
 import { buildSkillContext } from "./skills/skillContext";
 import { ActionRegistry } from "./tools/actionRegistry";
@@ -125,6 +126,16 @@ export function activate(context: vscode.ExtensionContext): void {
     context.globalState,
   );
   providerRouter.startModelCacheRefresh();
+
+  let lastAiNotice: string | undefined;
+  const aiNoticeSub = providerRouter.onStatus((status) => {
+    const result = observeAiStatusNotice(lastAiNotice, status.notice);
+    lastAiNotice = result.nextPrev;
+    if (result.message && result.level) {
+      notify[result.level](result.message);
+    }
+  });
+  context.subscriptions.push({ dispose: aiNoticeSub });
 
   chatStorage = new ChatStorage(context.workspaceState, (message) => {
     logger.error(message);
