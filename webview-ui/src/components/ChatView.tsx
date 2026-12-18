@@ -581,6 +581,15 @@ export function ChatView({
             );
           })}
         </div>
+        <button
+          type="button"
+          className="chat-tab add"
+          title="New chat"
+          aria-label="New chat"
+          onClick={createChat}
+        >
+          +
+        </button>
         <span className="chat-announcement" role="status">{announcement}</span>
         {tabMenu && (
           <ChatTabContextMenu

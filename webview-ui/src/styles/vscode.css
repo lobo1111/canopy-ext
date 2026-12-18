@@ -497,6 +497,12 @@ select optgroup {
   flex: 0 0 auto;
 }
 
+.chat-tab.add {
+  min-width: 28px;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
 .chat-tab.active {
   background: color-mix(in srgb, var(--canopy-button-bg) 25%, transparent);
 }

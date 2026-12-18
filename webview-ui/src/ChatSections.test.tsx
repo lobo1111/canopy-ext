@@ -19,18 +19,21 @@ it("shows only open-project guidance before Project Chat binds", () => {
   expect(html).not.toMatch(/Restoring|button|textarea|tablist/);
 });
 
-it("labels the project tablist without persistent New chat or Close others chrome", () => {
+it("labels the project tablist with persistent New chat + and without Close others chrome", () => {
   const html = renderToStaticMarkup(
     <ChatView scope={{ kind: "context", contextId: "a", label: "Alpha" }} messages={[]} />,
   );
   expect(html).toContain('aria-label="Project · Alpha chats"');
-  expect(html).not.toMatch(/aria-label="New chat"/);
+  expect(html).toMatch(
+    /role="tablist"[\s\S]*?<\/div><button type="button" class="chat-tab add" title="New chat" aria-label="New chat"/,
+  );
+  expect(html.match(/aria-label="New chat"/g)).toHaveLength(1);
   expect(html).not.toContain("Close others");
-  expect(html).not.toMatch(/chat-tab add|chat-tab-close-others/);
+  expect(html).not.toMatch(/chat-tab-close-others/);
   expect(html).not.toMatch(/aria-haspopup|role="menu"/);
 });
 
-it("renders a per-tab close control for each thread", () => {
+it("renders a per-tab close control for each thread and a New chat +", () => {
   const threads = [
     { id: "t1", title: "One", busy: false, createdAt: 1, updatedAt: 1 },
     { id: "t2", title: "Two", busy: false, createdAt: 2, updatedAt: 2 },
@@ -46,8 +49,10 @@ it("renders a per-tab close control for each thread", () => {
   expect(html.match(/class="chat-tab-close"/g)).toHaveLength(2);
   expect(html).toContain('aria-label="Delete chat One"');
   expect(html).toContain('aria-label="Delete chat Two"');
-  expect(html).not.toMatch(/aria-label="New chat"/);
+  expect(html.match(/aria-label="New chat"/g)).toHaveLength(1);
+  expect(html).toMatch(/class="chat-tab add"/);
   expect(html).not.toContain("Close others");
+  expect(html).not.toMatch(/chat-tab-close-others/);
 });
 
 it("renders tab context menu items with Close others aria-disabled when alone", () => {
@@ -88,7 +93,7 @@ it("themes chat tab context menu with vscode menu tokens", () => {
   expect(css).toContain("--vscode-menu-border");
   expect(css).toContain("--vscode-menu-selectionBackground");
   expect(css).not.toContain(".chat-tab-close-others");
-  expect(css).not.toMatch(/\.chat-tab\.add\s*\{/);
+  expect(css).toMatch(/\.chat-tab\.add\s*\{/);
 });
 
 it("does not render draft .chat-error chrome; notifyUser posts host toast payloads", () => {
