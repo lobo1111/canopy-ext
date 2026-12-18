@@ -31,6 +31,36 @@ describe("public documentation", () => {
     expect(readFileSync("LICENSE", "utf8")).toMatch(/^MIT License/);
   });
 
+  it("states the Canopy daemon as a required external runtime dependency", () => {
+    const readme = readFileSync("README.md", "utf8");
+    const install = readme.split("## Quick start")[0] ?? "";
+    expect(install).toMatch(/## Install/);
+    expect(install).toMatch(/requires a separate daemon/i);
+    expect(install).toMatch(/not optional/i);
+    expect(install).toMatch(/not bundled in the VSIX/i);
+    expect(install).toContain("7755");
+    expect(install).toMatch(/Remote[–-]WSL|inside WSL/);
+    expect(install).toMatch(/refresh Projects/i);
+    expect(install).toContain("https://github.com/UniverLab/harness-canopy");
+    expect(install).toContain("https://univerlab.org/canopy/");
+    expect(install).toContain("https://univerlab.org/canopy/docs/");
+    expect(install).toMatch(/canopy daemon start/);
+  });
+
+  it("rejects a README Install section that omits daemon dependency surfaces", () => {
+    const broken = [
+      "## Install",
+      "",
+      "Install the VSIX from the marketplace.",
+      "",
+      "## Quick start",
+    ].join("\n");
+    const install = broken.split("## Quick start")[0] ?? "";
+    expect(install).not.toMatch(/not bundled in the VSIX/i);
+    expect(install).not.toContain("https://github.com/UniverLab/harness-canopy");
+    expect(install).not.toContain("7755");
+  });
+
   it("detects broken sibling links even when another directory has that name", () => {
     const links = targets("doc/chat.md", "[settings](doc/configuration.md)");
     expect(links).toEqual(["doc/doc/configuration.md"]);
