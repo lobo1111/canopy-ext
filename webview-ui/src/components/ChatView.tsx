@@ -558,6 +558,11 @@ export function ChatView({
               className={`chat-tab ${thread.id === activeChatId ? "active" : ""}`}
               aria-selected={thread.id === activeChatId}
               onClick={select}
+              onAuxClick={(event) => {
+                if (event.button !== 1) return;
+                event.preventDefault();
+                remove(thread.id);
+              }}
               onContextMenu={(event) => openTabMenu(event, thread.id)}
             >
               <Tooltip content={thread.title}>
