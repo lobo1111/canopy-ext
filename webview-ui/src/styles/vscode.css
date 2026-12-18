@@ -501,13 +501,6 @@ select optgroup {
   background: color-mix(in srgb, var(--canopy-button-bg) 25%, transparent);
 }
 
-.chat-tab.add {
-  min-width: 28px;
-  margin-left: auto;
-  justify-content: center;
-  flex: 0 0 auto;
-}
-
 .chat-tab-title {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -515,22 +508,68 @@ select optgroup {
 }
 
 .chat-tab-close {
-  opacity: 0.7;
+  flex: 0 0 auto;
+  margin-left: 2px;
   padding: 0 2px;
+  border: none;
+  border-radius: var(--canopy-radius);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.7;
+  line-height: 1;
 }
 
 .chat-tab-close:hover {
   opacity: 1;
 }
 
-.chat-tab-close-others {
-  max-width: none;
-  white-space: nowrap;
-  opacity: 0.85;
+.chat-tab-close:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+  opacity: 1;
 }
 
-.chat-tab-close-others:hover {
-  opacity: 1;
+.chat-tab-menu {
+  position: fixed;
+  z-index: 50;
+  min-width: 160px;
+  padding: 4px 0;
+  border: 1px solid var(--vscode-menu-border, var(--vscode-dropdown-border, var(--canopy-border)));
+  border-radius: var(--canopy-radius);
+  background: var(--vscode-menu-background, var(--vscode-dropdown-background, var(--canopy-bg)));
+  color: var(--vscode-menu-foreground, var(--vscode-dropdown-foreground, var(--canopy-fg)));
+  box-shadow: none;
+}
+
+.chat-tab-menu-item {
+  display: block;
+  width: 100%;
+  padding: 4px 12px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-tab-menu-item:hover,
+.chat-tab-menu-item:focus-visible {
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground, var(--canopy-list-hover)));
+  color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground, var(--canopy-fg)));
+  outline: none;
+}
+
+.chat-tab-menu-item[aria-disabled="true"] {
+  color: var(--vscode-disabledForeground, var(--canopy-description));
+  opacity: 0.6;
+  cursor: default;
+}
+
+.chat-tab-menu-item[aria-disabled="true"]:hover,
+.chat-tab-menu-item[aria-disabled="true"]:focus-visible {
+  background: transparent;
+  color: var(--vscode-disabledForeground, var(--canopy-description));
 }
 
 .chat-tab[aria-disabled="true"] {

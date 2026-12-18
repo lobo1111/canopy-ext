@@ -7,6 +7,7 @@ import {
   type ClipboardEvent,
   type FormEvent,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 import type {
   AiProviderChoice,
@@ -36,6 +37,10 @@ import {
   type DraftAttachment,
 } from "../attachments";
 import { Markdown } from "./Markdown";
+import {
+  ChatTabContextMenu,
+  type ChatTabMenuAction,
+} from "./ChatTabContextMenu";
 
 interface ChatViewProps {
   ready?: boolean;
@@ -90,9 +95,24 @@ export function ChatView({
   const closingOthers = useRef<number | undefined>(undefined);
   const tabs = useRef<HTMLDivElement>(null);
   const [focusedId, setFocusedId] = useState<string>();
-  const active = threads.find(thread => thread.id === activeChatId);
+  const [tabMenu, setTabMenu] = useState<{
+    x: number;
+    y: number;
+    targetChatId: string;
+  } | null>(null);
   const tabStop = threads.some(t => t.id === focusedId) ? focusedId : activeChatId;
   const canCloseOthers = threads.length > 1;
+
+  const dismissTabMenu = useCallback(() => {
+    const returnId = tabMenu?.targetChatId ?? activeChatId;
+    setTabMenu(null);
+    requestAnimationFrame(() => {
+      const target = returnId
+        ? document.getElementById(`tab-${returnId}`)
+        : tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+      (target ?? tabs.current)?.focus();
+    });
+  }, [tabMenu?.targetChatId, activeChatId]);
 
   const persistDraft = useCallback(
     (next: ComposerDraft) => {
@@ -124,7 +144,7 @@ export function ChatView({
     if (ready && deleting.current && !threads.some(t => t.id === deleting.current)) {
       deleting.current = undefined;
       setAnnouncement("Chat removed from this view.");
-      tabs.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
+      tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
     }
   }, [threads, ready]);
 
@@ -142,7 +162,7 @@ export function ChatView({
           : "No other chats to close — only one tab is open.",
       );
       tabs.current
-        ?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
+        ?.querySelector<HTMLElement>('[aria-selected="true"]')
         ?.focus();
     }
   }, [threads.length, ready]);
@@ -157,14 +177,55 @@ export function ChatView({
     postMessage({ type: "deleteChat", scope, chatId });
   };
 
-  const closeOthers = () => {
-    if (!canCloseOthers) {
+  const closeOthers = (keepChatId?: string) => {
+    const keep = keepChatId ?? activeChatId;
+    if (!canCloseOthers || !keep) {
       setAnnouncement("No other chats to close — only one tab is open.");
       return;
     }
     setAnnouncement("");
-    closingOthers.current = threads.length - 1;
-    postMessage({ type: "closeOtherChats", scope });
+    closingOthers.current = threads.filter((t) => t.id !== keep).length;
+    postMessage({ type: "closeOtherChats", scope, keepChatId: keep });
+  };
+
+  const createChat = () => {
+    setAnnouncement("");
+    creating.current = true;
+    postMessage({ type: "createChat", scope });
+  };
+
+  const openTabMenu = (event: ReactMouseEvent, chatId?: string) => {
+    event.preventDefault();
+    const targetChatId = chatId ?? activeChatId;
+    if (!targetChatId) return;
+    const pad = 4;
+    const menuWidth = 180;
+    const menuHeight = 108;
+    const maxX = typeof window !== "undefined" ? window.innerWidth - menuWidth - pad : event.clientX;
+    const maxY = typeof window !== "undefined" ? window.innerHeight - menuHeight - pad : event.clientY;
+    setTabMenu({
+      x: Math.max(pad, Math.min(event.clientX, maxX)),
+      y: Math.max(pad, Math.min(event.clientY, maxY)),
+      targetChatId,
+    });
+  };
+
+  const onTabMenuAction = (action: ChatTabMenuAction) => {
+    const targetId = tabMenu?.targetChatId;
+    setTabMenu(null);
+    if (action === "close" && targetId) {
+      remove(targetId);
+      return;
+    }
+    if (action === "closeOthers") {
+      if (!canCloseOthers) {
+        setAnnouncement("No other chats to close — only one tab is open.");
+        return;
+      }
+      closeOthers(targetId);
+      return;
+    }
+    if (action === "newChat") createChat();
   };
 
   const [modelDraft, setModelDraft] = useState(aiStatus?.selectedModel ?? "");
@@ -456,20 +517,32 @@ export function ChatView({
         {aiStatus?.notice}
       </div>
 
-      <div className="chat-tabs">
+      <div className="chat-tabs" onContextMenu={(event) => openTabMenu(event)}>
         <div ref={tabs} className="chat-tab-list" role="tablist" aria-label={`${scopeLabel} chats`}>
           {threads.map((thread, index) => {
+            const select = () =>
+              postMessage({
+                type: "selectChat",
+                scope,
+                chatId: thread.id,
+              });
             return (
-            <button
+            <div
               key={thread.id}
-              type="button"
               role="tab"
               id={`tab-${thread.id}`}
               aria-controls="chat-transcript"
               tabIndex={thread.id === tabStop ? 0 : -1}
               onFocus={() => setFocusedId(thread.id)}
               onKeyDown={(event) => {
-                if (event.key === "Delete") return remove(thread.id);
+                if (event.key === "Delete") {
+                  event.preventDefault();
+                  return remove(thread.id);
+                }
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  return select();
+                }
                 const positions: Record<string, number> = {
                   ArrowLeft: (index + threads.length - 1) % threads.length,
                   ArrowRight: (index + 1) % threads.length,
@@ -478,53 +551,43 @@ export function ChatView({
                 const next = positions[event.key];
                 if (next === undefined) return;
                 event.preventDefault();
-                const target = tabs.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next];
+                const target = tabs.current?.querySelectorAll<HTMLElement>('[role="tab"]')[next];
                 target?.focus();
               }}
               className={`chat-tab ${thread.id === activeChatId ? "active" : ""}`}
               aria-selected={thread.id === activeChatId}
-              onClick={() =>
-                postMessage({
-                  type: "selectChat",
-                  scope,
-                  chatId: thread.id,
-                })
-              }
+              onClick={select}
+              onContextMenu={(event) => openTabMenu(event, thread.id)}
               title={thread.title}
             >
               <span className="chat-tab-title">{thread.busy ? "… " : ""}{thread.title}</span>
-            </button>
+              <button
+                type="button"
+                className="chat-tab-close"
+                tabIndex={-1}
+                aria-label={`Delete chat ${thread.title}`}
+                title={`Delete chat ${thread.title}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  remove(thread.id);
+                }}
+              >
+                ×
+              </button>
+            </div>
             );
           })}
         </div>
-        {active && <button type="button" className="chat-tab chat-tab-close"
-          aria-label={`Delete chat ${active.title}`} title={`Delete chat ${active.title}`}
-          onClick={() => remove(active.id)}>×</button>}
-        <button
-          type="button"
-          className="chat-tab chat-tab-close-others"
-          aria-label="Close other chats in this scope"
-          title="Close other chats in this scope"
-          disabled={!canCloseOthers} aria-disabled={!canCloseOthers}
-          onClick={() => {
-            if (!canCloseOthers) return;
-            closeOthers();
-          }}
-        >
-          Close others
-        </button>
         <span className="chat-announcement" role="status">{announcement}</span>
-        <button
-          type="button"
-          className="chat-tab add"
-          title="New chat"
-          aria-label="New chat"
-          onClick={() => {
-            setAnnouncement("");
-            creating.current = true;
-            postMessage({ type: "createChat", scope });
-          }}
-        >+</button>
+        {tabMenu && (
+          <ChatTabContextMenu
+            x={tabMenu.x}
+            y={tabMenu.y}
+            closeOthersDisabled={!canCloseOthers}
+            onAction={onTabMenuAction}
+            onDismiss={dismissTabMenu}
+          />
+        )}
       </div>
 
       <div className="chat-messages" role="tabpanel" id="chat-transcript"

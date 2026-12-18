@@ -316,14 +316,13 @@ describe("chat view synchronization", () => {
   });
 });
 
-describe("closeOtherChats host confirm", () => {
+describe("closeOtherChats host UI (no confirm)", () => {
   beforeEach(() => {
     showWarningMessage.mockReset();
     showInformationMessage.mockReset();
   });
 
-  it("shows one WarningMessage with count and deletes on Delete", async () => {
-    showWarningMessage.mockResolvedValueOnce("Delete");
+  it("closes others immediately without WarningMessage, keeping active", async () => {
     const service = new ChatService(
       { listTools: () => [] } as unknown as ConstructorParameters<typeof ChatService>[0],
       new DemoLlmProvider(),
@@ -339,31 +338,33 @@ describe("closeOtherChats host confirm", () => {
     const view = openView(service, first);
     await view.receive({ type: "closeOtherChats", scope: first });
 
-    expect(showWarningMessage).toHaveBeenCalledTimes(1);
-    const [title, options, action] = showWarningMessage.mock.calls[0];
-    expect(title).toContain("3 other chat tab");
-    expect(title).toContain("General");
-    expect(options).toMatchObject({ modal: true });
-    expect(String(options.detail)).toMatch(/will remain/);
-    expect(action).toBe("Delete");
+    expect(showWarningMessage).not.toHaveBeenCalled();
     expect(service.listThreads(first)).toHaveLength(1);
     expect(service.getActiveChatId(first)).toBe(first.chatId);
   });
 
-  it("cancels without deletes", async () => {
-    showWarningMessage.mockResolvedValueOnce(undefined);
+  it("keeps keepChatId when it differs from active", async () => {
     const service = new ChatService(
       { listTools: () => [] } as unknown as ConstructorParameters<typeof ChatService>[0],
       new DemoLlmProvider(),
       {} as ConstructorParameters<typeof ChatService>[2],
     );
     const first = service.ensureScope({ kind: "general" });
+    const keep = service.createChat(first);
     service.createChat(first);
-    service.createChat(first);
+    service.selectChat(first, first.chatId!);
+    expect(service.getActiveChatId(first)).toBe(first.chatId);
+
     const view = openView(service, first);
-    await view.receive({ type: "closeOtherChats", scope: first });
-    expect(showWarningMessage).toHaveBeenCalledTimes(1);
-    expect(service.listThreads(first)).toHaveLength(3);
+    await view.receive({
+      type: "closeOtherChats",
+      scope: first,
+      keepChatId: keep.chatId!,
+    });
+
+    expect(showWarningMessage).not.toHaveBeenCalled();
+    expect(service.listThreads(first).map((t) => t.id)).toEqual([keep.chatId]);
+    expect(service.getActiveChatId(first)).toBe(keep.chatId);
   });
 
   it("no-ops with information message when only one tab", async () => {
@@ -384,42 +385,12 @@ describe("closeOtherChats host confirm", () => {
   });
 });
 
-describe("deleteChat host confirm", () => {
+describe("deleteChat host UI (no confirm)", () => {
   beforeEach(() => {
     showWarningMessage.mockReset();
   });
 
-  it("cancels without deleting and leaves threads intact", async () => {
-    showWarningMessage.mockResolvedValueOnce(undefined);
-    const service = new ChatService(
-      { listTools: () => [] } as unknown as ConstructorParameters<typeof ChatService>[0],
-      new DemoLlmProvider(),
-      {} as ConstructorParameters<typeof ChatService>[2],
-    );
-    const first = service.ensureScope({ kind: "general" });
-    const sibling = service.createChat(first);
-    await service.sendUserMessage(sibling, "keep");
-    const before = service.listThreads(first).map((t) => t.id);
-    const history = service.getHistory(sibling);
-
-    const view = openView(service, first);
-    await view.receive({
-      type: "deleteChat",
-      scope: first,
-      chatId: sibling.chatId!,
-    });
-
-    expect(showWarningMessage).toHaveBeenCalledTimes(1);
-    const [title, options] = showWarningMessage.mock.calls[0];
-    expect(String(title)).toMatch(/Permanently delete/);
-    expect(options).toMatchObject({ modal: true });
-    expect(String(options.detail)).toMatch(/All messages will be lost/);
-    expect(service.listThreads(first).map((t) => t.id)).toEqual(before);
-    expect(service.getHistory(sibling)).toEqual(history);
-  });
-
-  it("confirm deletes target and publishes chatList", async () => {
-    showWarningMessage.mockResolvedValueOnce("Delete");
+  it("deletes target immediately without WarningMessage and publishes chatList", async () => {
     const service = new ChatService(
       { listTools: () => [] } as unknown as ConstructorParameters<typeof ChatService>[0],
       new DemoLlmProvider(),
@@ -440,7 +411,7 @@ describe("deleteChat host confirm", () => {
       chatId: deletedId,
     });
 
-    expect(showWarningMessage).toHaveBeenCalledTimes(1);
+    expect(showWarningMessage).not.toHaveBeenCalled();
     expect(service.listThreads(first).map((t) => t.id)).toEqual([first.chatId]);
     expect(service.listThreads(first).some((t) => t.id === deletedId)).toBe(
       false,
@@ -452,6 +423,24 @@ describe("deleteChat host confirm", () => {
     if (lastList.type === "chatList") {
       expect(lastList.threads.map((t) => t.id)).toEqual([first.chatId]);
     }
+  });
+
+  it("ignores unknown chatId without WarningMessage", async () => {
+    const service = new ChatService(
+      { listTools: () => [] } as unknown as ConstructorParameters<typeof ChatService>[0],
+      new DemoLlmProvider(),
+      {} as ConstructorParameters<typeof ChatService>[2],
+    );
+    const first = service.ensureScope({ kind: "general" });
+    const before = service.listThreads(first).map((t) => t.id);
+    const view = openView(service, first);
+    await view.receive({
+      type: "deleteChat",
+      scope: first,
+      chatId: "missing-id",
+    });
+    expect(showWarningMessage).not.toHaveBeenCalled();
+    expect(service.listThreads(first).map((t) => t.id)).toEqual(before);
   });
 });
 
@@ -506,8 +495,8 @@ describe("Activity Bar chat isolation", () => {
     const ids = service.listThreads(general).map(t => t.id);
     expect(view.events.flatMap(e => e.type === "chatList" ? [e.threads.map(t => t.id)] : []))
       .toEqual([[general.chatId], ids]);
-    showWarningMessage.mockResolvedValueOnce("Delete");
     await project.receive({ type: "deleteChat", scope: first, chatId: second.chatId! });
+    expect(showWarningMessage).not.toHaveBeenCalled();
     expect(service.listThreads(a).map(t => t.id)).toEqual([first.chatId]);
   });
 
@@ -525,16 +514,16 @@ describe("Activity Bar chat isolation", () => {
     expect(view.events).toEqual([]);
   });
 
-  it("discards a pending delete confirmation after rebinding", async () => {
+  it("deletes immediately without a confirmation gate", async () => {
     const service = chats();
     const first = service.ensureScope(a);
     const active = service.createChat(a);
     const view = openView(service, active);
-    showWarningMessage.mockResolvedValueOnce("Delete");
-    const pending = view.receive({ type: "deleteChat", scope: active, chatId: first.chatId! });
+    await view.receive({ type: "deleteChat", scope: active, chatId: first.chatId! });
+    expect(showWarningMessage).not.toHaveBeenCalled();
+    expect(service.listThreads(a).map((t) => t.id)).toEqual([active.chatId]);
     view.provider.setScope(b);
-    await pending;
-    expect(service.listThreads(a)).toHaveLength(2);
+    expect(service.listThreads(a).map((t) => t.id)).toEqual([active.chatId]);
     expect(view.provider.getScope()).toMatchObject(b);
   });
 });

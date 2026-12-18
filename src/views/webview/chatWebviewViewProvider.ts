@@ -248,36 +248,19 @@ export class ChatWebviewViewProvider implements vscode.WebviewViewProvider, vsco
       case "deleteChat": {
         const target = this.chatService.listThreads(scope).find(t => t.id === message.chatId);
         if (!target) return;
-        const label = scope.kind === "general" ? "General" : scope.kind + " · " + scope.label;
-        const answer = await vscode.window.showWarningMessage(
-          `Permanently delete “${target.title}” from ${label}?`,
-          { modal: true, detail: "All messages will be lost and any running turn will be stopped." },
-          "Delete",
-        );
-        if (answer === "Delete" && stillActive()) this.chatService.deleteChat(scope, target.id);
+        if (stillActive()) this.chatService.deleteChat(scope, target.id);
         break;
       }
       case "closeOtherChats": {
         const threads = this.chatService.listThreads(scope);
-        const activeId = this.chatService.getActiveChatId(scope);
-        const active = threads.find((t) => t.id === activeId);
-        const others = threads.length - 1;
+        const keepId = message.keepChatId ?? this.chatService.getActiveChatId(scope);
+        const others = threads.filter((t) => t.id !== keepId).length;
         if (others <= 0) {
           notify.info("No other chats to close — only one tab is open.");
           break;
         }
-        const label =
-          scope.kind === "general" ? "General" : scope.kind + " · " + scope.label;
-        const answer = await vscode.window.showWarningMessage(
-          `Permanently delete ${others} other chat tab(s) from ${label}?`,
-          {
-            modal: true,
-            detail: `Only “${active?.title ?? "this chat"}” will remain. Messages will be lost; running turns on those tabs will stop.`,
-          },
-          "Delete",
-        );
-        if (answer === "Delete" && stillActive()) {
-          this.chatService.closeOtherChats(scope, activeId);
+        if (stillActive()) {
+          this.chatService.closeOtherChats(scope, keepId);
         }
         break;
       }

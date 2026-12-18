@@ -1,7 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "./App";
 import { ChatView } from "./components/ChatView";
+import { ChatTabContextMenu } from "./components/ChatTabContextMenu";
 import * as api from "./vscodeApi";
 
 afterEach(() => {
@@ -17,13 +19,76 @@ it("shows only open-project guidance before Project Chat binds", () => {
   expect(html).not.toMatch(/Restoring|button|textarea|tablist/);
 });
 
-it("labels the project tablist and offers one New chat button without a picker", () => {
+it("labels the project tablist without persistent New chat or Close others chrome", () => {
   const html = renderToStaticMarkup(
     <ChatView scope={{ kind: "context", contextId: "a", label: "Alpha" }} messages={[]} />,
   );
   expect(html).toContain('aria-label="Project · Alpha chats"');
-  expect(html.match(/aria-label="New chat"/g)).toHaveLength(1);
+  expect(html).not.toMatch(/aria-label="New chat"/);
+  expect(html).not.toContain("Close others");
+  expect(html).not.toMatch(/chat-tab add|chat-tab-close-others/);
   expect(html).not.toMatch(/aria-haspopup|role="menu"/);
+});
+
+it("renders a per-tab close control for each thread", () => {
+  const threads = [
+    { id: "t1", title: "One", busy: false, createdAt: 1, updatedAt: 1 },
+    { id: "t2", title: "Two", busy: false, createdAt: 2, updatedAt: 2 },
+  ];
+  const html = renderToStaticMarkup(
+    <ChatView
+      scope={{ kind: "general" }}
+      messages={[]}
+      threads={threads}
+      activeChatId="t1"
+    />,
+  );
+  expect(html.match(/class="chat-tab-close"/g)).toHaveLength(2);
+  expect(html).toContain('aria-label="Delete chat One"');
+  expect(html).toContain('aria-label="Delete chat Two"');
+  expect(html).not.toMatch(/aria-label="New chat"/);
+  expect(html).not.toContain("Close others");
+});
+
+it("renders tab context menu items with Close others aria-disabled when alone", () => {
+  const enabled = renderToStaticMarkup(
+    <ChatTabContextMenu
+      x={10}
+      y={20}
+      closeOthersDisabled={false}
+      onAction={() => {}}
+      onDismiss={() => {}}
+    />,
+  );
+  expect(enabled).toContain('role="menu"');
+  expect(enabled).toContain('aria-label="Chat tab actions"');
+  expect(enabled).toContain(">Close</button>");
+  expect(enabled).toContain(">Close others</button>");
+  expect(enabled).toContain(">New chat</button>");
+  expect(enabled).not.toContain('aria-disabled="true"');
+
+  const disabled = renderToStaticMarkup(
+    <ChatTabContextMenu
+      x={10}
+      y={20}
+      closeOthersDisabled
+      onAction={() => {}}
+      onDismiss={() => {}}
+    />,
+  );
+  expect(disabled).toMatch(/Close others/);
+  expect(disabled).toContain('aria-disabled="true"');
+});
+
+it("themes chat tab context menu with vscode menu tokens", () => {
+  const css = readFileSync(new URL("./styles/vscode.css", import.meta.url), "utf8");
+  expect(css).toContain(".chat-tab-menu");
+  expect(css).toContain("--vscode-menu-background");
+  expect(css).toContain("--vscode-menu-foreground");
+  expect(css).toContain("--vscode-menu-border");
+  expect(css).toContain("--vscode-menu-selectionBackground");
+  expect(css).not.toContain(".chat-tab-close-others");
+  expect(css).not.toMatch(/\.chat-tab\.add\s*\{/);
 });
 
 it("does not render draft .chat-error chrome; notifyUser posts host toast payloads", () => {

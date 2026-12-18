@@ -674,7 +674,7 @@ export type WebviewToExtMessage =
   | { type: "createChat"; scope: ChatScope }
   | { type: "retryChats"; scope: ChatScope }
   | { type: "deleteChat"; scope: ChatScope; chatId: string }
-  | { type: "closeOtherChats"; scope: ChatScope }
+  | { type: "closeOtherChats"; scope: ChatScope; keepChatId?: string }
   | { type: "selectChat"; scope: ChatScope; chatId: string }
   | { type: "setAiProvider"; provider: AiProviderChoice }
   | { type: "setAiModel"; model: string; revision: number }
