@@ -29,3 +29,17 @@ it("themes the board and keeps icon targets at least 24px", () => {
   expect(css).toMatch(/\.ops-board \.ops-icon\s*\{[^}]*min-width: 24px;[^}]*min-height: 24px;[^}]*background: transparent/);
   expect(css).toMatch(/\.ops-board select, \.ops-board option\s*\{[^}]*--vscode-dropdown-background[^}]*--vscode-dropdown-foreground[^}]*--vscode-dropdown-border/);
 });
+
+it("right-aligns Backlog Add in a flexible action track with hint below", () => {
+  expect(css).toMatch(
+    /\.backlog-name\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+min\(28%,\s*14rem\)\s+minmax\(max-content,\s*1fr\)/,
+  );
+  expect(css).toMatch(/\.backlog-add\s*\{[^}]*justify-self:\s*end/);
+  expect(css).toMatch(
+    /\.backlog-name\s*>\s*:is\(\[role="status"\],\s*\[role="alert"\],\s*\.backlog-hint\)\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/,
+  );
+  expect(css).toMatch(
+    /@media\s*\(max-width:\s*760px\)\s*\{[^}]*\.backlog-name\s*\{[^}]*minmax\(0,\s*1fr\)\s+min\(40%,\s*14rem\)\s+minmax\(max-content,\s*1fr\)/,
+  );
+  expect(css).not.toMatch(/\.backlog-name\s*\{[^}]*min\(24%,\s*12rem\)/);
+});

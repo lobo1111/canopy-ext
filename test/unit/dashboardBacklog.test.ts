@@ -393,3 +393,134 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
     rmSync(dir, { recursive: true, force: true });
   }
 }, 30000);
+
+it.skipIf(!chromium)("right-aligns Backlog Add across viewports and enqueue states", () => {
+  const dir = mkdtempSync(resolve("dashboard-align-"));
+  try {
+    buildSync({
+      stdin: { resolveDir: resolve("webview-ui/src"), loader: "tsx", contents: `
+        import { createRoot } from "react-dom/client";
+        import { flushSync } from "react-dom";
+        import { PanelView } from "./components/PanelView";
+        import "./styles/vscode.css";
+
+        const root = createRoot(document.querySelector("main"));
+        const snapshot = ${JSON.stringify({
+          ...snapshot,
+          specs: [
+            { id: "a", name: "Alpha", status: "pending" },
+            { id: "l", name: "LongNameThatShouldWrapWithoutOverlappingTheQueueControls", status: "pending" },
+          ],
+          members: [],
+          queues: [
+            { id: "11111111-1111-4111-8111-111111111111", name: "Queue" },
+            { id: "b", name: "Beta" },
+          ],
+          otherQueueMemberIds: { b: [] },
+        })};
+        let update;
+        const moves = [];
+        function render(overview = snapshot) {
+          flushSync(() => root.render(<PanelView overview={overview} update={update} onChangeQueue={m => {
+            moves.push(m);
+            if (m.action === "add") update = { ...m, pending: true };
+          }} />));
+        }
+        const find = selector => document.querySelector(selector);
+        function check(ok, label) {
+          if (!ok) { document.body.dataset.result = label; throw Error(label); }
+        }
+        function assertAligned(row, label, { expectWideGap = true } = {}) {
+          const cell = row.querySelector(".backlog-name");
+          const name = cell.children[0];
+          const select = cell.querySelector("select");
+          const add = cell.querySelector(".backlog-add");
+          const hint = cell.querySelector(".backlog-hint");
+          check(name.nextElementSibling === select, label + ": select after name");
+          check(select.nextElementSibling === add, label + ": add after select");
+          const cellBox = cell.getBoundingClientRect();
+          const selectBox = select.getBoundingClientRect();
+          const addBox = add.getBoundingClientRect();
+          const nameBox = name.getBoundingClientRect();
+          check(Math.abs((selectBox.top + selectBox.bottom) / 2 - (addBox.top + addBox.bottom) / 2) < 4,
+            label + ": same line");
+          const gap = addBox.left - selectBox.right;
+          if (expectWideGap) check(gap > 8, label + ": gap " + gap);
+          check(Math.abs(addBox.right - cellBox.right) <= 1,
+            label + ": right edge " + addBox.right + " vs " + cellBox.right);
+          check(add.getAttribute("aria-describedby") === hint.id, label + ": describedby");
+          const hintBox = hint.getBoundingClientRect();
+          check(hintBox.top + 0.5 >= Math.max(selectBox.bottom, addBox.bottom), label + ": hint below");
+          check(!(selectBox.right > addBox.left + 1 && selectBox.left < addBox.right - 1 &&
+            selectBox.bottom > addBox.top + 1 && selectBox.top < addBox.bottom - 1),
+            label + ": select/add overlap");
+          check(!(nameBox.right > addBox.left + 1 && nameBox.bottom > addBox.top + 1 &&
+            nameBox.top < addBox.bottom - 1 && nameBox.left < addBox.right - 1),
+            label + ": name/add overlap");
+          for (const node of cell.querySelectorAll('[role="status"], [role="alert"]')) {
+            const box = node.getBoundingClientRect();
+            check(box.top + 0.5 >= Math.max(selectBox.bottom, addBox.bottom), label + ": feedback below");
+          }
+          return { select, add, hint, cell };
+        }
+        const shortRow = () => find('[aria-label="Queue for Alpha"]').closest("tr");
+        render();
+        assertAligned(shortRow(), "default");
+        assertAligned(
+          find('[aria-label="Queue for LongNameThatShouldWrapWithoutOverlappingTheQueueControls"]').closest("tr"),
+          "long name", { expectWideGap: false });
+        const { select, add } = assertAligned(shortRow(), "before change");
+        select.value = "b";
+        flushSync(() => select.dispatchEvent(new Event("change", { bubbles: true })));
+        assertAligned(find('[aria-label="Add Alpha to queue Beta"]').closest("tr"), "after queue change");
+        flushSync(() => add.click());
+        render();
+        check(find('[aria-label="Add Alpha to queue Beta"]').textContent === "Queueing…", "pending label");
+        check(find('[aria-label="Queue for Alpha"]').disabled, "pending select");
+        assertAligned(shortRow(), "pending");
+        update = { ...moves.at(-1), pending: false, error: "Refused" };
+        render();
+        check(find('.backlog-name [role="alert"]').textContent.includes("Beta — Refused"), "error");
+        assertAligned(shortRow(), "error");
+        update = { ...moves.at(-1), pending: false };
+        render();
+        check(find('.backlog-name [role="status"]').textContent.includes("Added to Beta"), "success");
+        assertAligned(shortRow(), "success");
+        update = undefined;
+        snapshot.otherQueueMemberIds.b = ["a"];
+        render();
+        check(find('[aria-label="Add Alpha to queue Beta"]').textContent === "Queued", "queued");
+        assertAligned(shortRow(), "queued");
+        snapshot.queues = [];
+        snapshot.members = [];
+        snapshot.otherQueueMemberIds = {};
+        snapshot.graphs = [];
+        update = undefined;
+        render(snapshot);
+        const emptyAdd = find(".backlog-add");
+        const emptyHint = find(".backlog-hint");
+        check(emptyHint.dataset.empty === "true" && getComputedStyle(emptyHint).visibility !== "hidden",
+          "empty hint visible");
+        check(emptyAdd.getAttribute("aria-describedby") === emptyHint.id, "empty describedby");
+        assertAligned(emptyAdd.closest("tr"), "empty", { expectWideGap: false });
+        document.body.dataset.result = "passed";
+      ` },
+      bundle: true, jsx: "automatic", alias: { "@shared": resolve("shared") },
+      outfile: resolve(dir, "test.js"),
+    });
+    const file = resolve(dir, "index.html");
+    writeFileSync(file, `<link rel="stylesheet" href="test.css"><main></main>
+      <script>window.onunhandledrejection = e => document.body.dataset.result ||= e.reason.message; window.posts = []; window.acquireVsCodeApi = () => ({postMessage: m => window.posts.push(m)}); window.onerror = msg => document.body.dataset.result ||= msg</script><script src="test.js"></script>`);
+    for (const width of [1200, 760, 600]) {
+      const run = spawnSync("chromium", ["--headless", "--disable-gpu", "--no-first-run", "--no-sandbox",
+        `--window-size=${width},900`, "--user-data-dir=" + resolve(dir, "profile-" + width),
+        "--virtual-time-budget=2000", "--dump-dom", pathToFileURL(file).href],
+        { encoding: "utf8", timeout: 20000 });
+      expect(run.status, `${width}px: ${run.stderr}`).toBe(0);
+      expect(run.stdout.match(/data-result="([^"]*)"/)?.[1], `${width}px: ${run.stdout.slice(0, 500)}`)
+        .toBe("passed");
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60000);
