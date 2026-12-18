@@ -1,5 +1,5 @@
 import { Icon } from "./OpsIcon";
-import { canMoveToGap, dropIntent } from "@shared/queueDrop";
+import { canMoveToGap, dropIntent, queueDragFingerprint } from "@shared/queueDrop";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { queueDestination, type SpecActions } from "./specActions";
 import { QueueTabs } from "./QueueTabs";
@@ -9,6 +9,7 @@ import { Tooltip } from "../Tooltip";
 import { SectionCard, StatusPill } from "./primitives";
 
 type MoveSource = { action: "move" | "add"; specId: string };
+type DragState = { source: MoveSource; fingerprint: string };
 
 // Viewport coordinates keep gaps stable when the strip scrolls.
 export function queueDropTarget(x: number, cards: readonly Pick<DOMRect, "left" | "width">[]) {
@@ -54,12 +55,13 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
   const writable = Boolean(queue && members && !queueError && !busy && !offline && onChange);
   const ids = active?.map(m => m.id) ?? [];
   const controlOrigin = useRef(false);
-  const drag = useRef<{ source: MoveSource; snapshot: ProjectOverviewSnapshot }>();
+  const drag = useRef<DragState>();
   const backlogControl = useRef(false);
   const [hoverTab, setHoverTab] = useState<string>();
   const append = useMemo(() => queueDestination(overview, update, onChange), [overview, update, onChange]);
   const [marker, setMarker] = useState<string>();
   const position = result?.specId ? ids.indexOf(result.specId) : -1;
+  const fingerprint = queueDragFingerprint(overview);
 
   const pane = useRef<HTMLDivElement>(null);
   const focused = useRef<{ button: HTMLButtonElement; order: string[]; id: string }>();
@@ -105,6 +107,15 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
     setMarker(undefined);
   }
 
+  function dragAlive(): DragState | undefined {
+    const current = drag.current;
+    if (!writable || !current || current.fingerprint !== fingerprint) {
+      clear();
+      return;
+    }
+    return current;
+  }
+
   function draggable(source: MoveSource, enabled: boolean) {
     return {
       draggable: enabled,
@@ -115,15 +126,15 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
         if (!enabled || controlOrigin.current) return event.preventDefault();
         event.dataTransfer.effectAllowed = "move";
         event.dataTransfer.setData("application/x-canopy-spec", source.specId);
-        drag.current = { source, snapshot: overview };
+        drag.current = { source, fingerprint };
       },
       onDragEnd: clear,
     };
   }
 
   function target(event: DragEvent, drop = false) {
-    const current = drag.current;
-    if (!writable || current?.snapshot !== overview) return clear();
+    const current = dragAlive();
+    if (!current) return;
     const cards = Array.from(event.currentTarget.querySelectorAll("[data-position]"),
       card => card.getBoundingClientRect());
     const { gap, marker } = queueDropTarget(event.clientX, cards);
@@ -141,8 +152,10 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
   }
 
   useEffect(() => {
-    clear();
-  }, [overview, writable]);
+    if (!writable) return clear();
+    const current = drag.current;
+    if (current && current.fingerprint !== fingerprint) clear();
+  }, [fingerprint, writable]);
 
   return <div className="ops-board" onMouseDownCapture={event => {
     backlogControl.current = !!(event.target as Element).closest(".backlog-tab :is(select, button)");
@@ -155,7 +168,7 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
     if (!writable || backlogControl.current || (event.target as Element).closest("select, button")) return event.preventDefault();
     event.dataTransfer.effectAllowed = "copy";
     event.dataTransfer.setData("application/x-canopy-spec", specId);
-    drag.current = { source: { action: "add", specId }, snapshot: overview };
+    drag.current = { source: { action: "add", specId }, fingerprint };
   }}>
     <div className="ops-target" ref={pane}
       onFocus={event => {
@@ -191,8 +204,8 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
       </div>}>
         <QueueTabs overview={overview} busy={busy} onPending={onPending} update={update}
           hoverTab={hoverTab} onHover={setHoverTab} dropTarget={(event, queueId, drop) => {
-            const current = drag.current;
-            if (!actions || !writable || current?.snapshot !== overview || current.source.action !== "add" ||
+            const current = dragAlive();
+            if (!actions || !current || current.source.action !== "add" ||
                 !event.dataTransfer.types.includes("application/x-canopy-spec") ||
                 (drop && event.dataTransfer.getData("application/x-canopy-spec") !== current.source.specId)) return;
             const target = append(current.source.specId, actions, queueId);

@@ -1,6 +1,27 @@
-import type { QueueChange, QueueMember } from "./protocol";
+import { selectedQueue, type ProjectOverviewSnapshot, type QueueChange, type QueueMember } from "./protocol";
 
 export type Source = Pick<QueueChange, "action" | "specId">;
+
+/**
+ * DropIntent-relevant overview identity for in-flight DnD (FIX-26).
+ * Polls that only replace the overview object must keep the same fingerprint.
+ */
+export function queueDragFingerprint(overview: ProjectOverviewSnapshot): string {
+  const members = (overview.members ?? []).map(member => `${member.id}:${member.status}`).join(",");
+  const others = Object.entries(overview.otherQueueMemberIds ?? {})
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([queueId, ids]) => `${queueId}:${ids.join(",")}`)
+    .join("|");
+  return [
+    overview.projectHash,
+    selectedQueue(overview)?.id ?? "",
+    overview.status === "offline" ? "1" : "0",
+    overview.queueError ? "1" : "0",
+    overview.clearingId ? "1" : "0",
+    members,
+    others,
+  ].join("\n");
+}
 
 // Gaps refer to the original list. Lifting the source shifts later gaps left.
 export function canMoveToGap(active: readonly QueueMember[], from: number, gap: number) {

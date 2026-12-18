@@ -132,19 +132,31 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             find("[data-position]").dispatchEvent(drag("dragstart"));
             render();
             strip.dispatchEvent(drag("drop"));
-            check(!moves.length, "accepted stale drag");
+            check(moves.length === 1 && moves[0].action === "move" && moves[0].specId === "First" &&
+              moves[0].beforeSpecId === null && moves[0].expected.join() === "First,Last",
+              "equivalent refresh mid-reorder");
+            find("[data-position]").dispatchEvent(drag("dragstart"));
+            const beforeMembers = snapshot.members;
+            snapshot.members = [{ id: "Last", name: "Last", status: "pending" },
+              { id: "First", name: "First", status: "pending" }];
+            render();
+            strip.dispatchEvent(drag("drop"));
+            check(moves.length === 1, "meaningful membership mid-drag refused");
+            snapshot.members = beforeMembers;
+            render();
             click(find('[aria-label="Move First Right"]'));
-            check(moves.length === 1 && moves[0].action === "move" && moves[0].beforeSpecId === null &&
-              moves[0].expected.join() === "First,Last", "pending move");
+            check(moves.length === 2 && moves[1].action === "move" && moves[1].beforeSpecId === null &&
+              moves[1].expected.join() === "First,Last", "pending move");
             find("[data-position]").dispatchEvent(drag("dragstart"));
             strip.dispatchEvent(drag("drop"));
-            check(moves.length === 2 && moves[1].action === "move" && moves[1].specId === "First" &&
-              moves[1].beforeSpecId === null, "pending drag");
+            check(moves.length === 3 && moves[2].action === "move" && moves[2].specId === "First" &&
+              moves[2].beforeSpecId === null, "pending drag");
             click(find('[aria-label="Expand Alpha"]'));
             const select = find(".backlog-detail select");
             select.value = "alternate";
             flushSync(() => select.dispatchEvent(new Event("change", { bubbles:true })));
             const rowAdd = find('[aria-label="Enqueue Alpha to Build"]');
+            check(rowAdd.closest("tr")?.draggable, "row draggable without same-named queue gate");
             const readerAdd = find(".backlog-detail button.secondary");
             click(rowAdd);
             render();
@@ -188,13 +200,14 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             check(!find(".queue-strip"), "late response");
             reply(request, "Refused");
             check(find(".queue-strip") && find(".project-queues [role=alert]"), "restore failed selection");
-            async function dropRow(target, x = 9999) {
+            async function dropRow(target, x = 9999, refreshMid = false) {
               const row = find('[aria-label="Enqueue Alpha to Build"]').closest("tr");
               check(row?.draggable, "row draggable for tab drop");
               const dataTransfer = new DataTransfer();
               const send = (node,type) => flushSync(() => node.dispatchEvent(new DragEvent(type,
                 {bubbles:true, cancelable:true, dataTransfer, clientX:x})));
               send(row, "dragstart");
+              if (refreshMid) render();
               send(target, "dragover");
               if (target === tabs[1]) {
                 for (let i = 0; i < 20 && !target.classList.contains("drop-target"); i++) {
@@ -204,7 +217,14 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
               }
               send(target, "drop");
             }
-            await dropRow(find(".queue-strip"), find("[data-position]").getBoundingClientRect().right - 2);
+            const stripX = find("[data-position]").getBoundingClientRect().right - 2;
+            await dropRow(find(".queue-strip"), stripX, true);
+            check(moves.at(-1).action === "add" && moves.at(-1).specId === "a" &&
+              moves.at(-1).beforeSpecId === "Last" && moves.at(-1).queueId === graph.queueId,
+              "equivalent refresh mid-backlog→strip");
+            update = undefined;
+            render();
+            await dropRow(find(".queue-strip"), stripX);
             check(moves.at(-1).beforeSpecId === "Last" && moves.at(-1).queueId === graph.queueId, "strip gap");
             update = undefined;
             render();
@@ -402,20 +422,44 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
               const dataTransfer = new DataTransfer();
               const fire = (node, type) => flushSync(() => node.dispatchEvent(new DragEvent(type, {bubbles:true,dataTransfer})));
               const beta = find("#queue-tab-b");
-              fire(find(".backlog-disclosure").closest("tr"), "dragstart");
+              const queuedRow = () => find(".backlog-disclosure")?.closest("tr")
+                || find('[aria-label^="Enqueue Zulu"], [aria-label^="Already queued"]').closest("tr");
+              fire(queuedRow(), "dragstart");
+              overview.members = [{id:"z", name:"Zulu", status:"running"}];
               refresh();
               fire(beta, "drop");
-              check(window.posts.length === previousPosts, "stale tab drag rejected");
+              check(window.posts.length === previousPosts, "meaningful membership mid-drag tab refused");
+              overview.members = [{id:"z", name:"Zulu", status:"pending"}];
+              refresh();
+              fire(queuedRow(), "dragstart");
+              refresh();
+              fire(beta, "drop");
+              const addPost = window.posts.slice(previousPosts).find(post => post.type === "changeQueue");
+              check(addPost?.change?.action === "add" && addPost.change.queueId === "b" &&
+                addPost.change.specId === "z", "equivalent refresh mid-tab-drop");
+              message({type:"queueResult", update:{
+                projectHash: addPost.change.projectHash, queueId: addPost.change.queueId,
+                requestId: addPost.change.requestId, specId: addPost.change.specId, pending:false}});
+              const selectAfterAdd = window.posts.at(-1);
+              check(selectAfterAdd?.request?.action === "select" && selectAfterAdd.request.queueId === "b",
+                "tab add auto-select");
+              overview.selectedQueueId = "b";
+              overview.members = [];
+              overview.otherQueueMemberIds = { a: ["z"] };
+              message({type:"projectQueueResult", request: selectAfterAdd.request});
+              refresh();
+              overview.selectedQueueId = "a";
               overview.members = [];
               overview.otherQueueMemberIds = { b: ["z"] };
               refresh();
               const liveRow = find('[aria-label="Enqueue Zulu to Same · a"]')?.closest("tr");
               check(liveRow?.draggable, "live row draggable");
+              const notifyFrom = window.posts.length;
               fire(liveRow, "dragstart");
               fire(find("#queue-tab-b"), "drop");
               const last = window.posts.at(-1);
               const notify = window.posts.find((post, index) =>
-                index >= previousPosts && post.type === "notifyUser");
+                index >= notifyFrom && post.type === "notifyUser");
               check(notify?.level === "info" && /Already queued/i.test(notify.message) &&
                 last?.request?.action === "select" &&
                 !find(".project-queues").textContent.includes(notify.message),
