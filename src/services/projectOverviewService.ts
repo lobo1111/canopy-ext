@@ -50,8 +50,19 @@ export class ProjectOverviewService {
       });
     }
     const id = request.queueId;
+    if (request.action === "show") {
+      const queues = await this.client.listQueues();
+      const prefs = this.prefs(hash);
+      if (!prefs.hidden.includes(id) || !queues.some(queue => queue.id === id))
+        throw new Error("Queue unavailable. Refresh and try again.");
+      return this.save(hash, {
+        selected: id,
+        hidden: prefs.hidden.filter(hidden => hidden !== id),
+        optedIn: [...new Set([...prefs.optedIn, id])],
+      });
+    }
     // Validate the destination before saving it. A failed switch leaves the current tab intact.
-    const snapshot = await this.getOverview(hash, request.action === "select" ? id : undefined);
+    const snapshot = await this.getOverview(hash, id);
     if (!snapshot || snapshot.queueError || !snapshot.queues.some(q => q.id === id))
       throw new Error("Queue unavailable. Refresh and try again.");
     const prefs = this.prefs(hash);
@@ -59,11 +70,12 @@ export class ProjectOverviewService {
       await this.save(hash, { ...prefs, selected: id });
       return;
     }
-    if (request.action !== "hide" || selectedQueue(snapshot)?.id !== id) throw new Error("Queue changed");
+    if (request.action !== "hide") throw new Error("Queue changed");
     const reason = hideQueueBlockReason(snapshot);
     if (reason) throw new Error(reason);
     await this.save(hash, { ...prefs, hidden: [...prefs.hidden, id],
-      selected: snapshot.queues.find(q => q.id !== id)?.id });
+      selected: snapshot.queues.find(q => q.id !== id && q.id === prefs.selected)?.id
+        ?? snapshot.queues.find(q => q.id !== id)?.id });
   }
 
   constructor(
@@ -152,6 +164,7 @@ export class ProjectOverviewService {
         specsByScope: [],
         graphs: [],
         queues: [],
+        hiddenQueues: [],
         activity: [],
         signalsUnavailable: true,
         signals: [],
@@ -280,6 +293,8 @@ export class ProjectOverviewService {
       }
     }
 
+    const membersByQueue = new Map<string, ProjectOverviewSnapshot["members"]>();
+    if (selectedQueueId) membersByQueue.set(selectedQueueId, members);
     const otherQueueMemberIds: Record<string, string[]> = Object.create(null);
     const destinations = new Set(overviewQueues.map(queue => queue.id));
     for (const graph of overviewGraphs) {
@@ -290,7 +305,9 @@ export class ProjectOverviewService {
     await Promise.all(Array.from({ length: Math.min(4, targets.length) }, async () => {
       for (let id = targets.pop(); id; id = targets.pop()) {
         try {
-          otherQueueMemberIds[id] = (await this.client.listQueueMembers(id)).map(member => member.id);
+          const rows = await this.client.listQueueMembers(id);
+          membersByQueue.set(id, rows);
+          otherQueueMemberIds[id] = rows.map(member => member.id);
         } catch {
           // Leave only this destination unavailable until the next refresh.
         }
@@ -343,7 +360,7 @@ export class ProjectOverviewService {
       graphs: overviewGraphs,
     });
 
-    return {
+    const snapshot: ProjectOverviewSnapshot = {
       projectHash: project.workdir_hash,
       name: project.name,
       path: project.path,
@@ -355,6 +372,7 @@ export class ProjectOverviewService {
       specsByScope,
       graphs: overviewGraphs,
       queues: overviewQueues,
+      hiddenQueues: queues.filter(q => prefs.hidden.includes(q.id)).map(({ id, name }) => ({ id, name })),
       selectedQueueId,
       members,
       otherQueueMemberIds,
@@ -366,6 +384,12 @@ export class ProjectOverviewService {
       signals,
       updatedAt: Date.now(),
     };
+    for (const queue of overviewQueues) {
+      queue.hideBlockReason = hideQueueBlockReason({
+        ...snapshot, selectedQueueId: queue.id, members: membersByQueue.get(queue.id),
+      });
+    }
+    return snapshot;
   }
 }
 

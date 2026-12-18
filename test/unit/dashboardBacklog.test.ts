@@ -13,6 +13,7 @@ const snapshot: ProjectOverviewSnapshot = {
   specs: [{ id: "z", name: "Zulu", status: "failed" }, { id: "a", name: "Alpha", status: "pending" },
     { id: "c", name: "Done", status: "completed" }],
   members: ["First", "Last"].map(name => ({ id: name, name, status: "pending" })),
+  hiddenQueues: [],
   queues: [{ id: "11111111-1111-4111-8111-111111111111", name: "" }],
   counts: { total: 3, done: 1, failed: 1, active: 0, queued: 0, skipped: 0 },
   graphs: [{ id: "g", name: "Build", status: "idle", blocked: false, queueId: "11111111-1111-4111-8111-111111111111" }], activity: [], signals: [], specsByScope: [],
@@ -158,10 +159,7 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             render();
             const tabs = document.querySelectorAll(".project-queues [role=tab]");
             const count = window.posts.length;
-            const createTool = find('.queue-tools [aria-label="Create queue"]');
-            const hideTool = find('.queue-tools [aria-label="Hide queue"]');
-            flushSync(() => hideTool.click());
-            check(hideTool.disabled && !find(".queue-form"), "blocked hide");
+            check(!find('.queue-tools, .queue-form, [aria-label="Create queue"], [aria-label="Hide queue"], [aria-label="Show queue"]'), "selection only");
             const keyDown = key => flushSync(() => document.activeElement.dispatchEvent(
               new KeyboardEvent("keydown", {key, bubbles:true})));
             tabs[0].focus();
@@ -239,11 +237,16 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             respond(true);
             update = undefined;
             render();
+            click(find("#workspace-queues"));
+            check(!find(".backlog-tab, .queue-strip") && document.body.textContent.includes("No hidden queues."), "standalone queues");
+            const createTool = find('[aria-label="Create queue"]');
+            const hideFor = id => find("#queue-label-" + id).parentNode.querySelector('[aria-label="Hide queue"]');
+            let hideTool = hideFor("b");
             const beforeForms = window.posts.length;
             for (const tool of [createTool, hideTool]) {
               for (const escape of [true,false]) {
                 flushSync(() => tool.click());
-                check(find(".queue-form").previousElementSibling.matches(".queue-chrome"), "inline form");
+                check(find(".queue-management .queue-form"), "inline form");
                 if (escape) keyDown("Escape");
                 else flushSync(() => find(".queue-form button[type=button]").click());
                 check(!find(".queue-form") && document.activeElement === tool && window.posts.length === beforeForms,
@@ -263,29 +266,63 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             submit();
             const created = window.posts.at(-1).request;
             check(created.action === "create" && created.name === "Gamma", "trim create");
+            reply(created, "Create failed");
+            check(input.value === " Gamma " && find("#queue-error").textContent.includes("Create failed"), "retain draft");
+            submit();
+            const retried = window.posts.at(-1).request;
+            check(retried.requestId !== created.requestId && retried.name === "Gamma", "retry create");
             snapshot.queues.push({id:"c",name:"Gamma"});
             snapshot.selectedQueueId = "c";
             render();
-            reply(created);
-            check(find(".project-queues [aria-selected=true]").textContent === "Gamma", "created selected");
+            reply(retried);
+            check(find("li[aria-current]").textContent.includes("Gamma") && document.body.textContent.includes("Created Gamma"), "created selected");
+            hideTool = hideFor("c");
             flushSync(() => hideTool.click());
             check(document.activeElement.textContent === "Cancel" && find(".queue-form").textContent.includes("stay in Canopy"), "hide confirmation");
             snapshot.members = original;
             render();
-            check(find(".queue-form .btn").disabled && find("#hide-reason"), "refreshed hide block");
+            check(find(".queue-form .btn").disabled && find("#hide-reason-c"), "refreshed hide block");
             flushSync(() => find(".queue-form").requestSubmit());
-            check(window.posts.at(-1).request === created, "blocked submit sent nothing");
+            check(window.posts.at(-1).request === retried, "blocked submit sent nothing");
             snapshot.members = [];
             render();
             flushSync(() => find(".queue-form").requestSubmit());
             const hidden = window.posts.at(-1).request;
             check(hidden.action === "hide" && hidden.queueId === "c", "hide selected");
-            snapshot.queues.pop();
+            snapshot.hiddenQueues.push(snapshot.queues.pop());
             snapshot.selectedQueueId = graph.queueId;
             snapshot.members = original;
             render();
             reply(hidden);
-            check(!find(".project-queues [role=tablist]").textContent.includes("Gamma") && document.body.textContent.includes("Gamma hidden from this project") && find("[data-position]"), "hide fallback");
+            check(document.body.textContent.includes("Gamma hidden from this project") && hideFor(graph.queueId).disabled, "hide fallback");
+            click(find("#workspace-dashboard"));
+            check(!find(".project-queues [role=tablist]").textContent.includes("Gamma") && find("[data-position]"), "Dashboard fallback");
+            click(find("#workspace-queues"));
+            const show = () => flushSync(() => find('[aria-label="Show queue"]').click());
+            show();
+            const stale = window.posts.at(-1).request;
+            check(stale.action === "show" && stale.queueId === "c", "restore id");
+            reply(stale, "Queue unavailable. Refresh and try again.");
+            check(find('[role=alert]').textContent.includes("Queue unavailable"), "restore error");
+            show();
+            const restored = window.posts.at(-1).request;
+            click(find("#workspace-dashboard"));
+            reply(stale);
+            check(find("#queue-tab-b").ariaDisabled === "true", "pending across navigation");
+            snapshot.queues.push(snapshot.hiddenQueues.pop());
+            snapshot.selectedQueueId = "c";
+            snapshot.members = [];
+            render();
+            reply(restored);
+            check(find("#queue-tab-c").ariaSelected === "true", "restored tab");
+            click(find("#workspace-queues"));
+            check(document.body.textContent.includes("Restored Gamma"), "restore notice");
+            flushSync(() => find(".queue-management li button").click());
+            const selection = window.posts.at(-1).request;
+            check(selection.action === "select" && selection.queueId === graph.queueId, "selection visible");
+            snapshot.selectedQueueId = graph.queueId;
+            reply(selection);
+            hideTool = hideFor(graph.queueId);
             snapshot.queues = [snapshot.queues[0]];
             snapshot.members = [];
             snapshot.graphs = [];
@@ -294,6 +331,7 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             flushSync(() => find(".queue-form").requestSubmit());
             const last = window.posts.at(-1).request;
             check(last.action === "hide" && last.queueId === graph.queueId, "hide last");
+            snapshot.hiddenQueues = snapshot.queues;
             snapshot.queues = [];
             snapshot.selectedQueueId = undefined;
             render();
@@ -301,7 +339,7 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             window.requestAnimationFrame = callback => { focusFrame = callback; return 1; };
             reply(last);
             focusFrame();
-            check(document.activeElement === createTool && !hideTool.isConnected, "last hide focus");
+            check(document.activeElement === find("#queue-label-" + graph.queueId) && !hideTool.isConnected, "last hide focus");
             flushSync(() => root.render(<App />));
             const message = data => flushSync(() => window.dispatchEvent(new MessageEvent("message",{data})));
             const overview = { ...snapshot, queues:[{id:"a", name:"Same"}, {id:"b", name:"Same"}],

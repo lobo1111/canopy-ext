@@ -8,6 +8,7 @@ const snapshot: ProjectOverviewSnapshot = {
   specs: [{ id: "z", name: "Zulu", status: "failed" }, { id: "a", name: "Alpha", status: "pending" },
     { id: "c", name: "Done", status: "completed" }],
   members: ["First", "Last"].map(name => ({ id: name, name, status: "pending" })),
+  hiddenQueues: [],
   queues: [{ id: "11111111-1111-4111-8111-111111111111", name: "" }],
   counts: { total: 3, done: 1, failed: 1, active: 0, queued: 0, skipped: 0 },
   graphs: [{ id: "g", name: "Build", status: "idle", blocked: false, queueId: "11111111-1111-4111-8111-111111111111" }], activity: [], signals: [], specsByScope: [],

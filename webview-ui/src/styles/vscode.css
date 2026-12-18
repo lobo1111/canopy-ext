@@ -2005,7 +2005,6 @@ select optgroup {
   background: var(--canopy-bg);
   border-bottom: 1px solid var(--canopy-border);
 }
-.queue-tools { display: flex; flex: none; margin-left: auto; }
 .project-queues [role=tablist], .graph-tabs { display: flex; flex-wrap: nowrap; min-width: 0; overflow-x: auto; }
 .project-queues [role=tab],
 .graph-tabs > [role=tab] {
@@ -2033,7 +2032,7 @@ select optgroup {
 .queue-chrome button:focus-visible, .graph-tabs > button:focus-visible { outline: 1px solid var(--vscode-focusBorder, currentColor); outline-offset: -3px; }
 .queue-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .queue-form input {
-  min-width: 0; padding: 4px; color: var(--vscode-input-foreground); background: var(--vscode-input-background);
+  min-width: 0; padding: 4px; color: var(--vscode-input-foreground); background: var(--canopy-input-bg);
   border: 1px solid var(--canopy-border);
 }
 .queue-form input[aria-invalid=true] { border-color: var(--vscode-inputValidation-errorBorder); }
@@ -2041,3 +2040,16 @@ select optgroup {
   .project-queues [role=tab][aria-selected=true],
   .graph-tabs > [role=tab][aria-selected=true] { border-bottom-color: Highlight; }
 }
+
+.queue-management { overflow-wrap: anywhere; }
+.queue-management ul { list-style: none; padding: 0; }
+.queue-management li, .queue-management .btn { display: flex; align-items: center; gap: 6px; }
+.queue-management li { flex-wrap: wrap; padding: 8px; border-bottom: 1px solid var(--canopy-border); }
+.queue-management li:hover { background: var(--canopy-list-hover); }
+.queue-management li[aria-current] {
+  background: var(--vscode-list-inactiveSelectionBackground);
+  color: var(--vscode-list-inactiveSelectionForeground, var(--canopy-fg));
+}
+.queue-management li > span { flex: 1 1 12em; }
+.queue-management li > .muted, .queue-management form { flex-basis: 100%; }
+.queue-management :focus-visible { outline: 1px solid var(--vscode-focusBorder); }

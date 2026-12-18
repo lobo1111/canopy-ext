@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { dashboardQueue, type SpecActions } from "./specActions";
 import { QueueTabs } from "./QueueTabs";
 import { selectedQueue, queueProcessor, queueRemovalBlockReason, processorBusy, effectiveGraphStatus, isTerminalSpec, type CleanupRetry, type ProjectOverviewSnapshot,
-  type QueueRequest, type QueueUpdate } from "@shared/protocol";
+  type ProjectQueueRequest, type QueueRequest, type QueueUpdate } from "@shared/protocol";
 import { SectionCard, StatusPill } from "./primitives";
 
 type MoveSource = { action: "move" | "add"; specId: string };
@@ -19,6 +19,8 @@ export function queueDropTarget(x: number, cards: readonly Pick<DOMRect, "left" 
 }
 
 interface Props {
+  switching?: boolean;
+  onPending?: (request: ProjectQueueRequest) => void;
   actions?: SpecActions;
   backlog: React.ReactNode;
   overview: ProjectOverviewSnapshot;
@@ -28,10 +30,9 @@ interface Props {
   preferredId?: string;
 }
 
-export function OpsBoard({ actions, backlog, overview, update, onChange, onRetry, preferredId }: Props) {
+export function OpsBoard({ switching = false, onPending, actions, backlog, overview, update, onChange, onRetry, preferredId }: Props) {
   const { projectHash, graphs, members: confirmed, queueError } = overview;
   const queue = selectedQueue(overview);
-  const [switching, setSwitching] = useState(false);
   const members = switching ? undefined : confirmed;
   const offline = overview.status === "offline";
   const result = update && update.projectHash === projectHash && update.queueId === queue?.id
@@ -184,7 +185,7 @@ export function OpsBoard({ actions, backlog, overview, update, onChange, onRetry
             }}><Icon name={action}/></button>;
         })}
       </div>}>
-        <QueueTabs overview={overview} busy={busy} onPending={setSwitching} update={update}
+        <QueueTabs overview={overview} busy={busy} onPending={onPending} update={update}
           hoverTab={hoverTab} onHover={setHoverTab} dropTarget={(event, queueId, drop) => {
             const current = drag.current;
             if (!actions || !writable || current?.snapshot !== overview || current.source.action !== "add" ||

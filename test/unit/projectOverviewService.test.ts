@@ -366,7 +366,7 @@ it("protects the first active member on a fresh read and removes waiting members
   const graph = { id: "g", name: "Build", queueId: "q", status: "running", blocked: false };
   const expected = ["finished", "a", "b"];
   const snapshot: ProjectOverviewSnapshot = {
-    projectHash: "p", status: "active", queues: [{ id: "q", name: "Primary" }], specs: [],
+    projectHash: "p", status: "active", hiddenQueues: [], queues: [{ id: "q", name: "Primary" }], specs: [],
     name: "Project", path: "/p", daemonLabel: "ok", activity: [], signals: [], updatedAt: 1, specsByScope: [],
     counts: { active: 0, queued: 2, done: 1, failed: 0, skipped: 0, total: 3 },
     members: expected.map((id, i) => ({ id, name: id, status: i ? "pending" : "completed" })),
@@ -460,10 +460,47 @@ describe("Dashboard project queues", () => {
     const base = { projectHash: "p", requestId: "request" };
     const read = () => service.getOverview("p");
     const create = (name = " Beta ") => service.manageProjectQueue({ ...base, action: "create", name });
-    const target = (action: "select" | "hide", queueId: string) =>
+    const target = (action: "select" | "hide" | "show", queueId: string) =>
       service.manageProjectQueue({ ...base, action, queueId });
-    return { client, projects, graphs, queues, canonical, reload, service, base, read, create, target };
+    return { data, client, projects, graphs, queues, canonical, reload, service, base, read, create, target };
   }
+
+  it("restores only live hidden IDs and retains members and opt-ins across reloads", async () => {
+    const { data, client, projects, read, target, reload } = fixture();
+    data.set("ops.queues.p", { hidden: ["gone", "a"], optedIn: [] });
+    expect(await read()).toMatchObject({ queues: [], hiddenQueues: [{ id: "a", name: "Alpha" }] });
+    projects.getConnection.mockReturnValueOnce("offline");
+    expect((await read())?.hiddenQueues).toEqual([]);
+    for (const id of ["gone", "other"]) {
+      await expect(target("show", id)).rejects.toThrow("Queue unavailable. Refresh and try again.");
+    }
+    await target("show", "a");
+    await expect(target("show", "a")).rejects.toThrow("Queue unavailable. Refresh and try again.");
+    client.listQueueMembers.mockResolvedValue([{ id: "x", status: "completed" }]);
+    await target("hide", "a");
+    await target("show", "a");
+    expect(data.get("ops.queues.p")).toEqual({ selected: "a", optedIn: ["a"], hidden: ["gone"] });
+    expect(await reload().getOverview("p")).toMatchObject({
+      selectedQueueId: "a", hiddenQueues: [], members: [{ id: "x" }],
+    });
+    expect(client.createQueue).not.toHaveBeenCalled();
+    expect(projects.refreshAfterWrite).not.toHaveBeenCalled();
+  });
+
+  it("checks other rows independently and preserves selection when hiding one", async () => {
+    const { client, create, target, read } = fixture();
+    await create();
+    client.listQueueMembers.mockImplementation(async id => {
+      if (id === "a") throw Error("offline");
+      return [];
+    });
+    expect((await read())?.queues[0].hideBlockReason).toBe("Refresh to check queue status");
+    await expect(target("hide", "a")).rejects.toThrow("unavailable");
+    client.listQueueMembers.mockResolvedValue([]);
+    await target("hide", "a");
+    expect(await read()).toMatchObject({ selectedQueueId: "b", hiddenQueues: [{ id: "a" }] });
+    await expect(target("hide", "a")).rejects.toThrow("unavailable");
+  });
 
   it("reads a hidden shared binding once and isolates failed membership reads", async () => {
     const { client, target, read, canonical } = fixture();
@@ -550,7 +587,7 @@ describe("Dashboard project queues", () => {
   it("refuses stale, incomplete, occupied and secondary busy targets", async () => {
     const { client, create, target, graphs, read } = fixture();
     await create();
-    await expect(target("hide", "a")).rejects.toThrow("changed");
+    await expect(target("hide", "other")).rejects.toThrow("unavailable");
     client.listQueueMembers.mockRejectedValueOnce(new Error("partial"));
     await expect(target("hide", "b")).rejects.toThrow("unavailable");
     client.listQueueMembers.mockResolvedValueOnce([{ id: "x", status: "pending" }]);

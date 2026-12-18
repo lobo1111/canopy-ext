@@ -280,7 +280,7 @@ export class WebviewPanelManager implements vscode.Disposable {
           active.overviewRequest = undefined;
           try {
             const work = () => this.overview.manageProjectQueue(request);
-            if (request.action === "hide") await withQueueLock(request.queueId, work);
+            if (request.action === "hide" || request.action === "show") await withQueueLock(request.queueId, work);
             else await work();
           } finally {
             active.changingQueue = false;
@@ -415,6 +415,7 @@ export class WebviewPanelManager implements vscode.Disposable {
   ): Promise<void> {
     switch (tab) {
       case "dashboard":
+      case "queues":
       case "backlog":
       case "graph":
         await this.pushOverview(active);

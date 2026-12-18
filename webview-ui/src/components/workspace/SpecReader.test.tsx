@@ -41,6 +41,7 @@ const overview: ProjectOverviewSnapshot = {
       blocked: false,
     },
   ],
+  hiddenQueues: [],
   queues: [],
   activity: [],
   signals: [],

@@ -1,9 +1,11 @@
+import { QueueManagementTab } from "./workspace/QueueManagementTab";
+import { useExtensionMessage } from "../hooks/useExtensionMessage";
 import { useEffect, useMemo, useState } from "react";
 import type {
   ProjectEventsSnapshot,
   ProjectKnowledgeSnapshot,
   ProjectOverviewSnapshot,
-  CleanupRetry, QueueRequest, QueueUpdate,
+  CleanupRetry, ProjectQueueRequest, QueueRequest, QueueUpdate,
   SpecDetail,
   WorkspaceTabId,
 } from "@shared/protocol";
@@ -39,6 +41,7 @@ interface PanelViewProps {
 
 const TABS: Array<{ id: WorkspaceTabId; label: string }> = [
   { id: "dashboard", label: "Dashboard" },
+  { id: "queues", label: "Queues" },
   { id: "backlog", label: "Backlog" },
   { id: "graph", label: "Graph" },
   { id: "knowledge", label: "Knowledge" },
@@ -71,6 +74,12 @@ function ProjectPanel({
   const [epoch, setEpoch] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const projectHash = overview?.projectHash;
+  const [pending, setPending] = useState<ProjectQueueRequest>();
+  const switching = !!pending && pending.projectHash === projectHash;
+  useExtensionMessage(message => {
+    if (message.type === "projectQueueResult" && message.request.projectHash === projectHash &&
+        message.request.requestId === pending?.requestId) setPending(undefined);
+  });
   useEffect(() => {
     if (!projectHash) {
       return;
@@ -190,7 +199,7 @@ function ProjectPanel({
 
       <section className={tab === "dashboard" ? "workspace-body ops-body" : "workspace-body"}>
         {tab === "dashboard" ? (
-          <OpsBoard actions={actions} key={overview.projectHash}
+          <OpsBoard switching={switching} onPending={setPending} actions={actions} key={overview.projectHash}
             backlog={backlog}
             overview={overview}
             update={update}
@@ -199,6 +208,9 @@ function ProjectPanel({
             preferredId={preferredId}
           />
         ) : null}
+        <QueueManagementTab key={"queues-" + overview.projectHash} overview={overview}
+          active={tab === "queues"} onPending={setPending} loading={tabLoading?.queues}
+          busy={switching || !!overview.clearingId || !!(update?.pending && update.projectHash === projectHash)} />
         {tab === "backlog" && backlog}
         {tab === "graph" && <GraphTab overview={overview} preferredId={preferredId}
           graphId={graphId} focus={focus} epoch={epoch} refresh={refresh}

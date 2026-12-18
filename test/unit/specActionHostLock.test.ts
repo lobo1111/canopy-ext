@@ -479,3 +479,22 @@ it("reconciles a selected tab before acknowledging it and advances its waiting w
   await vi.waitFor(() => expect(changeQueue).toHaveBeenCalledWith(
     expect.objectContaining({ action: "start", graphId: "beta", queueId: "b" })));
 });
+
+it("serializes restore with member writes and refreshes before acknowledging", async () => {
+  const request = { action: "show", projectHash: "p", queueId: "q", requestId: "restore" } as const;
+  const post = vi.fn();
+  const manageProjectQueue = vi.fn();
+  const getOverview = vi.fn(async () => ({ projectHash: "p", queues: [], graphs: [], specs: [] }));
+  const host = new WebviewPanelManager({} as never, {} as never,
+    { getOverview, manageProjectQueue } as never, {} as never, { warn: vi.fn() } as never);
+  host["panels"].set("p", { itemId: "p", messenger: { post } } as never);
+  await withQueueLock("q", async () => {
+    await host["handleMessage"]("p", { type: "projectQueue", request });
+    expect(manageProjectQueue).not.toHaveBeenCalled();
+    expect(post).toHaveBeenCalledWith({ type: "projectQueueResult", request, error: "Queue update already in progress" });
+  });
+  post.mockClear();
+  await host["handleMessage"]("p", { type: "projectQueue", request });
+  expect(manageProjectQueue).toHaveBeenCalledWith(request);
+  expect(post.mock.calls.map(([message]) => message.type)).toEqual(["projectOverview", "projectQueueResult"]);
+});

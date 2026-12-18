@@ -146,6 +146,7 @@ export interface ProjectOverviewGraph {
 }
 
 export interface ProjectOverviewQueue {
+  hideBlockReason?: string;
   id: string;
   name: string;
   graphName?: string;
@@ -225,7 +226,7 @@ export function orderedGraphs(graphs: ProjectOverviewGraph[]) {
 
 export type ProjectQueueRequest = { projectHash: string; requestId: string } & (
   | { action: "create"; name: string }
-  | { action: "select" | "hide"; queueId: string }
+  | { action: "select" | "hide" | "show"; queueId: string }
 );
 
 export function selectedQueue(snapshot: ProjectOverviewSnapshot) {
@@ -290,6 +291,7 @@ export interface ProjectOverviewSnapshot {
   graphs: ProjectOverviewGraph[];
   selectedQueueId?: string;
   queues: ProjectOverviewQueue[];
+  hiddenQueues: { id: string; name: string }[];
   activity: ProjectOverviewActivity[];
   signalsUnavailable?: boolean;
   signals: ProjectOverviewSignal[];
@@ -298,6 +300,7 @@ export interface ProjectOverviewSnapshot {
 
 export type WorkspaceTabId =
   | "dashboard"
+  | "queues"
   | "backlog"
   | "graph"
   | "knowledge"
