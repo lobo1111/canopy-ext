@@ -13,6 +13,7 @@ import { ProjectOverviewService } from "./services/projectOverviewService";
 import { ProjectWorkspaceService } from "./services/projectWorkspaceService";
 import { ChatService } from "./services/chatService";
 import { BlockedChatInvestigator } from "./services/blockedChatInvestigator";
+import { ItemLifecycleNotifier } from "./services/itemLifecycleNotifier";
 import { AttachmentStaging } from "./services/attachmentStaging";
 import {
   ChatToolBridge,
@@ -218,6 +219,11 @@ export function activate(context: vscode.ExtensionContext): void {
     bindProjectChat(project);
   });
 
+  const autoInvestigateEnabled = () =>
+    vscode.workspace
+      .getConfiguration()
+      .get<boolean>(SETTINGS.autoInvestigateBlockers, true);
+
   const blockedInvestigator = new BlockedChatInvestigator({
     projects,
     client: canopyClient,
@@ -225,10 +231,16 @@ export function activate(context: vscode.ExtensionContext): void {
     contextChat,
     logger,
     notify,
-    isEnabled: () =>
-      vscode.workspace
-        .getConfiguration()
-        .get<boolean>(SETTINGS.autoInvestigateBlockers, true),
+    isEnabled: autoInvestigateEnabled,
+  });
+
+  const itemLifecycleNotifier = new ItemLifecycleNotifier({
+    projects,
+    client: canopyClient,
+    getQueuePrefs: (projectHash) => overview.queuePrefs(projectHash),
+    isAutoInvestigateEnabled: autoInvestigateEnabled,
+    notify,
+    logger,
   });
 
   context.subscriptions.push(createCanopyStatusBar(projects, panelManager));
@@ -237,6 +249,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     logger,
     blockedInvestigator,
+    itemLifecycleNotifier,
     {
       dispose: () => {
         chatToolBridge.dispose();

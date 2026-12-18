@@ -42,6 +42,12 @@ export class ProjectOverviewService {
       ?? { optedIn: [], hidden: [] };
   }
 
+  /** Read-only queue visibility prefs for FEAT-69 lifecycle scans. */
+  queuePrefs(projectHash: string): { optedIn: readonly string[]; hidden: readonly string[] } {
+    const prefs = this.prefs(projectHash);
+    return { optedIn: prefs.optedIn, hidden: prefs.hidden };
+  }
+
   private async save(hash: string, prefs: QueuePrefs) {
     this.preferences.set(hash, prefs);
     await this.state?.update("ops.queues." + hash, prefs);
