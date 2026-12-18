@@ -371,6 +371,7 @@ export class ActionRegistry {
           `daemon: ${overview.daemonLabel}`,
           `counts: active=${overview.counts.active} queued=${overview.counts.queued} done=${overview.counts.done} failed=${overview.counts.failed}`,
           `graphs: ${overview.graphs.length}, queues: ${overview.queues.length}`,
+          overview.selectedQueueId && !overview.queueError ? `selected Dashboard queue ID: ${overview.selectedQueueId}` : undefined,
           overview.callout ? `note: ${overview.callout}` : undefined,
           recent ? `recent specs:\n${recent}` : "recent specs: none",
         ]

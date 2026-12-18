@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   isTerminalSpec,
   processorBusy,
-  queueProcessor,
+  selectedQueue, queueProcessor,
   type ProjectOverviewGraph,
   type ProjectOverviewSnapshot,
 } from "@shared/protocol";
@@ -37,8 +37,8 @@ interface ActivePanel {
   overviewRequest?: symbol;
   changingQueue?: boolean;
   /** Suppresses FIX-18 auto-Start retries for the same completed epoch (`queueId:graphId`). */
-  autoAdvanceKey?: string;
-  manualQueueId?: string;
+  advancedGraphs?: Map<string, string>;
+  manualQueues?: Set<string>;
   cleanup?: {
     queueId: string;
     failures: NonNullable<ProjectOverviewSnapshot["removalFailures"]>;
@@ -266,19 +266,42 @@ export class WebviewPanelManager implements vscode.Disposable {
         await this.pushOverview(active, false, retry.specId);
         break;
       }
+      case "projectQueue": {
+        const { request } = message;
+        if (request?.projectHash !== itemId || !request.requestId) return;
+        let error: string | undefined;
+        try {
+          if (active.changingQueue) throw new Error("Queue update already in progress");
+          active.changingQueue = true;
+          active.overviewRequest = undefined;
+          try {
+            const work = () => this.overview.manageProjectQueue(request);
+            if (request.action === "hide") await withQueueLock(request.queueId, work);
+            else await work();
+          } finally {
+            active.changingQueue = false;
+            await this.pushOverview(active);
+          }
+        } catch (err) {
+          error = err instanceof Error ? err.message : String(err);
+        }
+        active.messenger.post({ type: "projectQueueResult", request, error });
+        break;
+      }
       case "changeQueue": {
         const { change } = message;
         if (!validChange(change, itemId)) return;
         const { projectHash, queueId, requestId, specId } = change;
         let error: string | undefined;
         try {
+          if (active.changingQueue) throw new Error("Queue update already in progress");
           await withQueueLock(queueId, async () => {
             active.changingQueue = true;
             active.overviewRequest = undefined;
             try {
-              if (change.action === "add") active.manualQueueId = queueId;
+              if (change.action === "add") (active.manualQueues ??= new Set()).add(queueId);
               await this.overview.changeQueue(change);
-              if (change.action === "start") active.manualQueueId = undefined;
+              if (change.action === "start") active.manualQueues?.delete(queueId);
             } finally {
               await this.pushOverview(active, true);
               active.changingQueue = false;
@@ -425,7 +448,7 @@ export class WebviewPanelManager implements vscode.Disposable {
     active: ActivePanel, overview: ProjectOverviewSnapshot, request: symbol,
     retry?: string, revalidated = false,
   ) {
-    const queueId = overview.queues?.[0]?.id;
+    const queueId = selectedQueue(overview)?.id;
     const post = (snapshot: ProjectOverviewSnapshot) =>
       active.messenger.post({ type: "projectOverview", overview: snapshot });
     if (overview.projectHash !== active.itemId) return;
@@ -451,11 +474,11 @@ export class WebviewPanelManager implements vscode.Disposable {
 
     const processor = queueProcessor(overview);
     if (!processor || !/^completed$/i.test(processor.status)) {
-      active.autoAdvanceKey = undefined;
+      active.advancedGraphs?.delete(queueId);
     }
     // FEAT-10: defer terminal cleanup while the bound processor is busy (between-spec advance).
-    if (processor && processorBusy(processor)) {
-      active.manualQueueId = undefined;
+    if (overview.graphs?.some(g => g.queueId === queueId && processorBusy(g))) {
+      active.manualQueues?.delete(queueId);
       return;
     }
 
@@ -464,10 +487,9 @@ export class WebviewPanelManager implements vscode.Disposable {
     // A previous processor success alone does not turn manual additions into a Start.
     const completed = finished.some(m => m.status === "completed");
     if (processor && /^completed$/i.test(processor.status) && completed && hasWaiters &&
-        active.manualQueueId !== queueId) {
-      const key = `${queueId}:${processor.id}`;
-      if (active.autoAdvanceKey !== key) {
-        active.autoAdvanceKey = key;
+        !active.manualQueues?.has(queueId)) {
+      if (!active.changingQueue && active.advancedGraphs?.get(queueId) !== processor.id) {
+        (active.advancedGraphs ??= new Map()).set(queueId, processor.id);
         this.autoAdvanceQueue(active, queueId, processor);
       }
       return;
@@ -485,7 +507,8 @@ export class WebviewPanelManager implements vscode.Disposable {
         const fresh = await this.overview.getOverview(active.itemId);
         if (!current()) return;
         if (!fresh || fresh.projectHash !== active.itemId) throw new Error("Project unavailable");
-        if (fresh.status === "offline" || fresh.queueError || fresh.queues[0]?.id !== queueId ||
+        if (fresh.status === "offline" || fresh.queueError || selectedQueue(fresh)?.id !== queueId ||
+            fresh.graphs?.some(g => g.queueId === queueId && processorBusy(g)) ||
             !fresh.members?.some(m => m.id === id && isTerminalSpec(m.status)) ||
             fresh.specs.some(s => s.id === id && !isTerminalSpec(s.status))) {
           this.acceptOverview(active, fresh, request, undefined, true);
@@ -528,7 +551,7 @@ export class WebviewPanelManager implements vscode.Disposable {
             const proc = queueProcessor(fresh);
             if (!proc || proc.id !== processor.id || processorBusy(proc) ||
                 !/^completed$/i.test(proc.status) ||
-                fresh.queues[0]?.id !== queueId || fresh.queueError || fresh.status === "offline" ||
+                selectedQueue(fresh)?.id !== queueId || fresh.queueError || fresh.status === "offline" ||
                 !fresh.members?.some(m => m.status === "completed") ||
                 !fresh.members.some(m => !isTerminalSpec(m.status))) {
               return;
@@ -692,7 +715,7 @@ export class WebviewPanelManager implements vscode.Disposable {
       const { specId, graphId, queueId } = message;
       let result: Awaited<ReturnType<ProjectWorkspaceService["runOrQueueSpec"]>>;
       try {
-        if (action === "queue") active.manualQueueId = queueId;
+        if (action === "queue") (active.manualQueues ??= new Set()).add(queueId);
         result = await this.workspace.runOrQueueSpec(active.itemId, { action, specId, graphId, queueId });
       } catch (err) {
         result = { ok: false, message: err instanceof Error ? err.message : String(err), graphId, queueId };
@@ -700,7 +723,7 @@ export class WebviewPanelManager implements vscode.Disposable {
       if (this.panels.get(active.itemId) !== active) {
         return;
       }
-      if (result.ok && action === "run") active.manualQueueId = undefined;
+      if (result.ok && action === "run") active.manualQueues?.delete(queueId);
       if (!result.ok) notifyError(result.message);
       active.messenger.post({
         type: "specActionResult",

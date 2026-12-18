@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer } from "react";
 import {
-  buildSpecActionRequest, isBusyGraphStatus, queueProcessor,
+  selectedQueue, type QueueRequest, buildSpecActionRequest,
   type ExtToWebviewMessage, type ProjectOverviewSnapshot, type QueueUpdate, type SpecRunGraphOption,
 } from "@shared/protocol";
 import { postMessage } from "../../vscodeApi";
@@ -67,32 +67,39 @@ export function useSpecActions(
   return actions;
 }
 
-export function dashboardQueue(overview: ProjectOverviewSnapshot, update?: QueueUpdate) {
-  const queue = overview.queues[0];
-  const processor = queueProcessor(overview);
-  const graph = processor && { ...processor, busy: isBusyGraphStatus(processor.status, processor.blocked) };
+export function dashboardQueue(overview: ProjectOverviewSnapshot, update?: QueueUpdate, change?: (request: QueueRequest) => void) {
+  const queue = selectedQueue(overview);
   const pending = update?.pending && update.projectHash === overview.projectHash && update.queueId === queue?.id;
   const ids = new Set(overview.members?.map(member => member.id));
   const reason = overview.status === "offline" ? "Canopy daemon unreachable. Use Refresh to retry."
     : !queue ? "No queue available."
-    : !graph ? "No graph bound to the queue. Refresh to retry."
+    : overview.graphsUnavailable ? "Queue bindings unavailable. Refresh to retry."
     : !overview.members || overview.queueError ? "Queue membership unavailable. Refresh to retry."
     : pending || overview.clearingId ? "Updating queue…" : undefined;
 
   return (id: string, actions: SpecActions) => {
     const entry = actions.get(id);
+    const adding = update?.action === "add" && update.queueId === queue?.id &&
+      update.projectHash === overview.projectHash && update.specId === id;
     const waiting = entry && !entry.result;
     const confirmed = entry?.result?.ok && entry.action === "queue" && entry.queueId === queue?.id
       && entry.members === overview.members;
     const queued = ids.has(id) || confirmed;
     const disabled = reason ?? (waiting ? "Spec action in progress." : queued ? "Already queued." : undefined);
     return {
-      label: waiting && entry.action === "queue" ? "Queueing…" : queued ? "Queued" : "Add",
-      hint: disabled ?? `Add using ${graph?.name}`,
+      error: adding ? update.error : undefined,
+      pending: !!(adding && pending),
+      label: (adding && pending) || waiting && entry.action === "queue" ? "Queueing…" : queued ? "Queued" : "Add",
+      destination: queue?.name,
+      hint: disabled ?? `Add to ${queue?.name || "Queue"}`,
       disabled: !!disabled,
       result: entry?.fromReader || (entry?.result?.ok && !confirmed) ? undefined : entry?.result,
       add() {
-        if (!disabled) actions.submit(id, "queue", graph);
+        if (disabled || !queue) return;
+        const request: QueueRequest = { action: "add", specId: id, projectHash: overview.projectHash,
+          queueId: queue.id, requestId: crypto.randomUUID(), beforeSpecId: null, expected: overview.members!.map(m => m.id) };
+        if (change) change(request);
+        else postMessage({ type: "changeQueue", change: request });
       },
     };
   };

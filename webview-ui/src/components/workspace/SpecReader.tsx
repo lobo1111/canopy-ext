@@ -18,6 +18,7 @@ import {
 } from "./primitives";
 
 interface SpecReaderProps {
+  dashboardAdd?: { pending: boolean; disabled: boolean; destination?: string; add(): void; hint: string };
   specId: string;
   overview: Pick<ProjectOverviewSnapshot, "projectHash">;
   onRetry?: () => void;
@@ -29,7 +30,7 @@ interface SpecReaderProps {
 type ActionKind = "run" | "queue";
 
 export function SpecReader({
-  actions: shared,
+  dashboardAdd, actions: shared,
   specId,
   overview,
   detail,
@@ -40,7 +41,7 @@ export function SpecReader({
   const actions = useSpecActions(overview.projectHash, undefined, shared);
   const [graphId, setGraphId] = useState("");
   const entry = actions.get(specId);
-  const pending = entry?.result ? undefined : entry?.action;
+  const pending = dashboardAdd?.pending ? "queue" : entry?.result ? undefined : entry?.action;
   const [status, setStatus] = useState<{
     kind: "ok" | "error";
     text: string;
@@ -66,7 +67,7 @@ export function SpecReader({
 
   const actionState = resolveSpecActionState(selectedGraph, pending);
   const runDisabled = actionState.runDisabled;
-  const queueDisabled = actionState.queueDisabled;
+  const queueDisabled = dashboardAdd?.disabled ?? actionState.queueDisabled;
   const eligibilityHint =
     actionState.hint ??
     (graphs.length === 0 ? "No graphs in this project" : undefined);
@@ -154,10 +155,11 @@ export function SpecReader({
                     type="button"
                     className="btn secondary"
                     disabled={queueDisabled}
-                    aria-label={`Add ${specLabel} to queue`}
-                    onClick={() => postAction("queue")}
+                    title={dashboardAdd?.hint}
+                    aria-label={`Add ${specLabel} to queue${dashboardAdd?.destination ? " " + dashboardAdd.destination : ""}`}
+                    onClick={dashboardAdd?.add ?? (() => postAction("queue"))}
                   >
-                    {pending === "queue" ? "Queueing…" : "Add to queue"}
+                    {pending === "queue" ? "Queueing…" : "Add to queue"}{dashboardAdd?.destination && " · " + dashboardAdd.destination}
                   </button>
                   {status?.kind === "error" ? (
                     <button

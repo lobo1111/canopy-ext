@@ -124,10 +124,10 @@ function ProjectPanel({
     if (specId) requestSpecDetail?.(overview.projectHash, specId);
   };
 
-  const primaryQueue = overview.queues[0];
+  const hasQueues = overview.queues.length > 0;
 
   const backlog = (
-    <BacklogTab actions={actions} update={update} embedded={tab === "dashboard"} overview={overview} onOpenSpec={selectSpec} sort={backlogSort}
+    <BacklogTab onChangeQueue={onChangeQueue} actions={actions} update={update} embedded={tab === "dashboard"} overview={overview} onOpenSpec={selectSpec} sort={backlogSort}
       selectedSpecId={selectedSpecId} detail={specDetail} loading={tabLoading?.specDetail}
       onOpenExecution={openExecution}
       onSort={(column) => setBacklogSort((current) => nextSort(current, column))} />
@@ -165,7 +165,7 @@ function ProjectPanel({
         <p className="overview-meta">
           <code>{overview.path}</code>
           <span> · {overview.daemonLabel}</span>
-          {tab === "dashboard" && primaryQueue ? <span>{" "}· Queue</span> : null}
+          {tab === "dashboard" && hasQueues ? <span>{" "}· Queue</span> : null}
         </p>
       </header>
 
@@ -198,7 +198,7 @@ function ProjectPanel({
 
       <section className={tab === "dashboard" ? "workspace-body ops-body" : "workspace-body"}>
         {tab === "dashboard" ? (
-          <OpsBoard
+          <OpsBoard key={overview.projectHash}
             backlog={backlog}
             overview={overview}
             update={update}

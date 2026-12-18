@@ -135,3 +135,12 @@ it("scopes knowledge deletion to the entry and project and propagates errors", a
   await expect(client.deleteKnowledgeEntry("a1b2c3d4", "project:a1b2c3d4")).rejects.toThrow();
   expect(call).toHaveBeenCalledTimes(2);
 });
+
+it("creates a named queue once and rejects missing identity", async () => {
+  const client = new CanopyClient({} as ConstructorParameters<typeof CanopyClient>[0], 0);
+  const call = vi.fn().mockResolvedValueOnce({ queue: { id: "b" } }).mockResolvedValueOnce({});
+  Object.assign(client, { callToolJson: call });
+  await expect(client.createQueue("Beta")).resolves.toBe("b");
+  expect(call.mock.calls).toEqual([["queue", { action: "create", name: "Beta" }]]);
+  await expect(client.createQueue("Missing")).rejects.toThrow("Missing created queue ID");
+});

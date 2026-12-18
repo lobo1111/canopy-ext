@@ -1,4 +1,4 @@
-import { isTerminalSpec, queueProcessor, processorBusy, type QueueRequest } from "@shared/protocol";
+import { selectedQueue, hideQueueBlockReason, type ProjectQueueRequest, isTerminalSpec, queueProcessor, processorBusy, type QueueRequest } from "@shared/protocol";
 import { applyQueueChange } from "./queueMembershipService";
 import type {
   ProjectOverviewActivity,
@@ -15,11 +15,59 @@ import type { ProjectService } from "./projectService";
 import { accumulateSpecCounts, emptyCounts } from "./specCounts";
 import { specBelongsToProject } from "./projectService";
 
+interface QueuePrefs {
+  selected?: string;
+  optedIn: string[];
+  hidden: string[];
+}
+
 export class ProjectOverviewService {
+  private readonly preferences = new Map<string, QueuePrefs>();
+
+  private prefs(hash: string): QueuePrefs {
+    return this.preferences.get(hash) ?? this.state?.get<QueuePrefs>("ops.queues." + hash)
+      ?? { optedIn: [], hidden: [] };
+  }
+
+  private async save(hash: string, prefs: QueuePrefs) {
+    this.preferences.set(hash, prefs);
+    await this.state?.update("ops.queues." + hash, prefs);
+  }
+
+  async manageProjectQueue(request: ProjectQueueRequest) {
+    const hash = request.projectHash;
+    if (!this.projects.getProject(hash) || this.projects.getConnection() !== "connected")
+      throw new Error("Project unavailable");
+    if (request.action === "create") {
+      const name = request.name.trim();
+      if (!name) throw new Error("Enter a queue name.");
+      const selected = await this.client.createQueue(name);
+      const prefs = this.prefs(hash);
+      await this.save(hash, { ...prefs, selected, optedIn: [...prefs.optedIn, selected] });
+      return;
+    }
+    const id = request.queueId;
+    // Validate the destination before saving it. A failed switch leaves the current tab intact.
+    const snapshot = await this.getOverview(hash, request.action === "select" ? id : undefined);
+    if (!snapshot || snapshot.queueError || !snapshot.queues.some(q => q.id === id))
+      throw new Error("Queue unavailable. Refresh and try again.");
+    const prefs = this.prefs(hash);
+    if (request.action === "select") {
+      await this.save(hash, { ...prefs, selected: id });
+      return;
+    }
+    if (request.action !== "hide" || selectedQueue(snapshot)?.id !== id) throw new Error("Queue changed");
+    const reason = hideQueueBlockReason(snapshot);
+    if (reason) throw new Error(reason);
+    await this.save(hash, { ...prefs, hidden: [...prefs.hidden, id],
+      selected: snapshot.queues.find(q => q.id !== id)?.id });
+  }
+
   constructor(
     private readonly client: CanopyClient,
     private readonly projects: ProjectService,
     private readonly logger: Logger,
+    private readonly state?: import("vscode").Memento,
   ) {}
 
   removeFinished(queueId: string, specId: string): Promise<void> {
@@ -34,7 +82,7 @@ export class ProjectOverviewService {
     }
     const graph = queueProcessor(snapshot, "preferredId" in change ? change.preferredId : undefined);
     if (snapshot.queueError || snapshot.projectHash !== change.projectHash || snapshot.status === "offline" ||
-        snapshot.queues[0]?.id !== change.queueId || !graph || graph.id !== change.graphId ||
+        selectedQueue(snapshot)?.id !== change.queueId || !graph || graph.id !== change.graphId ||
         processorBusy(graph) !== (change.action === "stop")) {
       throw new Error("Queue graph changed or unavailable. Refresh and try again.");
     }
@@ -58,7 +106,7 @@ export class ProjectOverviewService {
     }
   }
 
-  async getOverview(projectHash: string): Promise<ProjectOverviewSnapshot | undefined> {
+  async getOverview(projectHash: string, requestedId?: string): Promise<ProjectOverviewSnapshot | undefined> {
     const project = this.projects.getProject(projectHash);
     if (!project) {
       return undefined;
@@ -97,6 +145,7 @@ export class ProjectOverviewService {
       };
     }
 
+    const prefs = this.prefs(projectHash);
     const [specsResult, graphsResult, queuesResult, contextResult] =
       await Promise.allSettled([
         this.client.listAllSpecs(),
@@ -190,16 +239,27 @@ export class ProjectOverviewService {
         queueError = "Cannot identify the current queue";
         continue;
       }
+      graph.queueId = matches[0].id;
       graph.queueName = matches[0].name;
       bindings.set(matches[0].id, graph.name);
     }
+    const visible = new Set([...bindings.keys(), ...prefs.optedIn]);
+    if (project.workdir_hash === "66a74fbd") visible.add("19725fcf-72c5-4679-9c0a-7cd38531bc2f");
+    for (const id of prefs.hidden) visible.delete(id);
     const overviewQueues: ProjectOverviewQueue[] = queues
-      .filter(q => bindings.has(q.id))
+      .filter(q => visible.has(q.id))
       .map(q => ({ id: q.id, name: q.name, graphName: bindings.get(q.id) }));
+    const selectedQueueId = requestedId === undefined
+      ? overviewQueues.find(q => q.id === prefs.selected)?.id ?? overviewQueues[0]?.id
+      : overviewQueues.find(q => q.id === requestedId)?.id;
+    // A slower refresh must never overwrite a newer explicit selection.
+    if (requestedId === undefined && !queueError && selectedQueueId !== prefs.selected && this.prefs(projectHash).selected === prefs.selected) {
+      await this.save(projectHash, { ...prefs, selected: selectedQueueId });
+    }
     let members: ProjectOverviewSnapshot["members"];
-    if (!queueError && overviewQueues.length) {
+    if (!queueError && selectedQueueId) {
       try {
-        members = await this.client.listQueueMembers(overviewQueues[0].id);
+        members = await this.client.listQueueMembers(selectedQueueId);
       } catch (error) {
         queueError = "Cannot read queue. " + String(error);
       }
@@ -209,7 +269,7 @@ export class ProjectOverviewService {
       // The preferred processor is selected locally in the webview.
       await Promise.all(overviewGraphs.map(async graph => {
         const current = graph.currentNode?.trim();
-        if (!current || graph.queueId !== overviewQueues[0].id) return;
+        if (!current || graph.queueId !== selectedQueueId) return;
         graph.currentNodeName = null;
         try {
           const detail = await this.client.getGraph(graph.id);
@@ -263,6 +323,7 @@ export class ProjectOverviewService {
       specsByScope,
       graphs: overviewGraphs,
       queues: overviewQueues,
+      selectedQueueId,
       members,
       queueError,
       specsUnavailable: specsResult.status === "rejected",

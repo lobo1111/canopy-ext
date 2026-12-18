@@ -221,8 +221,26 @@ export function orderedGraphs(graphs: ProjectOverviewGraph[]) {
   return [...graphs].sort((a, b) => priority(b) - priority(a) || a.name.localeCompare(b.name));
 }
 
+export type ProjectQueueRequest = { projectHash: string; requestId: string } & (
+  | { action: "create"; name: string }
+  | { action: "select" | "hide"; queueId: string }
+);
+
+export function selectedQueue(snapshot: ProjectOverviewSnapshot) {
+  return snapshot.selectedQueueId === undefined ? snapshot.queues?.[0]
+    : snapshot.queues.find(q => q.id === snapshot.selectedQueueId);
+}
+
+export function hideQueueBlockReason(snapshot: ProjectOverviewSnapshot) {
+  const queue = selectedQueue(snapshot);
+  if (!queue || snapshot.queueError || snapshot.status === "offline" ||
+      snapshot.graphsUnavailable || !snapshot.members) return "Refresh to check queue status";
+  if (snapshot.members.some(m => !isTerminalSpec(m.status))) return "Finish or remove active members first";
+  if (snapshot.graphs.some(g => g.queueId === queue.id && processorBusy(g))) return "Stop all queue processors first";
+}
+
 export function queueProcessor(snapshot: ProjectOverviewSnapshot, preferredId?: string) {
-  const id = snapshot.queues[0]?.id;
+  const id = selectedQueue(snapshot)?.id;
   if (!id || snapshot.graphsUnavailable) return;
   const matches = orderedGraphs(snapshot.graphs.filter(g => g.queueId === id));
   return matches.find(g => g.id === preferredId) ?? matches[0];
@@ -237,7 +255,7 @@ export function queueRemovalBlockReason(snapshot: ProjectOverviewSnapshot, specI
   const head = snapshot.members?.find(member => !isTerminalSpec(member.status));
   if (head?.id !== specId) return;
   if (snapshot.graphsUnavailable) return "Refresh to check queue status";
-  if (snapshot.graphs.some(graph => graph.queueId === snapshot.queues[0]?.id && processorBusy(graph))) {
+  if (snapshot.graphs.some(graph => graph.queueId === selectedQueue(snapshot)?.id && processorBusy(graph))) {
     return "Stop the queue before removing the first item";
   }
 }
@@ -266,6 +284,7 @@ export interface ProjectOverviewSnapshot {
   specs: ProjectOverviewSpec[];
   specsByScope: ProjectOverviewScopeCount[];
   graphs: ProjectOverviewGraph[];
+  selectedQueueId?: string;
   queues: ProjectOverviewQueue[];
   activity: ProjectOverviewActivity[];
   signalsUnavailable?: boolean;
@@ -495,6 +514,7 @@ export type ExtToWebviewMessage =
   | { type: "init"; view: WebviewKind; scope?: ChatScope; item?: CanopyItem }
   | { type: "stateUpdated"; items: CanopyItem[] }
   | { type: "itemUpdated"; item: CanopyItem }
+  | { type: "projectQueueResult"; request: ProjectQueueRequest; error?: string }
   | { type: "queueResult"; update: QueueUpdate }
   | { type: "overviewFailed"; projectHash: string; error: string }
   | { type: "projectOverview"; overview: ProjectOverviewSnapshot }
@@ -576,6 +596,7 @@ export type WebviewToExtMessage =
   | { type: "ready" }
   | { type: "selectItem"; itemId: string }
   | { type: "retryRemoval"; retry: CleanupRetry }
+  | { type: "projectQueue"; request: ProjectQueueRequest }
   | { type: "changeQueue"; change: QueueRequest }
   | { type: "refreshOverview"; projectHash: string }
   | {

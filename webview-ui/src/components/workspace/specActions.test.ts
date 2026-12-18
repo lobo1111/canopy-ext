@@ -30,11 +30,11 @@ describe("Dashboard row Add", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it("posts once with the ordered bound graph, routes failures, retries and waits for membership", () => {
+  it("keeps non-Dashboard submissions on their bound graph and posts once, routes failures, retries and waits for membership", () => {
     const post = vi.spyOn(api, "postMessage").mockImplementation(() => {});
     const actions = new SpecActions("p", () => {});
     const row = () => dashboardQueue(overview, { ...update, projectHash: "other" })("z", actions);
-    const add = row().add;
+    const add = () => actions.submit("z", "queue", { ...overview.graphs[2], busy: true });
     add();
     add();
     const reader = vi.fn();
@@ -49,7 +49,7 @@ describe("Dashboard row Add", () => {
     actions.receive({ ...result, ok: false, message: "Refused" });
     expect(row().result?.message).toBe("Refused");
     expect(row().disabled).toBe(false);
-    row().add();
+    add();
     actions.receive(result, overview.members);
     expect(row().label).toBe("Queued");
     row().add();
@@ -57,6 +57,16 @@ describe("Dashboard row Add", () => {
     expect(reader).not.toHaveBeenCalled();
     expect(dashboardQueue({ ...overview, members: [snapshot.specs[0]] })("z", actions).disabled).toBe(true);
     expect(dashboardQueue({ ...overview, members: [] })("z", actions).disabled).toBe(false);
+  });
+
+  it("appends to the selected unbound queue with its complete expected order", () => {
+    const change = vi.fn();
+    const row = dashboardQueue({ ...snapshot, graphs: [], selectedQueueId: "b",
+      queues: [...snapshot.queues, { id: "b", name: "Beta" }] }, undefined, change)("z", new SpecActions("p", () => {}));
+    expect(row.hint).toBe("Add to Beta");
+    row.add();
+    expect(change).toHaveBeenCalledWith({ action: "add", queueId: "b", projectHash: "p", specId: "z",
+      expected: ["First", "Last"], beforeSpecId: null, requestId: expect.any(String) });
   });
 
   it("keeps a reader submission exclusive and returns its result only to the reader", () => {
@@ -76,7 +86,7 @@ describe("Dashboard row Add", () => {
     const post = vi.spyOn(api, "postMessage").mockImplementation(() => {});
     const actions = new SpecActions("p", () => {});
     const cases: Partial<ProjectOverviewSnapshot>[] = [
-      { status: "offline" }, { queues: [] }, { graphs: [] }, { graphsUnavailable: true },
+      { status: "offline" }, { queues: [] }, { graphsUnavailable: true },
       { members: undefined }, { queueError: "stale" }, { members: [snapshot.specs[0]] }, { clearingId: "z" },
     ];
     for (const patch of cases) {

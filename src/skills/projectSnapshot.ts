@@ -42,6 +42,9 @@ export async function buildProjectSnapshotText(
           .map((s) => `${s.name}:${s.status}`)
           .join(", ") || "none"}`,
       );
+      if (snap.selectedQueueId && !snap.queueError) {
+        lines.push(`  selected Dashboard queue ID: ${snap.selectedQueueId}`);
+      }
       if (snap.callout) {
         lines.push(`  note: ${snap.callout}`);
       }

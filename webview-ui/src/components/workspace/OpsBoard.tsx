@@ -1,10 +1,11 @@
 import { canMoveToGap, dropIntent } from "@shared/queueDrop";
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { queueProcessor, queueRemovalBlockReason, processorBusy, effectiveGraphStatus, isTerminalSpec, type CleanupRetry, type ProjectOverviewSnapshot,
+import { QueueTabs } from "./QueueTabs";
+import { selectedQueue, queueProcessor, queueRemovalBlockReason, processorBusy, effectiveGraphStatus, isTerminalSpec, type CleanupRetry, type ProjectOverviewSnapshot,
   type QueueRequest, type QueueUpdate } from "@shared/protocol";
 import { SectionCard, StatusPill } from "./primitives";
 
-type MoveSource = { action: "move"; specId: string };
+type MoveSource = { action: "move" | "add"; specId: string };
 
 // Viewport coordinates keep gaps stable when the strip scrolls.
 export function queueDropTarget(x: number, cards: readonly Pick<DOMRect, "left" | "width">[]) {
@@ -25,16 +26,18 @@ interface Props {
 }
 
 export function OpsBoard({ backlog, overview, update, onChange, onRetry, preferredId }: Props) {
-  const { projectHash, graphs, members, queues, queueError } = overview;
-  const queue = queues[0];
+  const { projectHash, graphs, members: confirmed, queueError } = overview;
+  const queue = selectedQueue(overview);
+  const [switching, setSwitching] = useState(false);
+  const members = switching ? undefined : confirmed;
   const offline = overview.status === "offline";
   const result = update && update.projectHash === projectHash && update.queueId === queue?.id
     ? update : undefined;
-  const busy = Boolean(result?.pending || overview.clearingId);
+  const busy = Boolean(switching || result?.pending || overview.clearingId);
   const rawIds = members?.map(m => m.id) ?? [];
   const active = members?.filter(m => !isTerminalSpec(m.status));
   const codes = new Map(overview.specs.map(spec => [spec.id, spec.code]));
-  const processor = queueProcessor(overview, preferredId);
+  const processor = switching ? undefined : queueProcessor(overview, preferredId);
   const current = processor?.currentNode?.trim();
   // Older snapshots can carry a plain step label without a resolution result.
   const label = processor?.currentNodeName === undefined
@@ -82,7 +85,7 @@ export function OpsBoard({ backlog, overview, update, onChange, onRetry, preferr
   }, [busy, members]);
 
   function submit(source: MoveSource, gap: number) {
-    if (!writable) return;
+    if (!writable || !queue) return;
     const intent = dropIntent(active ?? [], source, gap, rawIds);
     if (intent) onChange?.({ ...intent, projectHash, queueId: queue.id, requestId: crypto.randomUUID() });
   }
@@ -131,7 +134,16 @@ export function OpsBoard({ backlog, overview, update, onChange, onRetry, preferr
     clear();
   }, [overview, writable]);
 
-  return <div className="ops-board">
+  return <div className="ops-board" onClickCapture={event => {
+    if (switching && (event.target as Element).closest(".backlog-tab")) event.stopPropagation();
+  }} onDragEnd={clear} onDragStart={event => {
+    const row = (event.target as Element).closest<HTMLElement>("tr[draggable=true]");
+    const specId = row?.dataset.spec;
+    if (!specId || !writable) return;
+    event.dataTransfer.effectAllowed = "copy";
+    event.dataTransfer.setData("application/x-canopy-spec", specId);
+    drag.current = { source: { action: "add", specId }, snapshot: overview };
+  }}>
     <div className="ops-target" ref={pane}
       onFocus={event => {
         const button = event.target;
@@ -142,7 +154,7 @@ export function OpsBoard({ backlog, overview, update, onChange, onRetry, preferr
       onBlur={event => {
         if (event.relatedTarget || event.target.isConnected) focused.current = undefined;
       }}>
-      <SectionCard title="Queue" action={<div className="ops-controls">
+      <SectionCard title="Queue" action={switching ? null : <div className="ops-controls">
         {processor ? <>
           <span className="ops-name" title={[processor.name, step, processor.blocker].filter(Boolean).join(" · ")}>
             {processor.name}
@@ -162,11 +174,13 @@ export function OpsBoard({ backlog, overview, update, onChange, onRetry, preferr
             }}><Icon name={action}/></button>;
         })}
       </div>}>
+        <QueueTabs overview={overview} busy={busy} onPending={setSwitching}/>
         <div className="queue-notices">
+          {result?.error && result.action && result.action !== "remove" && result.action !== "add" && <div role="alert">{result.error}</div>}
           {offline && <div role="alert">Canopy daemon unreachable. Use Refresh to retry.
             {members && " Showing stale membership."}</div>}
           {!offline && queueError && <div role="alert">{queueError}. {members && "Showing stale membership."} Refresh to retry.</div>}
-          {!queueError && !offline && !queue && <p>No queue bound</p>}
+          {!queueError && !offline && !queue && <p>No queues in this project</p>}
           {result?.action === "remove" && result.error && <div role="alert">
             Could not remove {active?.[position]?.name ?? result.specId} from queue. {result.error}
           </div>}
@@ -174,6 +188,7 @@ export function OpsBoard({ backlog, overview, update, onChange, onRetry, preferr
             !result?.error && !queueError && position >= 0 &&
             `${active?.[position].name} at position ${position + 1}`}</div>
         </div>
+        {queue && <div role="tabpanel" id="queue-panel" aria-labelledby={"queue-tab-" + queue.id} aria-busy={busy}>
         {active && <div className="queue-strip"
           onDragOver={event => target(event)}
           onDragLeave={event => {
@@ -251,6 +266,7 @@ export function OpsBoard({ backlog, overview, update, onChange, onRetry, preferr
             </div>;
           })}
         </div>
+      </div>}
       </SectionCard>
     </div>
     {backlog}

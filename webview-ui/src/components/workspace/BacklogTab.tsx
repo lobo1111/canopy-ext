@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { backlogRows, columns, type BacklogSort } from "./backlogSort";
 import { dashboardQueue, useSpecActions, type SpecActions } from "./specActions";
 import { SpecReader } from "./SpecReader";
-import type { GraphExecution, SpecDetail, QueueUpdate, ProjectOverviewSnapshot } from "@shared/protocol";
+import type { GraphExecution, SpecDetail, QueueRequest, QueueUpdate, ProjectOverviewSnapshot } from "@shared/protocol";
 import {
   EmptyState,
   FilterChips,
@@ -13,6 +13,7 @@ import {
 
 interface BacklogTabProps {
   embedded?: boolean;
+  onChangeQueue?: (request: QueueRequest) => void;
   actions?: SpecActions;
   update?: QueueUpdate;
   overview: ProjectOverviewSnapshot | Pick<ProjectOverviewSnapshot, "specs" | "queues" | "projectHash">
@@ -35,7 +36,7 @@ export function BacklogTab(props: BacklogTabProps) {
 }
 
 function BacklogTable({
-  embedded, actions: shared, update,
+  embedded, onChangeQueue, actions: shared, update,
   overview,
   sort,
   onSort,
@@ -67,7 +68,7 @@ function BacklogTable({
       { query: "", statusFilter: "all", scopeFilter: "all" },
       sort && headers.some(([key]) => key === sort.column) ? sort : null)
     : backlogRows(overview.specs, { query, statusFilter, scopeFilter }, sort);
-  const queue = embedded && "graphs" in overview ? dashboardQueue(overview, update) : undefined;
+  const queue = embedded && "graphs" in overview ? dashboardQueue(overview, update, onChangeQueue) : undefined;
 
   const regionId = useId();
   const container = useRef<HTMLDivElement>(null);
@@ -129,7 +130,7 @@ function BacklogTable({
             const current = detail?.id === spec.id ? detail : undefined;
             return (
               <Fragment key={spec.id}>
-                <tr data-spec={spec.id}>
+                <tr data-spec={spec.id} draggable={add && !add.disabled ? true : undefined}>
                   <td>
                     <button type="button" className="backlog-disclosure"
                       ref={open ? disclosure : undefined}
@@ -146,10 +147,11 @@ function BacklogTable({
                     <div className="backlog-name">
                       <span>{spec.name}</span>
                       <button type="button" className="backlog-add"
-                        aria-label={`Add ${spec.code || spec.name || spec.id} to queue`}
+                        aria-label={`Add ${spec.code || spec.name || spec.id} to queue${add?.destination ? " " + add.destination : ""}`}
                         aria-disabled={add?.disabled ?? true} aria-describedby={hintId}
                         onClick={add?.add}>{add?.label ?? "Add"}</button>
                       <span id={hintId} className="backlog-hint muted">{add?.hint ?? "No queue available."}</span>
+                      {add?.error && <span role="alert">{add.error}</span>}
                       {add?.result && <span role={add.result.ok ? "status" : "alert"}>{add.result.message}</span>}
                     </div>
                   ) : spec.name}</td>
@@ -167,7 +169,7 @@ function BacklogTable({
                       </span>
                       <div className="backlog-detail" id={regionId} role="region"
                         aria-label={identity} aria-busy={!!loading}>
-                        <SpecReader actions={actions} specId={spec.id} overview={overview} detail={current} loading={loading}
+                        <SpecReader dashboardAdd={add} actions={actions} specId={spec.id} overview={overview} detail={current} loading={loading}
                           onOpenExecution={onOpenExecution} onRetry={() => {
                             disclosure.current?.focus();
                             onOpenSpec(spec.id);

@@ -34,9 +34,13 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
         const graph = { ...snapshot.graphs[0], busy: false };
         const detail = { ...snapshot.specs[1], description:"", sections:[], notes:[],
           projectGraphs:[graph, { ...graph, id:"alternate", name:"Other" }] };
+        let update;
         function render(specs = snapshot.specs) {
           const overview = { ...snapshot, specs };
-          flushSync(() => root.render(<PanelView specDetail={detail} overview={overview} onChangeQueue={m => moves.push(m)} />));
+          flushSync(() => root.render(<PanelView specDetail={detail} overview={overview} update={update} onChangeQueue={m => {
+            moves.push(m);
+            if (m.action === "add") update = { ...m, pending:true };
+          }} />));
         }
         const find = selector => document.querySelector(selector);
         function check(ok, label) {
@@ -50,13 +54,18 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
         render();
         const add = find('[aria-label="Add Zulu to queue"]');
         click(add);
+        render();
         click(add);
-        check(window.posts.length === 1 && window.posts[0].type === "queueSpec" &&
+        check(moves.length === 1 && moves[0].action === "add" && moves[0].queueId === graph.queueId &&
+          moves[0].expected.join() === "First,Last" && moves[0].beforeSpecId === null &&
           !find("[role=region]") && add.textContent === "Queueing…", "row add");
-        flushSync(() => window.dispatchEvent(new MessageEvent("message", { data: {
-          type:"specActionResult", action:"queue", specId:"z", projectHash:"p", ok:true, message:"Queued"
-        }})));
+        moves.length = 0;
+        update = undefined;
+        const original = snapshot.members;
+        snapshot.members = [...original, snapshot.specs[0]];
+        render();
         check(document.activeElement === add && add.textContent === "Queued", "add focus");
+        snapshot.members = original;
         click(find('[aria-label="Expand Zulu"]'));
         click(find('[aria-label="Sort by Name"]'));
         check(find("tbody tr").dataset.spec === "a" && find("[aria-expanded=true]").closest("tr")
@@ -98,17 +107,79 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             const rowAdd = find('.backlog-add[aria-label="Add Alpha to queue"]');
             const readerAdd = find(".backlog-detail button.secondary");
             click(rowAdd);
-            check(window.posts.at(-1).graphId === "g" && readerAdd.disabled &&
-              find('[aria-label="Run now Alpha"]').disabled, "default graph and shared pending");
-            flushSync(() => window.dispatchEvent(new MessageEvent("message", { data: {
-              type:"specActionResult", action:"queue", specId:"a", projectHash:"p", ok:false, message:"Refused"
-            }})));
+            render();
+            check(moves.at(-1).queueId === graph.queueId && readerAdd.disabled &&
+              find('[aria-label="Run now Alpha"]').disabled, "selected queue and shared pending");
+            update = {...update, pending:false, error:"Refused"};
+            render();
             check(document.activeElement === rowAdd && !readerAdd.disabled &&
               find('.backlog-name [role="alert"]').textContent === "Refused" &&
               !find('.backlog-detail [role="alert"]'), "row error routing");
             flushSync(() => readerAdd.click());
-            check(window.posts.at(-1).graphId === "alternate" && rowAdd.ariaDisabled === "true",
-              "reader graph and shared pending");
+            render();
+            check(moves.at(-1).queueId === graph.queueId && !moves.at(-1).graphId && rowAdd.ariaDisabled === "true",
+              "reader uses Dashboard queue despite alternate graph");
+            update = undefined;
+            snapshot.queues.push({id:"b", name:"Beta"});
+            render();
+            const tabs = document.querySelectorAll(".project-queues [role=tab]");
+            const count = window.posts.length;
+            tabs[0].dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowRight", bubbles:true}));
+            check(document.activeElement === tabs[1] && count === window.posts.length, "manual tab focus");
+            click(tabs[1]);
+            const request = window.posts.at(-1).request;
+            check(request.action === "select" && request.queueId === "b" && !find(".queue-strip"), "switch clears strip");
+            function reply(req, error) {
+              flushSync(() => window.dispatchEvent(new MessageEvent("message", {data:{
+                type:"projectQueueResult", request:req, error
+              }})));
+            }
+            reply({...request, requestId:"late"});
+            check(!find(".queue-strip"), "late response");
+            reply(request, "Refused");
+            check(find(".queue-strip") && find(".project-queues [role=alert]"), "restore failed selection");
+            click(tabs[1]);
+            snapshot.selectedQueueId = "b";
+            snapshot.members = [];
+            render();
+            reply(window.posts.at(-1).request);
+            check(!find("[data-position]") && find(".queue-strip") && tabs[1].ariaSelected === "true", "B empty");
+            const alpha = find('.backlog-add[aria-label="Add Alpha to queue Beta"]');
+            alpha.closest("tr").dispatchEvent(drag("dragstart"));
+            find(".queue-strip").dispatchEvent(drag("drop"));
+            check(moves.at(-1).queueId === "b" && moves.at(-1).specId === "a" && !moves.at(-1).expected.length, "drop to B");
+            update = undefined;
+            render();
+            click(alpha);
+            check(moves.at(-1).queueId === "b" && moves.at(-1).action === "add", "append to B");
+            update = undefined;
+            render();
+            flushSync(() => find(".queue-actions button").click());
+            const input = find(".queue-actions input");
+            const submit = () => flushSync(() => input.form.requestSubmit());
+            submit();
+            check(input.ariaInvalid === "true" && window.posts.at(-1).request.action === "select", "blank name");
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input," Gamma ");
+            flushSync(() => input.dispatchEvent(new Event("input",{bubbles:true})));
+            submit();
+            const created = window.posts.at(-1).request;
+            check(created.action === "create" && created.name === "Gamma", "trim create");
+            snapshot.queues.push({id:"c",name:"Gamma"});
+            snapshot.selectedQueueId = "c";
+            render();
+            reply(created);
+            check(find(".project-queues [aria-selected=true]").textContent === "Gamma", "created selected");
+            flushSync(() => find(".queue-actions button:last-child").click());
+            check(document.activeElement.textContent === "Cancel" && find("form").textContent.includes("stay in Canopy"), "hide confirmation");
+            flushSync(() => find("form").requestSubmit());
+            const hidden = window.posts.at(-1).request;
+            check(hidden.action === "hide" && hidden.queueId === "c", "hide selected");
+            snapshot.queues.pop();
+            snapshot.selectedQueueId = graph.queueId;
+            snapshot.members = original;
+            render();
+            reply(hidden);
+            check(!find(".project-queues [role=tablist]").textContent.includes("Gamma") && document.body.textContent.includes("Gamma hidden from this project") && find("[data-position]"), "hide fallback");
             document.body.dataset.result = "passed";
           }, 50);
         }, 50);

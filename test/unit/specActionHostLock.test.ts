@@ -411,3 +411,41 @@ it("refreshes partial reader changes without starting a waiter beside an old suc
   expect(changeQueue).not.toHaveBeenCalled();
   expect(notify).toHaveBeenCalledWith("retry refused");
 });
+
+it.each(["failed", "completed"])("scopes %s cleanup or advance to the selected non-first queue", async status => {
+  const { refresh, snapshot, changeQueue, removeFinished } = cleanupPanel([status, "pending"], { status });
+  snapshot.queues.unshift({ id: "a" });
+  Object.assign(snapshot, { selectedQueueId: "q" });
+  snapshot.graphs.unshift({ id: "other", name: "A", queueId: "a", status: "running", blocked: false });
+  changeQueue.mockImplementation(async () => { snapshot.graphs[1].status = "running"; });
+  await refresh();
+  if (status === "completed") {
+    await vi.waitFor(() => expect(changeQueue).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "start", queueId: "q", graphId: "g" })));
+    expect(removeFinished).not.toHaveBeenCalled();
+  } else {
+    await vi.waitFor(() => expect(removeFinished.mock.calls).toEqual([["q", "failed"]]));
+    expect(changeQueue).not.toHaveBeenCalled();
+  }
+});
+
+it("reconciles a selected tab before acknowledging it and advances its waiting work", async () => {
+  const request = { action: "select", projectHash: "p", queueId: "b", requestId: "switch" } as const;
+  const post = vi.fn();
+  const manageProjectQueue = vi.fn();
+  const changeQueue = vi.fn();
+  const getOverview = vi.fn(async () => ({
+    projectHash: "p", queues: [{ id: "a" }, { id: "b" }], selectedQueueId: "b", specs: [],
+    graphs: [{ id: "beta", queueId: "b", status: changeQueue.mock.calls.length ? "running" : "completed" }],
+    members: [{ id: "done", status: "completed" }, { id: "next", status: "pending" }],
+  }));
+  const host = new WebviewPanelManager({} as never, {} as never,
+    { getOverview, manageProjectQueue, changeQueue } as never, {} as never, { warn: vi.fn() } as never);
+  host["panels"].set("p", { itemId: "p", messenger: { post } } as never);
+  await host["handleMessage"]("p", { type: "projectQueue", request });
+  expect(manageProjectQueue).toHaveBeenCalledWith(request);
+  expect(post.mock.calls[0][0]).toMatchObject({ type: "projectOverview", overview: { selectedQueueId: "b" } });
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "projectQueueResult", request }));
+  await vi.waitFor(() => expect(changeQueue).toHaveBeenCalledWith(
+    expect.objectContaining({ action: "start", graphId: "beta", queueId: "b" })));
+});

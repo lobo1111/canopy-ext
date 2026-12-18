@@ -1,4 +1,4 @@
-import { isDoneSpec, isStatusRefusal, isTerminalSpec, type ProjectOverviewSnapshot, queueRemovalBlockReason, type QueueChange, type QueueRemove, type QueueRequest } from "@shared/protocol";
+import { selectedQueue, isDoneSpec, isStatusRefusal, isTerminalSpec, type ProjectOverviewSnapshot, queueRemovalBlockReason, type QueueChange, type QueueRemove, type QueueRequest } from "@shared/protocol";
 import type { CanopyClient } from "./canopyClient";
 
 /** Add once; on status-based refusal reopen to pending and retry enqueue exactly once. */
@@ -80,7 +80,7 @@ export async function applyQueueChange(
 ): Promise<void> {
   const { queueId, specId, action } = change;
   const ids = snapshot.members?.map(m => m.id);
-  if (!validChange(change, snapshot.projectHash) || snapshot.queues[0]?.id !== queueId ||
+  if (!validChange(change, snapshot.projectHash) || selectedQueue(snapshot)?.id !== queueId ||
       snapshot.queueError || !ids) {
     throw new Error("Queue changed or unavailable. Refresh and try again.");
   }

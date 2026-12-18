@@ -398,3 +398,94 @@ it("resolves running queue steps without losing membership on detail failure", a
   await read();
   expect(client.getGraph).not.toHaveBeenCalled();
 });
+
+describe("Dashboard project queues", () => {
+  function fixture() {
+    const canonical = { id: "19725fcf-72c5-4679-9c0a-7cd38531bc2f", name: "Original" };
+    const queues = [canonical, { id: "a", name: "Alpha" }, { id: "other", name: "Unrelated" }];
+    const graphs = [{ id: "g", name: "Build", status: "idle", queue: { name: "Alpha" } }];
+    const client = {
+      listAllSpecs: vi.fn().mockResolvedValue([{ id: "x", name: "X", status: "pending", workdir: "/p" }]),
+      listGraphs: vi.fn().mockResolvedValue(graphs),
+      listQueues: vi.fn().mockResolvedValue(queues),
+      listQueueMembers: vi.fn().mockResolvedValue([]),
+      createQueue: vi.fn(async (name: string) => {
+        queues.push({ id: "b", name });
+        return "b";
+      }),
+      queueAddSpec: vi.fn(),
+      getProjectContext: vi.fn().mockResolvedValue({ activity: [], project_knowledge: [] }),
+    };
+    const projects = {
+      getProject: (hash: string) => ({ workdir_hash: hash, path: "/p" }),
+      getConnection: vi.fn().mockReturnValue("connected"), getDaemonStatus: vi.fn(), getConnectionError: vi.fn(),
+    };
+    const data = new Map<string, unknown>();
+    const state = { get: data.get.bind(data), update: async (key: string, value: unknown) => data.set(key, value) };
+    const reload = () => new ProjectOverviewService(client as never, projects as never, mockLogger(), state as never);
+    const service = reload();
+    const base = { projectHash: "p", requestId: "request" };
+    const read = () => service.getOverview("p");
+    const create = (name = " Beta ") => service.manageProjectQueue({ ...base, action: "create", name });
+    const target = (action: "select" | "hide", queueId: string) =>
+      service.manageProjectQueue({ ...base, action, queueId });
+    return { client, projects, graphs, queues, canonical, reload, service, base, read, create, target };
+  }
+
+  it("persists explicit opt-ins, appends to B, isolates other projects and hides locally", async () => {
+    const { client, service, base, read, create, target, reload, canonical, queues } = fixture();
+    expect((await read())?.queues.map(q => q.id)).toEqual(["a"]);
+    expect(client.createQueue).not.toHaveBeenCalled();
+    await expect(create("   ")).rejects.toThrow("Enter a queue name");
+    await expect(target("select", "other")).rejects.toThrow("unavailable");
+    await create();
+    expect(client.createQueue.mock.calls).toEqual([["Beta"]]);
+    expect(await reload().getOverview("p")).toMatchObject({
+      selectedQueueId: "b", members: [], queues: [{ id: "a" }, { id: "b", name: "Beta" }],
+    });
+    expect((await service.getOverview("66a74fbd"))?.queues.map(q => q.id)).toEqual([canonical.id, "a"]);
+    client.listQueueMembers.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "x", status: "pending" }]);
+    await service.changeQueue({ ...base, action: "add", queueId: "b", specId: "x", expected: [], beforeSpecId: null });
+    expect(client.queueAddSpec.mock.calls).toEqual([["b", "x"]]);
+    expect(client.listQueueMembers.mock.calls.slice(-2)).toEqual([["b"], ["b"]]);
+    client.listQueueMembers.mockRejectedValueOnce(new Error("unavailable"));
+    await expect(target("select", "a")).rejects.toThrow("unavailable");
+    expect(client.listQueueMembers).toHaveBeenLastCalledWith("a");
+    expect((await read())?.selectedQueueId).toBe("b");
+    await target("select", "a");
+    expect((await read())?.graphs[0].queueId).toBe("a");
+    await target("hide", "a");
+    expect(await reload().getOverview("p")).toMatchObject({ selectedQueueId: "b", queues: [{ id: "b" }] });
+    await target("hide", "b");
+    expect((await read())?.queues).toEqual([]);
+    expect(queues.map(q => q.id)).toContain("b");
+  });
+
+  it("preserves selection through failed discovery and falls back on confirmed disappearance", async () => {
+    const { client, projects, create, read, queues, reload } = fixture();
+    await create();
+    projects.getConnection.mockReturnValueOnce("offline");
+    expect((await read())?.status).toBe("offline");
+    client.listQueues.mockRejectedValueOnce(new Error("lost"));
+    expect((await read())?.queueError).toBeTruthy();
+    expect((await read())?.selectedQueueId).toBe("b");
+    queues.pop();
+    expect((await read())?.selectedQueueId).toBe("a");
+    queues.push({ id: "b", name: "Beta" });
+    expect((await reload().getOverview("p"))?.selectedQueueId).toBe("a");
+  });
+
+  it("refuses stale, incomplete, occupied and secondary busy targets", async () => {
+    const { client, create, target, graphs, read } = fixture();
+    await create();
+    await expect(target("hide", "a")).rejects.toThrow("changed");
+    client.listQueueMembers.mockRejectedValueOnce(new Error("partial"));
+    await expect(target("hide", "b")).rejects.toThrow("unavailable");
+    client.listQueueMembers.mockResolvedValueOnce([{ id: "x", status: "pending" }]);
+    await expect(target("hide", "b")).rejects.toThrow("active members");
+    graphs.push({ id: "g2", name: "First", status: "idle", queue: { name: "Beta" } },
+      { id: "g3", name: "Second", status: "pausing", queue: { name: "Beta" } });
+    await expect(target("hide", "b")).rejects.toThrow("processors");
+    expect((await read())?.selectedQueueId).toBe("b");
+  });
+});

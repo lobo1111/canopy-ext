@@ -41,7 +41,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const canopyClient = new CanopyClient(logger, port);
   const projects = new ProjectService(logger, canopyClient, pollMs);
-  const overview = new ProjectOverviewService(canopyClient, projects, logger);
+  const overview = new ProjectOverviewService(canopyClient, projects, logger, context.workspaceState);
   const workspace = new ProjectWorkspaceService(canopyClient, projects, logger);
 
   const treeProvider = new CanopyTreeDataProvider(projects);

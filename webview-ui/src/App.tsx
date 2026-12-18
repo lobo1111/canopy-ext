@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { chatParentKey } from "@shared/protocol";
+import { selectedQueue, chatParentKey } from "@shared/protocol";
 import { useCallback, useReducer, useRef, useEffect, useState } from "react";
 import type {
   AiProviderStatus,
@@ -74,8 +74,8 @@ export function knowledgeState(
 export function retainConfirmed(previous: ProjectOverviewSnapshot | undefined, next: ProjectOverviewSnapshot) {
   if (!previous || previous.projectHash !== next.projectHash || !previous.members ||
       !(next.queueError || next.status === "offline") ||
-      (next.queues.length && next.queues[0].id !== previous.queues[0]?.id)) return next;
-  return { ...next, queues: previous.queues, members: previous.members,
+      (next.queues.length && selectedQueue(next)?.id !== selectedQueue(previous)?.id)) return next;
+  return { ...next, selectedQueueId: previous.selectedQueueId, queues: previous.queues, members: previous.members,
     removalFailures: previous.removalFailures,
     queueError: next.queueError ?? "Daemon offline" };
 }
@@ -172,7 +172,7 @@ export function App() {
         project.current = message.overview.projectHash;
         // A replacement queue must not inherit the previous queue's lock or late replies.
         if (message.overview.queues.length || (!message.overview.queueError && message.overview.status !== "offline")) {
-          const queueId = message.overview.queues[0]?.id;
+          const queueId = selectedQueue(message.overview)?.id;
           if (pending.current?.queueId !== queueId) pending.current = undefined;
           setUpdate(old => old?.queueId === queueId ? old : undefined);
         }
@@ -339,7 +339,7 @@ export function App() {
         failure={failure}
         projectId={project.current}
         update={update}
-        preferredId={preferred.get(JSON.stringify([overview?.projectHash, overview?.queues[0]?.id]))}
+        preferredId={preferred.get(JSON.stringify([overview?.projectHash, overview && selectedQueue(overview)?.id]))}
         onRetry={retry => postMessage({ type: "retryRemoval", retry })}
         onChangeQueue={change => {
           if (pending.current) return;

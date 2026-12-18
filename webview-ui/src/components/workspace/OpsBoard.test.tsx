@@ -1,3 +1,4 @@
+import { queueProcessor, queueRemovalBlockReason } from "@shared/protocol";
 import { BacklogTab } from "./BacklogTab";
 import { GraphTab } from "./GraphTab";
 import { PanelView } from "../PanelView";
@@ -134,12 +135,14 @@ it("opens Dashboard with Backlog and Queue only — no Graphs UI", () => {
   expect(backlog).not.toMatch(/Spec2|matching specs|type="search"|All statuses|All scopes/);
   expect(backlog.match(/Add Same to queue/g)).toHaveLength(6);
   expect(backlog.match(/aria-label="Sort by /g)).toHaveLength(2);
-  expect(backlog).not.toMatch(/<h3|<details|<select|ops-icon|draggable|Re-queue|Queued \/ pending|<strong>Queue/);
+  expect(backlog).not.toMatch(/<h3|<details|<select|ops-icon|Re-queue|Queued \/ pending|<strong>Queue/);
   expect(html).toContain("Compile");
   expect(html).not.toContain("Run progress");
   expect(html).not.toContain("Project graph");
   expect(html).not.toContain("graph-tab");
-  expect(html).not.toMatch(/Node runs|dag-viewport|attempt-details|Conversation|Primary/);
+  expect(html).not.toMatch(/Node runs|dag-viewport|attempt-details|Conversation/);
+  expect(html).toMatch(/role="tab"[^>]*>Primary<\/button>/);
+  expect(backlog).toContain('draggable="true"');
   expect(html).not.toContain("kpi");
   expect(html).toContain("· Queue");
   expect(html).not.toContain("<strong>Primary</strong>");
@@ -158,7 +161,7 @@ it("distinguishes empty, unavailable, offline and unbound states", () => {
   overview.specsUnavailable = true;
   expect(render()).toContain("Backlog unavailable");
   overview.specsUnavailable = false;
-  expect(render()).toMatch(/No graphs.*No queue bound/);
+  expect(render()).toMatch(/No graphs.*No queues in this project/);
   overview.queues = [{ id: "q", name: "Primary" }];
   overview.members = [];
   expect(render()).toContain("Queue empty");
@@ -317,7 +320,7 @@ it("lists skipped and failed specs without completed specs and excludes failures
   const html = render();
   expect(html).toMatch(/<tbody>.*Deferred.*Broken/);
   expect(html).not.toContain("Complete");
-  expect(html).toContain('aria-label="Add Broken to queue" aria-disabled="true"');
+  expect(html).toContain('aria-label="Add Broken to queue Primary" aria-disabled="true"');
   expect(queueList(html)).not.toContain("Broken");
   expect(html).not.toMatch(/ops-failed|Re-queue Broken|Graph for Broken|<details/);
   overview.status = "offline";
@@ -507,4 +510,23 @@ it("uses the resolved step in the running card and tooltip and hides unresolved 
     expect(render()).not.toContain(id);
     expect(render()).not.toContain("queue-node");
   }
+});
+
+it("shows only the selected processor and guards the head and whole queue across bindings", () => {
+  const overview = overviewWithGraph({ id: "first", name: "First processor", status: "running", blocked: false });
+  overview.queues.push({ id: "b", name: "Beta" });
+  overview.selectedQueueId = "b";
+  overview.graphs.push({ id: "second", name: "Second processor", queueId: "b", status: "idle", blocked: false });
+  overview.members = [{ id: "x", name: "B only", status: "pending" }];
+  const render = () => renderToStaticMarkup(<Board overview={overview} preferredId="first" onChange={() => {}} />);
+  expect(render()).toMatch(/Second processor.*aria-selected="true"[^>]*>Beta.*Finish or remove active members.*B only/);
+  expect(render()).not.toContain("First processor");
+  expect(queueProcessor(overview, "first")?.id).toBe("second");
+  expect(queueRemovalBlockReason(overview, "x")).toBeUndefined();
+  overview.graphs.push({ id: "third", name: "Extra", queueId: "b", status: "running", blocked: false });
+  expect(queueRemovalBlockReason(overview, "x")).toMatch(/Stop/);
+  overview.members = [];
+  expect(render()).toContain("Stop all queue processors first");
+  const failed = { ...overview, selectedQueueId: "q", members: undefined, queueError: "offline" };
+  expect(retainConfirmed(overview, failed).members).toBeUndefined();
 });

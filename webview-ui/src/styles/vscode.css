@@ -1997,3 +1997,21 @@ select optgroup {
 .backlog-add[aria-disabled="false"]:hover { background: var(--vscode-button-secondaryHoverBackground); }
 .backlog-name > span:not(:first-child) { grid-column: 1 / -1; }
 .backlog-add:not(:hover):not(:focus) + .backlog-hint { display: none; }
+
+.project-queues { min-width: 0; flex: none; }
+.project-queues [role=tablist] { display: flex; overflow-x: auto; }
+.project-queues [role=tab] {
+  flex: none; padding: 6px 10px; background: transparent; color: inherit; font: inherit;
+  border: 0; border-bottom: 2px solid transparent; cursor: pointer;
+}
+.project-queues [role=tab]:hover { background: var(--canopy-list-hover); }
+.project-queues [aria-selected=true] { border-bottom-color: currentColor; }
+.queue-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+.queue-actions input {
+  min-width: 0; padding: 4px; color: var(--vscode-input-foreground); background: var(--vscode-input-background);
+  border: 1px solid var(--canopy-border);
+}
+.queue-actions input[aria-invalid=true] { border-color: var(--vscode-inputValidation-errorBorder); }
+@media (forced-colors: active) {
+  .project-queues [aria-selected=true] { border-bottom-color: Highlight; }
+}

@@ -372,7 +372,8 @@ export class CanopyClient {
       ? raw
       : Array.isArray((raw as { graphs?: unknown[] })?.graphs)
         ? ((raw as { graphs: unknown[] }).graphs)
-        : [];
+        : undefined;
+    if (!rows) throw new Error("Invalid graph list");
     return rows.map((row) => {
       const r = row as Record<string, unknown>;
       const queue = r.queue as { id?: string; name?: string } | null | undefined;
@@ -391,6 +392,15 @@ export class CanopyClient {
           : null,
       };
     });
+  }
+
+  async createQueue(name: string): Promise<string> {
+    const raw = await this.callToolJson("queue", { action: "create", name }) as {
+      id?: unknown; queue_id?: unknown; queue?: { id?: unknown };
+    };
+    const id = raw?.queue?.id ?? raw?.queue_id ?? raw?.id;
+    if (typeof id !== "string" || !id.trim()) throw new Error("Missing created queue ID");
+    return id;
   }
 
   async listQueues(): Promise<CanopyQueueRecord[]> {

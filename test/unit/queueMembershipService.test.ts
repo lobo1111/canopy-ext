@@ -309,3 +309,12 @@ it("stops after a refused reopen of a failed spec", async () => {
   expect(client.reopenSkippedSpec).toHaveBeenCalledOnce();
   expect(client.queueAddSpec).toHaveBeenCalledOnce();
 });
+
+it("reorders only the selected non-first queue and rejects stale targets", async () => {
+  const { snapshot, drop, apply, client } = setup();
+  snapshot.queues.unshift({ id: "first", name: "First" });
+  snapshot.selectedQueueId = "q";
+  await apply(drop("b", 1));
+  await expect(apply({ ...drop("b", 1), queueId: "first" })).rejects.toThrow("changed");
+  expect(client.reorderQueue.mock.calls).toEqual([["q", ["external", "b", "a"]]]);
+});
