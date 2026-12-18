@@ -597,4 +597,88 @@ describe("Dashboard project queues", () => {
     await expect(target("hide", "b")).rejects.toThrow("processors");
     expect((await read())?.selectedQueueId).toBe("b");
   });
+
+  it("prefers a unique same-named queue over a mismatched daemon bind for Start pairing", async () => {
+    const { client, read, queues } = fixture();
+    client.listGraphs.mockResolvedValue([
+      { id: "g", name: "Feature to VSIX", status: "idle", queue: { id: "a", name: "Alpha" } },
+    ]);
+    queues.push({ id: "named", name: "Feature to VSIX" });
+    const snapshot = await read();
+    expect(snapshot?.graphs[0]).toMatchObject({
+      queueId: "named",
+      queueName: "Feature to VSIX",
+      queueIdInferred: true,
+    });
+    expect(snapshot?.queues.some(q => q.id === "named")).toBe(true);
+    expect(client.createQueue).not.toHaveBeenCalled();
+  });
+});
+
+describe("resolveOrCreateSameNamedQueue", () => {
+  function fixture() {
+    const queues = [{ id: "a", name: "Alpha" }];
+    const client = {
+      listQueues: vi.fn(async () => [...queues]),
+      createQueue: vi.fn(async (name: string) => {
+        const id = "new";
+        queues.push({ id, name });
+        return id;
+      }),
+    };
+    const projects = {
+      getProject: (hash: string) => ({ workdir_hash: hash, path: "/p" }),
+      getConnection: vi.fn().mockReturnValue("connected"),
+      refreshAfterWrite: vi.fn().mockResolvedValue(undefined),
+      getDaemonStatus: vi.fn(),
+      getConnectionError: vi.fn(),
+    };
+    const data = new Map<string, unknown>();
+    const state = { get: data.get.bind(data), update: async (key: string, value: unknown) => data.set(key, value) };
+    const service = new ProjectOverviewService(client as never, projects as never, mockLogger(), state as never);
+    return { client, projects, queues, data, service };
+  }
+
+  it("creates and opts in once when missing, then reuses without recreate", async () => {
+    const { service, client, data } = fixture();
+    const first = await service.resolveOrCreateSameNamedQueue("p", { id: "g", name: "Build" });
+    expect(first.queueId).toBe("new");
+    expect(client.createQueue).toHaveBeenCalledOnce();
+    expect(client.createQueue).toHaveBeenCalledWith("Build");
+    expect(data.get("ops.queues.p")).toEqual({ selected: "new", optedIn: ["new"], hidden: [] });
+    const second = await service.resolveOrCreateSameNamedQueue("p", { id: "g", name: "Build" });
+    expect(second.queueId).toBe("new");
+    expect(client.createQueue).toHaveBeenCalledOnce();
+  });
+
+  it("refuses duplicate names and hidden destinations without unhiding", async () => {
+    const { service, client, data, queues } = fixture();
+    queues.push({ id: "dup1", name: "Build" }, { id: "dup2", name: "Build" });
+    await expect(service.resolveOrCreateSameNamedQueue("p", { id: "g", name: "Build" }))
+      .rejects.toThrow(/Multiple queues named "Build"/);
+    expect(client.createQueue).not.toHaveBeenCalled();
+
+    queues.length = 0;
+    queues.push({ id: "hidden", name: "Build" });
+    data.set("ops.queues.p", { optedIn: [], hidden: ["hidden"] });
+    await expect(service.resolveOrCreateSameNamedQueue("p", { id: "g", name: "Build" }))
+      .rejects.toThrow("Queue hidden from this project");
+    expect(data.get("ops.queues.p")).toEqual({ optedIn: [], hidden: ["hidden"] });
+    expect(client.createQueue).not.toHaveBeenCalled();
+  });
+
+  it("never creates during overview refresh", async () => {
+    const { client, projects, data } = fixture();
+    const full = {
+      ...client,
+      listAllSpecs: vi.fn().mockResolvedValue([]),
+      listGraphs: vi.fn().mockResolvedValue([{ id: "g", name: "Build", status: "idle" }]),
+      getProjectContext: vi.fn().mockResolvedValue({ activity: [], project_knowledge: [] }),
+      listQueueMembers: vi.fn().mockResolvedValue([]),
+    };
+    const state = { get: data.get.bind(data), update: async (key: string, value: unknown) => data.set(key, value) };
+    const service = new ProjectOverviewService(full as never, projects as never, mockLogger(), state as never);
+    await service.getOverview("p");
+    expect(full.createQueue).not.toHaveBeenCalled();
+  });
 });

@@ -125,15 +125,27 @@ describe("isBusyGraphStatus / toSpecRunGraphOption", () => {
     expect(option.queueId).toBe("q1");
   });
 
-  it("disables both actions when no queue is bound", () => {
+  it("keeps Run/Queue eligible when no queue exists yet (host lazy-creates)", () => {
     const option = toSpecRunGraphOption({
       id: "g1",
       name: "Orphan",
       status: "completed",
       queue: null,
     });
-    expect(option.runDisabledReason).toMatch(/No queue/);
-    expect(option.queueDisabledReason).toMatch(/No queue/);
+    expect(option.runDisabledReason).toBeUndefined();
+    expect(option.queueDisabledReason).toBeUndefined();
+    expect(option.queueId).toBeUndefined();
+  });
+
+  it("prefers a unique same-named queue over a mismatched daemon bind", () => {
+    const option = toSpecRunGraphOption({
+      id: "g1",
+      name: "Feature to VSIX",
+      status: "idle",
+      queue: { id: "old", name: "canopy-ext FEAT-42" },
+    }, [{ id: "fresh", name: "Feature to VSIX" }, { id: "old", name: "canopy-ext FEAT-42" }]);
+    expect(option.queueId).toBe("fresh");
+    expect(option.queueName).toBe("Feature to VSIX");
   });
 
   it("treats blocked graphs as busy", () => {

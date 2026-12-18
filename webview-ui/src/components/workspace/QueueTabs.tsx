@@ -1,5 +1,5 @@
 import { moveTabFocus } from "./tabNavigation";
-import { queueLabel, type dashboardQueue } from "./specActions";
+import { queueLabel, type queueDestination } from "./specActions";
 import { useEffect, useRef, useState } from "react";
 import { selectedQueue, type ProjectOverviewSnapshot, type QueueUpdate, type ProjectQueueRequest } from "@shared/protocol";
 import { useExtensionMessage } from "../../hooks/useExtensionMessage";
@@ -10,7 +10,7 @@ export function QueueTabs({ overview, busy, onPending, update, hoverTab, onHover
   hoverTab?: string;
   onHover: (id?: string) => void;
   dropTarget: (event: React.DragEvent, queueId: string, drop: boolean) =>
-    ReturnType<ReturnType<typeof dashboardQueue>> | undefined;
+    ReturnType<ReturnType<typeof queueDestination>> | undefined;
   overview: ProjectOverviewSnapshot;
   busy: boolean;
   onPending?: (request: ProjectQueueRequest) => void;

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { backlogRows, columns, type BacklogSort } from "./backlogSort";
-import { selectedQueue } from "@shared/protocol";
-import { queueLabel, dashboardQueue, useSpecActions, type SpecActions } from "./specActions";
+import { orderedGraphs } from "@shared/protocol";
+import { dashboardQueue, useSpecActions, type SpecActions } from "./specActions";
 import { SpecReader } from "./SpecReader";
 import type { GraphExecution, SpecDetail, QueueRequest, QueueUpdate, ProjectOverviewSnapshot } from "@shared/protocol";
 import {
@@ -73,8 +73,12 @@ function BacklogTable({
   const dashboard = embedded && "graphs" in overview ? overview : undefined;
   const queue = useMemo(() => dashboard && dashboardQueue(dashboard, update, onChangeQueue),
     [dashboard, update, onChangeQueue]);
-  const options = useMemo(() => dashboard?.queues.map(item =>
-    <option key={item.id} value={item.id}>{queueLabel(dashboard.queues, item)}</option>), [dashboard]);
+  const graphOptions = useMemo(() => {
+    if (!dashboard) return [];
+    return orderedGraphs(dashboard.graphs);
+  }, [dashboard]);
+  const options = useMemo(() => graphOptions.map(item =>
+    <option key={item.id} value={item.id}>{item.name}</option>), [graphOptions]);
 
   const regionId = useId();
   const container = useRef<HTMLDivElement>(null);
@@ -150,8 +154,8 @@ function BacklogTable({
                     </button>
                   </td>
                   <td>{embedded ? (
-                    <BacklogName key={dashboard && selectedQueue(dashboard)?.id} spec={spec} dashboard={dashboard}
-                      options={options} target={queue} actions={actions} hintId={hintId} />
+                    <BacklogName key={dashboard?.projectHash} spec={spec} dashboard={dashboard}
+                      options={options} graphs={graphOptions} target={queue} actions={actions} hintId={hintId} />
                   ) : spec.name}</td>
                   {!embedded && <>
                     <td>{spec.scope?.trim() || "unscoped"}</td>
@@ -241,34 +245,38 @@ function BacklogTable({
   );
 }
 
-function BacklogName({ spec, dashboard, options, target, actions, hintId }: {
+function BacklogName({ spec, options, graphs, target, actions, hintId }: {
   spec: ProjectOverviewSnapshot["specs"][number];
   dashboard?: ProjectOverviewSnapshot;
   options: React.ReactNode;
+  graphs: ReturnType<typeof orderedGraphs>;
   target?: ReturnType<typeof dashboardQueue>;
   actions: SpecActions;
   hintId: string;
 }) {
-  const queues = dashboard?.queues ?? [];
   const [selected, setSelected] = useState<string>();
-  const queue = queues.find(item => item.id === selected) ?? (dashboard && selectedQueue(dashboard));
-  useEffect(() => setSelected(queue?.id), [queue?.id]);
-  const add = target?.(spec.id, actions, queue?.id);
+  const graph = graphs.find(item => item.id === selected) ?? graphs[0];
+  useEffect(() => setSelected(graph?.id), [graph?.id]);
+  const add = target?.(spec.id, actions, graph?.id);
   const identity = spec.code || spec.name || spec.id;
+  const empty = graphs.length === 0;
   return (
     <div className="backlog-name">
       <span>{spec.name}</span>
-      <select aria-label={`Queue for ${identity}`} title={add?.destination} value={queue?.id ?? ""} disabled={!queue || add?.pending}
+      <select aria-label={`Graph for ${identity}`} title={add?.destination} value={graph?.id ?? ""}
+        disabled={empty || add?.pending}
         onChange={event => setSelected(event.target.value)}>
-        {!queue && <option value="">No queues</option>}
+        {empty && <option value="">No graphs</option>}
         {options}
       </select>
       <div className="backlog-actions">
         <button type="button" className="backlog-add"
-          aria-label={`Add ${identity} to queue${add?.destination ? " " + add.destination : ""}`}
+          aria-label={`Add ${identity} to graph${add?.destination ? " " + add.destination : ""}`}
           aria-disabled={add?.disabled ?? true} aria-describedby={hintId}
           onClick={() => add?.add()}>{add?.label ?? "Add"}</button>
-        <span id={hintId} className="backlog-hint muted" data-empty={!queue || undefined}>{add?.hint ?? "No visible queues. Create a queue to add specs."}</span>
+        <span id={hintId} className="backlog-hint muted" data-empty={empty ? "true" : undefined}>
+          {add?.hint ?? "No graphs. Create a graph to add specs."}
+        </span>
       </div>
       {add?.adding && <span role="status">Adding to {add.destination}…</span>}
       {add?.success && <span role="status">{add.success}</span>}

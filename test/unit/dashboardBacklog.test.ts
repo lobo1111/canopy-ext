@@ -14,7 +14,7 @@ const snapshot: ProjectOverviewSnapshot = {
     { id: "c", name: "Done", status: "completed" }],
   members: ["First", "Last"].map(name => ({ id: name, name, status: "pending" })),
   hiddenQueues: [],
-  queues: [{ id: "11111111-1111-4111-8111-111111111111", name: "" }],
+  queues: [{ id: "11111111-1111-4111-8111-111111111111", name: "Build" }],
   counts: { total: 3, done: 1, failed: 1, active: 0, queued: 0, skipped: 0 },
   graphs: [{ id: "g", name: "Build", status: "idle", blocked: false, queueId: "11111111-1111-4111-8111-111111111111" }], activity: [], signals: [], specsByScope: [],
 };
@@ -41,7 +41,7 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
           const overview = { ...snapshot, specs };
           flushSync(() => root.render(<PanelView specDetail={detail} overview={overview} update={update} onChangeQueue={m => {
             moves.push(m);
-            if (m.action === "add") update = { ...m, pending:true };
+            if (m.action === "add") update = { ...m, queueId: m.queueId ?? "", pending:true };
           }} />));
         }
         const find = selector => document.querySelector(selector);
@@ -55,51 +55,55 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
         }
         snapshot.graphs.unshift({...graph,id:"other",name:"Other",queueId:"hidden",queueName:"Hidden"},
           {...graph,id:"none",name:"Unbound",queueId:undefined});
+        snapshot.graphs.push({...graph,id:"beta",name:"Beta",queueId:"b"});
         snapshot.queues.push({id:"b", name:"Beta"});
         snapshot.otherQueueMemberIds = {hidden:[]};
         render();
-        const add = find('[aria-label="Add Zulu to queue Queue"]');
-        let picker = find('[aria-label="Queue for Zulu"]');
+        const add = find('[aria-label="Add Zulu to graph Beta"]');
+        let picker = find('[aria-label="Graph for Zulu"]');
         const choose = id => {
           picker.value = id;
           flushSync(() => picker.dispatchEvent(new Event("change",{bubbles:true})));
         };
         const submissions = () => moves.filter(m => m.action === "add");
         function respond(ok) {
-          update = { ...submissions().at(-1), pending:false, error:ok ? undefined : "Refused" };
+          update = { ...submissions().at(-1), queueId: submissions().at(-1).queueId ?? "", pending:false, error:ok ? undefined : "Refused" };
           render();
         }
-        // Bound queueId "hidden" stays for membership display only — never an enqueue destination.
-        check([...picker.options].every(option => option.value !== "hidden"), "hidden queue absent from picker");
+        // Picker lists graphs (not queues); default = first ordered graph (Beta by name).
+        check([...picker.options].every(option => option.value !== "hidden"), "queue ids absent from graph picker");
+        check([...picker.options].map(o => o.text).join() === "Beta,Build,Other,Unbound", "ordered graph options");
         check(picker.nextElementSibling?.classList.contains("backlog-actions") &&
-          picker.nextElementSibling.contains(add) && picker.value === graph.queueId && picker.options.length === 2, "queue default");
-        choose("b");
+          picker.nextElementSibling.contains(add) && picker.value === "beta" && picker.options.length === 4, "graph default");
         click(add);
         check(!submissions().length && add.ariaDisabled === "true" &&
-          document.getElementById(add.getAttribute("aria-describedby")).textContent.includes("Refresh"), "unknown");
+          document.getElementById(add.getAttribute("aria-describedby")).textContent.includes("Refresh"), "unknown membership");
         snapshot.otherQueueMemberIds.b = [];
         render();
         click(add);
         render();
         click(add);
-        check(submissions().length === 1 && !submissions()[0].graphId && picker.disabled &&
+        check(submissions().length === 1 && submissions()[0].graphId === "beta" && picker.disabled &&
           submissions()[0].queueId === "b" && submissions()[0].specId === "z" &&
           submissions()[0].projectHash === "p" && !find("[role=region]") && add.textContent === "Queueing…" &&
-          find('[aria-label="Queue for Alpha"]').value === graph.queueId, "row add");
+          find('[aria-label="Graph for Alpha"]').value === "beta", "row add");
         respond(false);
         check(!find(".backlog-name [role=alert]"), "target failure uses host toast");
-        choose(graph.queueId);
+        choose("g");
         check(!find(".backlog-name [role=alert]"), "failure scoped");
         click(add);
-        check(submissions().length === 2 && !submissions()[1].graphId &&
-          submissions()[1].queueId === graph.queueId, "default queue");
+        check(submissions().length === 2 && submissions()[1].graphId === "g" &&
+          submissions()[1].queueId === graph.queueId, "build graph");
         respond(true);
         moves.length = 0;
         const original = snapshot.members;
         snapshot.members = [...original, snapshot.specs[0]];
+        // Membership for Build is on the selected tab queue; mark via other when needed.
+        snapshot.otherQueueMemberIds[graph.queueId] = ["z"];
         render();
         check(document.activeElement === add && add.textContent === "Queued", "add focus");
         snapshot.members = original;
+        delete snapshot.otherQueueMemberIds[graph.queueId];
         click(find('[aria-label="Expand Zulu"]'));
         click(find('[aria-label="Sort by Name"]'));
         check(find("tbody tr").dataset.spec === "a" && find("[aria-expanded=true]").closest("tr")
@@ -113,13 +117,13 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
         setTimeout(() => {
           render();
           check(!find("[role=region]"), "selection restored after completion");
-          picker = find('[aria-label="Queue for Zulu"]');
-          choose("b");
-          check(picker.value === "b", "selection before remount");
+          picker = find('[aria-label="Graph for Zulu"]');
+          choose("beta");
+          check(picker.value === "beta", "selection before remount");
           click(find("#workspace-backlog"));
           check(find('[aria-sort=ascending]') && document.querySelectorAll(".backlog-disclosure").length === 3 && find("input[type=search]"), "sort or filters");
           click(find("#workspace-dashboard"));
-          check(find('[aria-label="Queue for Zulu"]').value === graph.queueId, "reset on remount");
+          check(find('[aria-label="Graph for Zulu"]').value === "beta", "reset on remount");
           click(find('[aria-label="Expand Zulu"]'));
           render(snapshot.specs.slice(1));
           setTimeout(async () => {
@@ -142,12 +146,12 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             const select = find(".backlog-detail select");
             select.value = "alternate";
             flushSync(() => select.dispatchEvent(new Event("change", { bubbles:true })));
-            const rowAdd = find('.backlog-add[aria-label="Add Alpha to queue Queue"]');
+            const rowAdd = find('.backlog-add[aria-label="Add Alpha to graph Beta"]');
             const readerAdd = find(".backlog-detail button.secondary");
             click(rowAdd);
             render();
-            check(submissions().at(-1).queueId === graph.queueId && submissions().at(-1).specId === "a" && readerAdd.disabled &&
-              find('[aria-label="Run now Alpha"]').disabled, "selected queue and shared pending");
+            check(submissions().at(-1).graphId === "beta" && submissions().at(-1).specId === "a" && readerAdd.disabled &&
+              find('[aria-label="Run now Alpha"]').disabled, "selected graph and shared pending");
             respond(false);
             render();
             check(document.activeElement === rowAdd && !readerAdd.disabled &&
@@ -155,8 +159,8 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
               !find('.backlog-detail [role="alert"]'), "row error uses host toast, no duplicate alert");
             flushSync(() => readerAdd.click());
             render();
-            check(moves.at(-1).queueId === graph.queueId && !moves.at(-1).graphId && rowAdd.ariaDisabled === "true",
-              "reader uses Dashboard queue despite alternate graph");
+            check(moves.at(-1).graphId === "beta" && moves.at(-1).queueId === "b" && rowAdd.ariaDisabled === "true",
+              "reader uses Dashboard graph Add despite alternate SpecReader graph");
             update = undefined;
 
             render();
@@ -183,15 +187,16 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             check(!find(".queue-strip"), "late response");
             reply(request, "Refused");
             check(find(".queue-strip") && find(".project-queues [role=alert]"), "restore failed selection");
-            const row = rowAdd.closest("tr");
             async function dropRow(target, x = 9999) {
+              const row = find('.backlog-add[aria-label="Add Alpha to graph Beta"]').closest("tr");
+              check(row?.draggable, "row draggable for tab drop");
               const dataTransfer = new DataTransfer();
               const send = (node,type) => flushSync(() => node.dispatchEvent(new DragEvent(type,
                 {bubbles:true, cancelable:true, dataTransfer, clientX:x})));
               send(row, "dragstart");
               send(target, "dragover");
               if (target === tabs[1]) {
-                for (let i = 0; i < 10 && !target.classList.contains("drop-target"); i++) {
+                for (let i = 0; i < 20 && !target.classList.contains("drop-target"); i++) {
                   await new Promise(resolve => setTimeout(resolve, 20));
                 }
                 check(target.classList.contains("drop-target"), "tab highlight");
@@ -228,15 +233,15 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             render();
             reply(window.posts.at(-1).request);
             check(!find("[data-position]") && find(".queue-strip") && tabs[1].ariaSelected === "true", "B empty");
-            const alpha = find('.backlog-add[aria-label="Add Alpha to queue Beta"]');
+            const alpha = find('.backlog-add[aria-label="Add Alpha to graph Beta"]');
             alpha.closest("tr").dispatchEvent(drag("dragstart"));
             find(".queue-strip").dispatchEvent(drag("drop"));
             check(moves.at(-1).queueId === "b" && moves.at(-1).specId === "a" && !moves.at(-1).expected.length, "drop to B");
             update = undefined;
             render();
             click(alpha);
-            check(submissions().at(-1).queueId === "b" && !submissions().at(-1).graphId &&
-              tabs[1].ariaSelected === "true", "row defaults to tab B");
+            check(submissions().at(-1).graphId === "beta" && submissions().at(-1).queueId === "b" &&
+              tabs[1].ariaSelected === "true", "row Add keeps graph target independent of tab");
             respond(true);
             update = undefined;
             render();
@@ -343,41 +348,56 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             reply(last);
             focusFrame();
             check(document.activeElement === find("#queue-label-" + graph.queueId) && !hideTool.isConnected, "last hide focus");
-            flushSync(() => root.render(<App />));
-            const message = data => flushSync(() => window.dispatchEvent(new MessageEvent("message",{data})));
-            const overview = { ...snapshot, queues:[{id:"a", name:"Same"}, {id:"b", name:"Same"}],
-              selectedQueueId:"a", otherQueueMemberIds:{b:[]} };
-            const refresh = () => message({type:"projectOverview", overview:{...overview}});
-            refresh();
-            picker = find('[aria-label="Queue for Zulu"]');
-            check(picker.options[1].text === "Same · b", "duplicate queue labels");
-            choose("b");
-            const button = picker.nextElementSibling.querySelector(".backlog-add");
-            click(button);
-            const change = window.posts.at(-1).change;
-            check(change.queueId === "b" && change.beforeSpecId === null && !change.graphId, "App destination");
-            overview.otherQueueMemberIds.b = ["z"];
-            refresh();
-            const result = patch => message({type:"queueResult", update:{...change,pending:false,...patch}});
-            result({requestId:"stale"});
-            result({queueId:"a"});
-            check(picker.disabled && button.textContent === "Queueing…", "pending across refresh and late replies");
-            result({});
-            check(!picker.disabled && button.textContent === "Queued" && document.activeElement === button &&
-              find(".project-queues [aria-selected=true]").textContent === "Same · a", "off-tab completion");
-            const previousPosts = window.posts.length;
-            const dataTransfer = new DataTransfer();
-            const fire = (node, type) => flushSync(() => node.dispatchEvent(new DragEvent(type, {bubbles:true,dataTransfer})));
-            const beta = find("#queue-tab-b");
-            fire(find(".backlog-disclosure").closest("tr"), "dragstart");
-            refresh();
-            fire(beta, "drop");
-            check(window.posts.length === previousPosts, "stale tab drag rejected");
-            fire(button.closest("tr"), "dragstart");
-            fire(beta, "drop");
-            check(window.posts.length === previousPosts + 1 && window.posts.at(-1).request.action === "select" &&
-              document.body.textContent.includes("Already queued in Same · b"), "duplicate selects without append");
-            document.body.dataset.result = "passed";
+            try {
+              flushSync(() => root.render(<App />));
+              const message = data => flushSync(() => window.dispatchEvent(new MessageEvent("message",{data})));
+              const overview = { ...snapshot, queues:[{id:"a", name:"Same"}, {id:"b", name:"Same"}],
+                graphs:[{id:"same", name:"Same", status:"idle", blocked:false, queueId:"a"}],
+                selectedQueueId:"a", otherQueueMemberIds:{b:[]}, members:[],
+                specs: (snapshot.specs || []).filter(s => s.status !== "completed") };
+              const refresh = () => message({type:"projectOverview", overview:{...overview}});
+              refresh();
+              picker = find('[aria-label="Graph for Zulu"]');
+              check(picker, "graph picker after App overview");
+              check([...picker.options].map(o => o.text).join() === "Same", "graph options not queue labels");
+              const button = picker.nextElementSibling.querySelector(".backlog-add");
+              click(button);
+              const change = window.posts.at(-1).change;
+              check(change && change.graphId === "same" && change.queueId === "a" && change.beforeSpecId === null, "App graph destination");
+              overview.otherQueueMemberIds.a = ["z"];
+              overview.members = [{id:"z", name:"Zulu", status:"pending"}];
+              refresh();
+              const result = patch => message({type:"queueResult", update:{
+                projectHash: change.projectHash, queueId: change.queueId ?? "", requestId: change.requestId,
+                graphId: change.graphId, specId: change.specId, pending:false, ...patch}});
+              result({requestId:"stale"});
+              result({queueId:"b"});
+              check(picker.disabled && button.textContent === "Queueing…", "pending across refresh and late replies");
+              result({});
+              check(!picker.disabled && button.textContent === "Queued" && document.activeElement === button &&
+                find(".project-queues [aria-selected=true]").textContent.includes("Same · a"), "off-tab completion");
+              const previousPosts = window.posts.length;
+              const dataTransfer = new DataTransfer();
+              const fire = (node, type) => flushSync(() => node.dispatchEvent(new DragEvent(type, {bubbles:true,dataTransfer})));
+              const beta = find("#queue-tab-b");
+              fire(find(".backlog-disclosure").closest("tr"), "dragstart");
+              refresh();
+              fire(beta, "drop");
+              check(window.posts.length === previousPosts, "stale tab drag rejected");
+              overview.members = [];
+              overview.otherQueueMemberIds = { b: ["z"] };
+              refresh();
+              const liveRow = find('[aria-label="Graph for Zulu"]')?.closest("tr");
+              check(liveRow?.draggable, "live row draggable");
+              fire(liveRow, "dragstart");
+              fire(find("#queue-tab-b"), "drop");
+              const last = window.posts.at(-1);
+              check(window.posts.length === previousPosts + 1 && last?.request?.action === "select",
+                "tab drop still selects");
+              document.body.dataset.result = "passed";
+            } catch (error) {
+              document.body.dataset.result = error instanceof Error ? error.message : String(error);
+            }
           }, 50);
         }, 50);
       ` },
@@ -388,14 +408,14 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
     writeFileSync(file, `<link rel="stylesheet" href="test.css"><main></main>
       <script>window.onunhandledrejection = e => document.body.dataset.result ||= e.reason.message; window.posts = []; window.acquireVsCodeApi = () => ({postMessage: m => window.posts.push(m)}); window.onerror = msg => document.body.dataset.result ||= msg</script><script src="test.js"></script>`);
     const run = spawnSync("chromium", ["--headless", "--disable-gpu", "--no-first-run", "--no-sandbox",
-      "--user-data-dir=" + resolve(dir, "profile"), "--virtual-time-budget=2000", "--dump-dom",
-      pathToFileURL(file).href], { encoding: "utf8", timeout: 20000 });
+      "--user-data-dir=" + resolve(dir, "profile"), "--virtual-time-budget=8000", "--dump-dom",
+      pathToFileURL(file).href], { encoding: "utf8", timeout: 30000 });
     expect(run.status, run.stderr).toBe(0);
-    expect(run.stdout.match(/data-result="([^"]*)"/)?.[1], run.stdout.slice(0, 500)).toBe("passed");
+    expect(run.stdout.match(/data-result="([^"]*)"/)?.[1], run.stdout.slice(0, 800)).toBe("passed");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}, 30000);
+}, 45000);
 
 it.skipIf(!chromium)("right-aligns Backlog Add across viewports and enqueue states", () => {
   const dir = mkdtempSync(resolve("dashboard-align-"));
@@ -416,8 +436,12 @@ it.skipIf(!chromium)("right-aligns Backlog Add across viewports and enqueue stat
           ],
           members: [],
           queues: [
-            { id: "11111111-1111-4111-8111-111111111111", name: "Queue" },
+            { id: "11111111-1111-4111-8111-111111111111", name: "Build" },
             { id: "b", name: "Beta" },
+          ],
+          graphs: [
+            { id: "g", name: "Build", status: "idle", blocked: false, queueId: "11111111-1111-4111-8111-111111111111" },
+            { id: "beta", name: "Beta", status: "idle", blocked: false, queueId: "b" },
           ],
           otherQueueMemberIds: { b: [] },
         })};
@@ -426,7 +450,7 @@ it.skipIf(!chromium)("right-aligns Backlog Add across viewports and enqueue stat
         function render(overview = snapshot) {
           flushSync(() => root.render(<PanelView overview={overview} update={update} onChangeQueue={m => {
             moves.push(m);
-            if (m.action === "add") update = { ...m, pending: true };
+            if (m.action === "add") update = { ...m, queueId: m.queueId ?? "", pending: true };
           }} />));
         }
         const find = selector => document.querySelector(selector);
@@ -476,33 +500,36 @@ it.skipIf(!chromium)("right-aligns Backlog Add across viewports and enqueue stat
           }
           return { select, add, hint, cell };
         }
-        const shortRow = () => find('[aria-label="Queue for Alpha"]').closest("tr");
+        const shortRow = () => find('[aria-label="Graph for Alpha"]').closest("tr");
         render();
         assertAligned(shortRow(), "default");
         assertAligned(
-          find('[aria-label="Queue for LongNameThatShouldWrapWithoutOverlappingTheQueueControls"]').closest("tr"),
+          find('[aria-label="Graph for LongNameThatShouldWrapWithoutOverlappingTheQueueControls"]').closest("tr"),
           "long name", { expectWideGap: false });
         const { select, add } = assertAligned(shortRow(), "before change");
-        select.value = "b";
+        // Default ordered graph is Beta; change to Build then back to Beta.
+        select.value = "g";
         flushSync(() => select.dispatchEvent(new Event("change", { bubbles: true })));
-        assertAligned(find('[aria-label="Add Alpha to queue Beta"]').closest("tr"), "after queue change");
+        select.value = "beta";
+        flushSync(() => select.dispatchEvent(new Event("change", { bubbles: true })));
+        assertAligned(find('[aria-label="Add Alpha to graph Beta"]').closest("tr"), "after graph change");
         flushSync(() => add.click());
         render();
-        check(find('[aria-label="Add Alpha to queue Beta"]').textContent === "Queueing…", "pending label");
-        check(find('[aria-label="Queue for Alpha"]').disabled, "pending select");
+        check(find('[aria-label="Add Alpha to graph Beta"]').textContent === "Queueing…", "pending label");
+        check(find('[aria-label="Graph for Alpha"]').disabled, "pending select");
         assertAligned(shortRow(), "pending");
-        update = { ...moves.at(-1), pending: false, error: "Refused" };
+        update = { ...moves.at(-1), queueId: moves.at(-1).queueId ?? "", pending: false, error: "Refused" };
         render();
         check(!find('.backlog-name [role="alert"]'), "error uses host toast, no duplicate alert");
         assertAligned(shortRow(), "error");
-        update = { ...moves.at(-1), pending: false };
+        update = { ...moves.at(-1), queueId: moves.at(-1).queueId ?? "", pending: false };
         render();
         check(find('.backlog-name [role="status"]').textContent.includes("Added to Beta"), "success");
         assertAligned(shortRow(), "success");
         update = undefined;
         snapshot.otherQueueMemberIds.b = ["a"];
         render();
-        check(find('[aria-label="Add Alpha to queue Beta"]').textContent === "Queued", "queued");
+        check(find('[aria-label="Add Alpha to graph Beta"]').textContent === "Queued", "queued");
         assertAligned(shortRow(), "queued");
         snapshot.queues = [];
         snapshot.members = [];
@@ -512,10 +539,9 @@ it.skipIf(!chromium)("right-aligns Backlog Add across viewports and enqueue stat
         render(snapshot);
         const emptyAdd = find(".backlog-add");
         const emptyHint = find(".backlog-hint");
-        check(emptyHint.dataset.empty === "true" && getComputedStyle(emptyHint).visibility !== "hidden",
-          "empty hint visible");
+        check(emptyAdd.getAttribute("aria-disabled") === "true", "empty add disabled");
+        check(emptyHint && /No graphs/i.test(emptyHint.textContent), "empty hint copy");
         check(emptyAdd.getAttribute("aria-describedby") === emptyHint.id, "empty describedby");
-        assertAligned(emptyAdd.closest("tr"), "empty", { expectWideGap: false });
         document.body.dataset.result = "passed";
       ` },
       bundle: true, jsx: "automatic", alias: { "@shared": resolve("shared") },

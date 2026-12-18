@@ -176,9 +176,10 @@ export class ProjectWorkspaceService {
       );
     }
 
+    const queues = await this.client.listQueues().catch(() => [] as { id: string; name: string }[]);
     const projectGraphs = graphs
       .filter((g) => !g.archived)
-      .map((g) => toSpecRunGraphOption(g))
+      .map((g) => toSpecRunGraphOption(g, queues))
       .sort((a, b) => a.name.localeCompare(b.name));
 
     const linkedExecutions = await this.collectLinkedExecutions(
@@ -251,41 +252,39 @@ export class ProjectWorkspaceService {
       };
     }
 
-    const boundQueueId = graph.queue?.id;
-    if (!boundQueueId) {
+    let queueId: string;
+    try {
+      ({ queueId } = await this.overview.resolveOrCreateSameNamedQueue(projectHash, {
+        id: graph.id,
+        name: graph.name,
+      }));
+    } catch (err) {
       return {
         ok: false,
-        message: "No queue bound to this graph",
-        graphId: input.graphId,
-        queueId: input.queueId,
-      };
-    }
-    if (boundQueueId !== input.queueId) {
-      return {
-        ok: false,
-        message: "Queue no longer matches graph binding",
+        message: err instanceof Error ? err.message : String(err),
         graphId: input.graphId,
         queueId: input.queueId,
       };
     }
 
     const snapshot = await this.overview.getOverview(projectHash);
-    if (!snapshot || !isProjectEnqueueDestination(snapshot, input.queueId)) {
+    if (!snapshot || !isProjectEnqueueDestination(snapshot, queueId)) {
       return {
         ok: false,
         message: PROJECT_HIDDEN_QUEUE_REASON,
         graphId: input.graphId,
-        queueId: input.queueId,
+        queueId,
       };
     }
 
-    const option = toSpecRunGraphOption(graph);
+    const queues = await this.client.listQueues().catch(() => [] as { id: string; name: string }[]);
+    const option = toSpecRunGraphOption(graph, queues);
     if (input.action === "run" && option.runDisabledReason) {
       return {
         ok: false,
         message: option.runDisabledReason,
         graphId: input.graphId,
-        queueId: input.queueId,
+        queueId,
       };
     }
     if (input.action === "queue" && option.queueDisabledReason) {
@@ -293,28 +292,28 @@ export class ProjectWorkspaceService {
         ok: false,
         message: option.queueDisabledReason,
         graphId: input.graphId,
-        queueId: input.queueId,
+        queueId,
       };
     }
 
     try {
-      return await withQueueLock(input.queueId, () => withDaemonWrites(this.projects, async committed => {
-        const members = await this.client.listQueueMembers(input.queueId);
+      return await withQueueLock(queueId, () => withDaemonWrites(this.projects, async committed => {
+        const members = await this.client.listQueueMembers(queueId);
         if (members.some(m => m.id === input.specId)) throw new Error("Spec already queued");
-        await queueAddSpecAllowingStatusReopen(this.client, input.queueId, input.specId, committed);
-        await confirmActiveMember(this.client, input.queueId, input.specId);
+        await queueAddSpecAllowingStatusReopen(this.client, queueId, input.specId, committed);
+        await confirmActiveMember(this.client, queueId, input.specId);
         if (input.action === "queue") {
           return {
             ok: true,
-            message: `Queued on ${graph.name} · binding kept`,
+            message: `Queued on ${graph.name}`,
             graphId: input.graphId,
-            queueId: input.queueId,
+            queueId,
           };
         }
 
         try {
           const launched = await this.client.graphControlRun(input.graphId, {
-            queueId: input.queueId,
+            queueId,
             workdir: project.path,
           });
           const executionLabel = launched.executionId ?? "unknown";
@@ -322,7 +321,7 @@ export class ProjectWorkspaceService {
             ok: true,
             message: `Started on ${graph.name} · execution ${executionLabel}`,
             graphId: input.graphId,
-            queueId: input.queueId,
+            queueId,
             executionId: launched.executionId,
           };
         } catch (err) {
@@ -332,7 +331,7 @@ export class ProjectWorkspaceService {
             refreshRequired: true,
             message: `Spec already queued on ${graph.name}, but start failed: ${detail}`,
             graphId: input.graphId,
-            queueId: input.queueId,
+            queueId,
           };
         }
       }));
@@ -342,7 +341,7 @@ export class ProjectWorkspaceService {
         refreshRequired: true,
         message: err instanceof Error ? err.message : String(err),
         graphId: input.graphId,
-        queueId: input.queueId,
+        queueId,
       };
     }
   }
@@ -694,18 +693,20 @@ export function toSpecRunGraphOption(
     CanopyGraphRecord,
     "id" | "name" | "status" | "blocked" | "queue"
   >,
+  queues?: ReadonlyArray<{ id: string; name: string }>,
 ): SpecRunGraphOption {
-  const queueId = graph.queue?.id;
-  const queueName = graph.queue?.name;
-  const busy = isBusyGraphStatus(graph.status, Boolean(graph.blocked));
-  let runDisabledReason: string | undefined;
-  let queueDisabledReason: string | undefined;
-  if (!queueId) {
-    runDisabledReason = "No queue bound to this graph";
-    queueDisabledReason = "No queue bound to this graph";
-  } else if (busy) {
-    runDisabledReason = "Graph busy — use Add to queue";
+  let queueId = graph.queue?.id;
+  let queueName = graph.queue?.name;
+  if (queues) {
+    const sameNamed = queues.filter(queue => queue.name === graph.name);
+    if (sameNamed.length === 1) {
+      queueId = sameNamed[0].id;
+      queueName = sameNamed[0].name;
+    }
   }
+  const busy = isBusyGraphStatus(graph.status, Boolean(graph.blocked));
+  // Missing same-named queue is eligible — host resolve-or-creates on Run/Queue (FEAT-62).
+  const runDisabledReason = busy ? "Graph busy — use Add to queue" : undefined;
   return {
     id: graph.id,
     name: graph.name,
@@ -715,7 +716,6 @@ export function toSpecRunGraphOption(
     blocked: Boolean(graph.blocked),
     busy,
     runDisabledReason,
-    queueDisabledReason,
   };
 }
 

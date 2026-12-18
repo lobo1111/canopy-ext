@@ -1,7 +1,7 @@
 import { Icon } from "./OpsIcon";
 import { canMoveToGap, dropIntent } from "@shared/queueDrop";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { dashboardQueue, type SpecActions } from "./specActions";
+import { queueDestination, type SpecActions } from "./specActions";
 import { QueueTabs } from "./QueueTabs";
 import { selectedQueue, queueProcessor, queueRemovalBlockReason, processorBusy, effectiveGraphStatus, isTerminalSpec, type CleanupRetry, type ProjectOverviewSnapshot,
   type ProjectQueueRequest, type QueueRequest, type QueueUpdate } from "@shared/protocol";
@@ -55,7 +55,7 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
   const drag = useRef<{ source: MoveSource; snapshot: ProjectOverviewSnapshot }>();
   const backlogControl = useRef(false);
   const [hoverTab, setHoverTab] = useState<string>();
-  const append = useMemo(() => dashboardQueue(overview, update, onChange), [overview, update, onChange]);
+  const append = useMemo(() => queueDestination(overview, update, onChange), [overview, update, onChange]);
   const [marker, setMarker] = useState<string>();
   const position = result?.specId ? ids.indexOf(result.specId) : -1;
 

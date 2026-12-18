@@ -10,7 +10,7 @@ const snapshot: ProjectOverviewSnapshot = {
     { id: "c", name: "Done", status: "completed" }],
   members: ["First", "Last"].map(name => ({ id: name, name, status: "pending" })),
   hiddenQueues: [],
-  queues: [{ id: "11111111-1111-4111-8111-111111111111", name: "" }],
+  queues: [{ id: "11111111-1111-4111-8111-111111111111", name: "Build" }],
   counts: { total: 3, done: 1, failed: 1, active: 0, queued: 0, skipped: 0 },
   graphs: [{ id: "g", name: "Build", status: "idle", blocked: false, queueId: "11111111-1111-4111-8111-111111111111" }], activity: [], signals: [], specsByScope: [],
 };
@@ -21,12 +21,12 @@ describe("Dashboard row Add", () => {
   const overview = {
     ...snapshot,
     graphs: [
-      { ...graph, id: "unbound", queueId: undefined, name: "A", status: "running" },
+      { ...graph, id: "unbound", queueId: undefined, name: "A", status: "running" as const },
       graph,
-      { ...graph, id: "busy", name: "Z", status: "running" },
+      { ...graph, id: "busy", name: "Z", status: "running" as const },
     ],
   };
-  const update = { queueId, projectHash: "p", pending: true, requestId: "request" };
+  const update = { queueId, projectHash: "p", pending: true, requestId: "request", graphId: "g" };
   const result = { type: "specActionResult", action: "queue", projectHash: "p", specId: "z",
     graphId: "busy", queueId, ok: true, message: "Queued" } as const;
 
@@ -48,27 +48,60 @@ describe("Dashboard row Add", () => {
       expect(row().label).toBe("Queueing…");
       expect(row().disabled).toBe(true);
     }
+    // Reader/submit entry is on graph "busy"; Dashboard row for Build stays independent.
+    const busyRow = () => dashboardQueue(overview, { ...update, projectHash: "other" })("z", actions, "busy");
     actions.receive({ ...result, ok: false, message: "Refused" });
-    expect(row().result?.message).toBe("Refused");
-    expect(row().disabled).toBe(false);
+    expect(busyRow().result?.message).toBe("Refused");
+    expect(busyRow().disabled).toBe(false);
     add();
-    actions.receive(result, overview.members);
-    expect(row().label).toBe("Queued");
-    row().add();
+    // Confirm queued via same-named membership for graph Z (busy), not via SpecActions entry alone.
+    const queuedOverview = {
+      ...overview,
+      queues: [...overview.queues, { id: "z-q", name: "Z" }],
+      otherQueueMemberIds: { "z-q": [snapshot.specs[0].id] },
+    };
+    actions.receive(result, overview.members, queuedOverview.otherQueueMemberIds);
+    expect(dashboardQueue(queuedOverview)("z", actions, "busy").label).toBe("Queued");
+    dashboardQueue(queuedOverview)("z", actions, "busy").add();
     expect(post).toHaveBeenCalledTimes(2);
     expect(reader).not.toHaveBeenCalled();
-    expect(dashboardQueue({ ...overview, members: [snapshot.specs[0]] })("z", actions).disabled).toBe(true);
-    expect(dashboardQueue({ ...overview, members: [] })("z", actions).disabled).toBe(false);
+    expect(dashboardQueue(queuedOverview)("z", actions, "busy").disabled).toBe(true);
+    expect(dashboardQueue({ ...overview, members: [] })("z", actions, "g").disabled).toBe(false);
   });
 
-  it("appends to the selected unbound queue with its complete expected order", () => {
+  it("posts graphId for the selected graph and allows Add when the same-named queue is missing", () => {
     const change = vi.fn();
-    const row = dashboardQueue({ ...snapshot, graphs: [], selectedQueueId: "b",
-      queues: [...snapshot.queues, { id: "b", name: "Beta" }] }, undefined, change)("z", new SpecActions("p", () => {}));
+    const row = dashboardQueue({
+      ...snapshot,
+      queues: [],
+      graphs: [{ id: "g", name: "Build", status: "idle", blocked: false }],
+    }, undefined, change)("z", new SpecActions("p", () => {}));
+    expect(row.hint).toBe("Add to Build");
+    expect(row.disabled).toBe(false);
+    row.add();
+    expect(change).toHaveBeenCalledWith({
+      action: "add", graphId: "g", queueId: undefined, projectHash: "p", specId: "z",
+      expected: [], beforeSpecId: null, requestId: expect.any(String),
+    });
+  });
+
+  it("appends to the same-named queue with its complete expected order", () => {
+    const change = vi.fn();
+    const row = dashboardQueue({
+      ...snapshot,
+      queues: [...snapshot.queues, { id: "b", name: "Beta" }],
+      graphs: [
+        { id: "g", name: "Build", status: "idle", blocked: false, queueId: snapshot.queues[0].id },
+        { id: "beta", name: "Beta", status: "idle", blocked: false, queueId: "b" },
+      ],
+      otherQueueMemberIds: { b: [] },
+    }, undefined, change)("z", new SpecActions("p", () => {}), "beta");
     expect(row.hint).toBe("Add to Beta");
     row.add();
-    expect(change).toHaveBeenCalledWith({ action: "add", queueId: "b", projectHash: "p", specId: "z",
-      expected: ["First", "Last"], beforeSpecId: null, requestId: expect.any(String) });
+    expect(change).toHaveBeenCalledWith({
+      action: "add", graphId: "beta", queueId: "b", projectHash: "p", specId: "z",
+      expected: [], beforeSpecId: null, requestId: expect.any(String),
+    });
   });
 
   it("keeps a reader submission exclusive and returns its result only to the reader", () => {
@@ -84,55 +117,72 @@ describe("Dashboard row Add", () => {
     expect(dashboardQueue(overview)("z", actions).result).toBeUndefined();
   });
 
-  it("guards offline, unavailable, duplicate and busy states at activation", () => {
+  it("guards offline, empty graphs, unavailable, duplicate and busy states at activation", () => {
     const post = vi.spyOn(api, "postMessage").mockImplementation(() => {});
     const actions = new SpecActions("p", () => {});
     const cases: Partial<ProjectOverviewSnapshot>[] = [
-      { status: "offline" }, { queues: [] }, { graphsUnavailable: true },
-      { members: undefined }, { queueError: "stale" }, { members: [snapshot.specs[0]] }, { clearingId: "z" },
+      { status: "offline" }, { graphs: [] }, { graphsUnavailable: true },
+      { members: undefined }, { queueError: "stale" },
+      { members: [snapshot.specs[0]] }, { clearingId: "z" },
     ];
     for (const patch of cases) {
-      const row = dashboardQueue({ ...overview, ...patch })("z", actions);
+      // Pin Build so membership gates apply to the same-named visible queue.
+      const row = dashboardQueue({ ...overview, ...patch })("z", actions, "g");
       expect(row.disabled).toBe(true);
       row.add();
     }
-    dashboardQueue(overview, update)("z", actions).add();
+    // Graph with no same-named queue yet stays enabled (host lazy-creates).
+    expect(dashboardQueue({
+      ...overview,
+      queues: [],
+      graphs: [{ id: "g", name: "Build", status: "idle", blocked: false }],
+    })("z", actions, "g").disabled).toBe(false);
+    dashboardQueue(overview, update)("z", actions, "g").add();
     expect(post).not.toHaveBeenCalled();
-    expect(dashboardQueue(overview, { ...update, queueId: "other" })("z", actions).disabled).toBe(true);
+    expect(dashboardQueue(overview, { ...update, graphId: "other" })("z", actions, "g").disabled).toBe(true);
   });
 });
 
-it("checks membership and expected order only for the chosen visible destination", () => {
+it("checks membership and expected order only for the chosen same-named destination", () => {
   const change = vi.fn();
   const actions = new SpecActions("p", () => {});
-  const overview = { ...snapshot, queues: [...snapshot.queues, { id: "b", name: "Beta" }],
-    otherQueueMemberIds: { b: ["terminal", "a"], hidden: [] } };
+  const overview = {
+    ...snapshot,
+    queues: [...snapshot.queues, { id: "b", name: "Beta" }],
+    graphs: [
+      snapshot.graphs[0],
+      { id: "beta", name: "Beta", status: "idle", blocked: false, queueId: "b" },
+    ],
+    otherQueueMemberIds: { b: ["terminal", "a"], hidden: [] },
+  };
   const row = dashboardQueue(overview, undefined, change);
-  expect(row("a", actions).disabled).toBe(false);
-  expect(row("a", actions, "b").hint).toBe("Already queued in Beta");
-  row("a", actions, "b").add();
-  row("z", actions, "hidden").add();
-  const unknown = dashboardQueue({ ...overview, otherQueueMemberIds: {} }, undefined, change)("z", actions, "b");
+  expect(row("First", actions, "g").hint).toBe("Already queued in Build");
+  expect(row("z", actions, "g").disabled).toBe(false);
+  expect(row("a", actions, "beta").hint).toBe("Already queued in Beta");
+  row("a", actions, "beta").add();
+  const unknown = dashboardQueue({ ...overview, otherQueueMemberIds: {} }, undefined, change)("z", actions, "beta");
   expect(unknown.hint).toContain("Refresh");
   unknown.add();
   expect(change).not.toHaveBeenCalled();
-  expect(row("First", actions).disabled).toBe(true);
-  row("First", actions, "b").add();
-  expect(change.mock.calls).toEqual([[{ action: "add", specId: "First", queueId: "b", projectHash: "p",
-    expected: ["terminal", "a"], beforeSpecId: null, requestId: expect.any(String) }]]);
+  expect(row("First", actions, "g").disabled).toBe(true);
+  row("First", actions, "beta").add();
+  expect(change.mock.calls).toEqual([[{
+    action: "add", specId: "First", graphId: "beta", queueId: "b", projectHash: "p",
+    expected: ["terminal", "a"], beforeSpecId: null, requestId: expect.any(String),
+  }]]);
 });
 
-it("refuses a forced project-hidden destination with the hide reason and no posts", () => {
+it("refuses a project-hidden same-named destination with the hide reason and no posts", () => {
   const change = vi.fn();
   const post = vi.spyOn(api, "postMessage").mockImplementation(() => {});
   const actions = new SpecActions("p", () => {});
   const overview = {
     ...snapshot,
-    queues: snapshot.queues,
-    hiddenQueues: [{ id: "hidden", name: "Hidden" }],
-    otherQueueMemberIds: { hidden: [] },
+    queues: [],
+    hiddenQueues: [{ id: "hidden", name: "Build" }],
+    graphs: [{ id: "g", name: "Build", status: "idle", blocked: false, queueId: "hidden" }],
   };
-  const row = dashboardQueue(overview, undefined, change)("z", actions, "hidden");
+  const row = dashboardQueue(overview, undefined, change)("z", actions, "g");
   expect(row.disabled).toBe(true);
   expect(row.hint).toBe(PROJECT_HIDDEN_QUEUE_REASON);
   row.add();
@@ -143,6 +193,7 @@ it("refuses a forced project-hidden destination with the hide reason and no post
   expect(gate.disabled).toBe(true);
   expect(gate.reason).toBe(PROJECT_HIDDEN_QUEUE_REASON);
 
-  const visible = graphQueue(overview, { ...snapshot.graphs[0], busy: false });
+  const visible = graphQueue({ ...overview, queues: snapshot.queues, hiddenQueues: [] },
+    { ...snapshot.graphs[0], busy: false });
   expect(visible.disabled).toBe(false);
 });

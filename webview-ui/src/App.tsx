@@ -150,14 +150,16 @@ export function App() {
         const request = pending.current;
         const result = message.update;
         if (!request || request.requestId !== result.requestId ||
-            request.projectHash !== result.projectHash || request.queueId !== result.queueId) break;
+            request.projectHash !== result.projectHash) break;
+        // Graph-targeted add may omit queueId pre-create; match requestId only then.
+        if (request.queueId && result.queueId && request.queueId !== result.queueId) break;
         pending.current = undefined;
-        if (!result.error && request.action === "add" && request.graphId) {
-          const key = JSON.stringify([request.projectHash, request.queueId]);
-          const id = request.graphId;
-          setPreferred(old => new Map(old).set(key, id));
+        const requestGraphId = "graphId" in request ? request.graphId : undefined;
+        if (!result.error && request.action === "add" && requestGraphId && result.queueId) {
+          const key = JSON.stringify([request.projectHash, result.queueId]);
+          setPreferred(old => new Map(old).set(key, requestGraphId));
         }
-        setUpdate({ ...result, action: request.action });
+        setUpdate({ ...result, action: request.action, graphId: requestGraphId ?? result.graphId });
         break;
       }
       case "overviewFailed":
@@ -174,11 +176,15 @@ export function App() {
         if (message.overview.queues.length || (!message.overview.queueError && message.overview.status !== "offline")) {
           const queueId = selectedQueue(message.overview)?.id;
           const request = pending.current;
+          const graphAddPending = request?.action === "add" && "graphId" in request && !!request.graphId && !request.queueId;
           const visibleAppend = request?.action === "add" && request.beforeSpecId === null &&
-            message.overview.queues.some(q => q.id === request.queueId);
-          if (!visibleAppend && request?.queueId !== queueId) pending.current = undefined;
-          setUpdate(old => old?.queueId === queueId || (visibleAppend && old?.requestId === request.requestId)
-            ? old : undefined);
+            !!request.queueId && message.overview.queues.some(q => q.id === request.queueId);
+          if (!graphAddPending && !visibleAppend && request?.queueId !== queueId) pending.current = undefined;
+          setUpdate(old => {
+            if (graphAddPending && old?.requestId === request?.requestId) return old;
+            return old?.queueId === queueId || (visibleAppend && old?.requestId === request.requestId)
+              ? old : undefined;
+          });
         }
         setFailure(undefined);
         setOverview(old => retainConfirmed(old, message.overview));
@@ -348,7 +354,15 @@ export function App() {
         onChangeQueue={change => {
           if (pending.current) return;
           pending.current = change;
-          setUpdate({ ...change, pending: true });
+          setUpdate({
+            projectHash: change.projectHash,
+            queueId: change.queueId ?? "",
+            requestId: change.requestId,
+            graphId: "graphId" in change ? change.graphId : undefined,
+            action: change.action,
+            specId: "specId" in change ? change.specId : undefined,
+            pending: true,
+          });
           postMessage({ type: "changeQueue", change });
         }}
         overview={overview}

@@ -1,5 +1,14 @@
 import { withDaemonWrites } from "./daemonWrite";
-import { selectedQueue, hideQueueBlockReason, type ProjectQueueRequest, isTerminalSpec, queueProcessor, processorBusy, type QueueRequest } from "@shared/protocol";
+import {
+  selectedQueue,
+  hideQueueBlockReason,
+  type ProjectQueueRequest,
+  isTerminalSpec,
+  queueProcessor,
+  processorBusy,
+  type QueueRequest,
+  PROJECT_HIDDEN_QUEUE_REASON,
+} from "@shared/protocol";
 import { applyQueueChange } from "./queueMembershipService";
 import type {
   ProjectOverviewActivity,
@@ -22,6 +31,9 @@ interface QueuePrefs {
   hidden: string[];
 }
 
+const DUPLICATE_QUEUE_NAME_REASON = (name: string) =>
+  `Multiple queues named "${name}". Rename or remove duplicates before adding.`;
+
 export class ProjectOverviewService {
   private readonly preferences = new Map<string, QueuePrefs>();
 
@@ -33,6 +45,47 @@ export class ProjectOverviewService {
   private async save(hash: string, prefs: QueuePrefs) {
     this.preferences.set(hash, prefs);
     await this.state?.update("ops.queues." + hash, prefs);
+  }
+
+  /**
+   * Resolve the unique daemon queue whose name equals `graph.name`, creating and
+   * opting it in on first use. Never call from overview refresh or graph create.
+   */
+  async resolveOrCreateSameNamedQueue(
+    projectHash: string,
+    graph: { id: string; name: string },
+  ): Promise<{ queueId: string }> {
+    if (!this.projects.getProject(projectHash) || this.projects.getConnection() !== "connected") {
+      throw new Error("Project unavailable");
+    }
+    const name = graph.name;
+    const queues = await this.client.listQueues();
+    const matches = queues.filter(queue => queue.name === name);
+    if (matches.length > 1) {
+      throw new Error(DUPLICATE_QUEUE_NAME_REASON(name));
+    }
+    if (matches.length === 1) {
+      const queueId = matches[0].id;
+      const prefs = this.prefs(projectHash);
+      if (prefs.hidden.includes(queueId)) {
+        throw new Error(PROJECT_HIDDEN_QUEUE_REASON);
+      }
+      if (!prefs.optedIn.includes(queueId)) {
+        await this.save(projectHash, {
+          ...prefs,
+          optedIn: [...prefs.optedIn, queueId],
+        });
+      }
+      return { queueId };
+    }
+    const queueId = await this.client.createQueue(name);
+    const prefs = this.prefs(projectHash);
+    await this.save(projectHash, {
+      ...prefs,
+      selected: queueId,
+      optedIn: [...new Set([...prefs.optedIn, queueId])],
+    });
+    return { queueId };
   }
 
   async manageProjectQueue(request: ProjectQueueRequest) {
@@ -90,27 +143,40 @@ export class ProjectOverviewService {
     await this.projects.refreshAfterWrite();
   }
 
-  async changeQueue(change: QueueRequest): Promise<void> {
+  async changeQueue(change: QueueRequest): Promise<string | undefined> {
     return withDaemonWrites(this.projects, committed => this.applyChange(change, committed));
   }
 
-  private async applyChange(change: QueueRequest, committed: () => void): Promise<void> {
-    const append = change.action === "add" && change.beforeSpecId === null;
-    const snapshot = await this.getOverview(change.projectHash, append ? change.queueId : undefined);
-    if (append && snapshot?.selectedQueueId !== change.queueId) {
+  private async applyChange(change: QueueRequest, committed: () => void): Promise<string | undefined> {
+    let request = change;
+    if (change.action === "add" && change.graphId) {
+      const preview = await this.getOverview(change.projectHash);
+      if (!preview) throw new Error("Project unavailable");
+      const target = preview.graphs.find(item => item.id === change.graphId);
+      if (!target) throw new Error("Graph unavailable. Refresh and try again.");
+      const before = await this.client.listQueues();
+      const { queueId } = await this.resolveOrCreateSameNamedQueue(change.projectHash, target);
+      if (!before.some(queue => queue.id === queueId)) committed();
+      request = { ...change, queueId };
+    }
+    const queueId = request.queueId;
+    const append = request.action === "add" && request.beforeSpecId === null;
+    const snapshot = await this.getOverview(request.projectHash, append ? queueId : undefined);
+    if (append && snapshot?.selectedQueueId !== queueId) {
       throw new Error("Queue unavailable. Refresh and try again.");
     }
     if (!snapshot) throw new Error("Project unavailable");
-    if (change.action === "add" || change.action === "move" || change.action === "remove") {
-      return applyQueueChange(this.client, snapshot, change, committed);
+    if (request.action === "add" || request.action === "move" || request.action === "remove") {
+      await applyQueueChange(this.client, snapshot, request, committed);
+      return queueId;
     }
-    const graph = queueProcessor(snapshot, "preferredId" in change ? change.preferredId : undefined);
-    if (snapshot.queueError || snapshot.projectHash !== change.projectHash || snapshot.status === "offline" ||
-        selectedQueue(snapshot)?.id !== change.queueId || !graph || graph.id !== change.graphId ||
-        processorBusy(graph) !== (change.action === "stop")) {
+    const graph = queueProcessor(snapshot, "preferredId" in request ? request.preferredId : undefined);
+    if (snapshot.queueError || snapshot.projectHash !== request.projectHash || snapshot.status === "offline" ||
+        selectedQueue(snapshot)?.id !== request.queueId || !graph || graph.id !== request.graphId ||
+        processorBusy(graph) !== (request.action === "stop")) {
       throw new Error("Queue graph changed or unavailable. Refresh and try again.");
     }
-    if (change.action === "start") {
+    if (request.action === "start") {
       const needsReset = /^(completed|failed)$/i.test(graph.status);
       if (needsReset) {
         try {
@@ -121,7 +187,7 @@ export class ProjectOverviewService {
         }
       }
       try {
-        await this.client.graphControlRun(graph.id, { queueId: change.queueId });
+        await this.client.graphControlRun(graph.id, { queueId: request.queueId });
       } catch (error) {
         if (!needsReset) throw error;
         throw new Error(`Queue reset succeeded but run failed. ${error instanceof Error ? error.message : String(error)}`);
@@ -130,6 +196,7 @@ export class ProjectOverviewService {
       await this.client.graphControlPause(graph.id);
     }
     committed();
+    return queueId;
   }
 
   async getOverview(projectHash: string, requestedId?: string): Promise<ProjectOverviewSnapshot | undefined> {
@@ -260,6 +327,17 @@ export class ProjectOverviewService {
     let queueError = graphsResult.status === "rejected" || queuesResult.status === "rejected"
       ? "Queue bindings unavailable" : undefined;
     for (const graph of overviewGraphs) {
+      // Prefer the unique same-named queue over a mismatched daemon bind (FEAT-62).
+      const sameNamed = queues.filter(q => q.name === graph.name);
+      if (sameNamed.length === 1 && sameNamed[0].id) {
+        if (!graph.queueId || graph.queueId !== sameNamed[0].id) {
+          graph.queueIdInferred = true;
+        }
+        graph.queueId = sameNamed[0].id;
+        graph.queueName = sameNamed[0].name;
+        bindings.set(sameNamed[0].id, graph.name);
+        continue;
+      }
       if (!graph.queueId && !graph.queueName) continue;
       const matches = queues.filter(q => graph.queueId
         ? q.id === graph.queueId : q.name === graph.queueName);

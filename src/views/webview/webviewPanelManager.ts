@@ -298,17 +298,21 @@ export class WebviewPanelManager implements vscode.Disposable {
       case "changeQueue": {
         const { change } = message;
         if (!validChange(change, itemId)) return;
-        const { projectHash, queueId, requestId, specId } = change;
+        const { projectHash, requestId, specId } = change;
+        const queueId = change.queueId ?? "";
+        const lockId = queueId || (change.action === "add" && change.graphId ? `graph:${change.graphId}` : "");
+        if (!lockId) return;
         let error: string | undefined;
         try {
           if (active.changingQueue) throw new Error("Queue update already in progress");
-          await withQueueLock(queueId, async () => {
+          await withQueueLock(lockId, async () => {
             active.changingQueue = true;
             active.overviewRequest = undefined;
             try {
-              if (change.action === "add") (active.manualQueues ??= new Set()).add(queueId);
-              await this.overview.changeQueue(change);
-              if (change.action === "start") active.manualQueues?.delete(queueId);
+              const resolved = await this.overview.changeQueue(change);
+              const tracked = resolved || queueId;
+              if (change.action === "add" && tracked) (active.manualQueues ??= new Set()).add(tracked);
+              if (change.action === "start" && tracked) active.manualQueues?.delete(tracked);
             } finally {
               await this.pushOverview(active, true);
               active.changingQueue = false;
@@ -321,7 +325,15 @@ export class WebviewPanelManager implements vscode.Disposable {
         if (error !== undefined) notify.error(error);
         active.messenger.post({
           type: "queueResult",
-          update: { projectHash, queueId, requestId, specId, pending: false, error },
+          update: {
+            projectHash,
+            queueId,
+            requestId,
+            specId,
+            graphId: "graphId" in change ? change.graphId : undefined,
+            pending: false,
+            error,
+          },
         });
         break;
       }

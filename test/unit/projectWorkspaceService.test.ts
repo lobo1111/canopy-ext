@@ -280,6 +280,7 @@ describe("ProjectWorkspaceService", () => {
         },
       ]),
       listGraphs: vi.fn(async () => []),
+      listQueues: vi.fn(async () => []),
     } as unknown as CanopyClient;
     const projects = {
       getProject: vi.fn(() => ({

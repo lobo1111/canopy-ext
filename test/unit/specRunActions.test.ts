@@ -97,14 +97,25 @@ describe("runOrQueueSpec", () => {
     const overview = {
       getOverview: vi.fn().mockResolvedValue({
         queues: [
-          { id: "q1", name: "feat7" },
-          { id: "q2", name: "other" },
+          { id: "q1", name: "Feature to VSIX" },
+          { id: "q2", name: "Other" },
         ],
         hiddenQueues: [],
       }),
+      resolveOrCreateSameNamedQueue: vi.fn(async (_hash: string, graph: { id: string; name: string }) => {
+        if (graph.id === "g2") return { queueId: "q2" };
+        if (overrides?.queueId === null) return { queueId: "created" };
+        return { queueId: overrides?.queueId ?? "q1" };
+      }),
     };
+    const listQueues = vi.fn().mockResolvedValue([
+      { id: "q1", name: "Feature to VSIX" },
+      { id: "q2", name: "Other" },
+      { id: "created", name: "Feature to VSIX" },
+    ]);
+    Object.assign(client, { listQueues });
     const service = new ProjectWorkspaceService(client, projects, mockLogger(), overview as never);
-    return { service, overview, refreshAfterWrite, listQueueMembers, queueAddSpec, reopenSkippedSpec, graphControlRun };
+    return { service, overview, refreshAfterWrite, listQueueMembers, queueAddSpec, reopenSkippedSpec, graphControlRun, listQueues };
   }
 
   it.each(["queue", "run"] as const)("refuses %s when bound queue is project-hidden", async action => {
@@ -158,7 +169,7 @@ describe("runOrQueueSpec", () => {
     expect(result.message).toContain("execution exec-1");
   });
 
-  it("T2: Add to queue keeps the binding and does not start a second execution", async () => {
+  it("T2: Add to queue does not start a second execution", async () => {
     const { service, queueAddSpec, graphControlRun } = setup({
       graphStatus: "running",
     });
@@ -169,8 +180,7 @@ describe("runOrQueueSpec", () => {
       queueId: "q1",
     });
     expect(result.ok).toBe(true);
-    expect(result.message).not.toMatch(/feat7|q1/);
-    expect(result.message).toMatch(/binding kept/i);
+    expect(result.message).toMatch(/Queued on Feature to VSIX/i);
     expect(queueAddSpec).toHaveBeenCalledTimes(1);
     expect(queueAddSpec).toHaveBeenCalledWith("q1", "spec-feat6");
     expect(graphControlRun).not.toHaveBeenCalled();
@@ -215,27 +225,26 @@ describe("runOrQueueSpec", () => {
     expect(result.queueId).toBe("q2");
   });
 
-  it("T6: refuses both actions when the graph has no bound queue", async () => {
-    const { service, queueAddSpec, graphControlRun } = setup({ queueId: null });
-    const run = await service.runOrQueueSpec("hash", {
-      action: "run",
-      specId: "spec-feat5",
-      graphId: "g1",
-      queueId: "q1",
+  it("T6: resolve-or-creates when the graph has no daemon-bound queue", async () => {
+    const { service, overview, queueAddSpec, graphControlRun } = setup({ queueId: null });
+    overview.getOverview.mockResolvedValue({
+      queues: [{ id: "created", name: "Feature to VSIX" }],
+      hiddenQueues: [],
     });
-    expect(run.ok).toBe(false);
-    expect(run.message).toMatch(/No queue bound/i);
-    expect(queueAddSpec).not.toHaveBeenCalled();
-    expect(graphControlRun).not.toHaveBeenCalled();
-
     const queue = await service.runOrQueueSpec("hash", {
       action: "queue",
       specId: "spec-feat5",
       graphId: "g1",
-      queueId: "q1",
+      queueId: "",
     });
-    expect(queue.ok).toBe(false);
-    expect(queue.message).toMatch(/No queue bound/i);
+    expect(queue.ok).toBe(true);
+    expect(overview.resolveOrCreateSameNamedQueue).toHaveBeenCalledWith("hash", {
+      id: "g1",
+      name: "Feature to VSIX",
+    });
+    expect(queueAddSpec).toHaveBeenCalledWith("created", "spec-feat5");
+    expect(graphControlRun).not.toHaveBeenCalled();
+    expect(queue.queueId).toBe("created");
   });
 
   it("T7: refuses Run now on a busy graph without launching", async () => {
@@ -281,20 +290,27 @@ describe("runOrQueueSpec", () => {
     expect(graphControlRun).not.toHaveBeenCalled();
   });
 
-  it("T9: refuses when queueId no longer matches graph binding", async () => {
-    const { service, queueAddSpec, graphControlRun } = setup();
+  it("T9: ignores a stale client queueId and uses the same-named resolve result", async () => {
+    const { service, overview, queueAddSpec, graphControlRun } = setup({
+      runResult: { executionId: "exec-same" },
+    });
     const result = await service.runOrQueueSpec("hash", {
       action: "run",
       specId: "spec-feat5",
       graphId: "g1",
       queueId: "stale-q",
     });
-    expect(result.ok).toBe(false);
-    expect(result.message).toMatch(/Queue no longer matches/i);
-    expect(queueAddSpec).not.toHaveBeenCalled();
-    expect(graphControlRun).not.toHaveBeenCalled();
-    expect(result.graphId).toBe("g1");
-    expect(result.queueId).toBe("stale-q");
+    expect(overview.resolveOrCreateSameNamedQueue).toHaveBeenCalledWith("hash", {
+      id: "g1",
+      name: "Feature to VSIX",
+    });
+    expect(result.ok).toBe(true);
+    expect(queueAddSpec).toHaveBeenCalledWith("q1", "spec-feat5");
+    expect(graphControlRun).toHaveBeenCalledWith("g1", {
+      queueId: "q1",
+      workdir: "/tmp/workspace",
+    });
+    expect(result.queueId).toBe("q1");
   });
 
   it("T10: preserves selection context on transport failure", async () => {
@@ -415,16 +431,13 @@ describe("resolveSpecActionState", () => {
     expect(state.hint).toMatch(/No graphs/i);
   });
 
-  it("T6: surfaces no-queue disable reasons", () => {
+  it("T6: allows Run/Queue when queueId is absent (host lazy-creates)", () => {
     const state = resolveSpecActionState({
       ...eligible,
       queueId: undefined,
-      runDisabledReason: "No queue bound to this graph",
-      queueDisabledReason: "No queue bound to this graph",
     });
-    expect(state.runDisabled).toBe(true);
-    expect(state.queueDisabled).toBe(true);
-    expect(state.hint).toMatch(/No queue/i);
+    expect(state.runDisabled).toBe(false);
+    expect(state.queueDisabled).toBe(false);
   });
 
   it("T7: busy graph disables Run but keeps Queue", () => {
@@ -514,7 +527,13 @@ describe("buildSpecActionRequest (T13)", () => {
         ...graphA,
         queueId: undefined,
       }),
-    ).toBeUndefined();
+    ).toEqual({
+      type: "runSpecNow",
+      projectHash: "hash",
+      specId: "spec-1",
+      graphId: "g1",
+      queueId: "",
+    });
     expect(
       buildSpecActionRequest("run", "hash", "spec-1", {
         ...graphA,

@@ -64,6 +64,13 @@ export function validChange(change: QueueRequest, project: string): boolean {
     return change.projectHash === project && validId(change.queueId) && validId(change.requestId) &&
       validId(change.graphId) && (change.preferredId === undefined || validId(change.preferredId));
   }
+  // Backlog Add may omit queueId when graphId is set; host resolve-or-creates the same-named queue.
+  if (change?.action === "add" && validId(change.graphId)) {
+    return change.projectHash === project && validId(change.specId) && validId(change.requestId) &&
+      (change.queueId === undefined || change.queueId === "" || validId(change.queueId)) &&
+      (change.beforeSpecId === null || validId(change.beforeSpecId)) &&
+      Array.isArray(change.expected) && change.expected.every(validId);
+  }
   return change?.projectHash === project && validId(change.queueId) &&
     validId(change.specId) && validId(change.requestId) &&
     (change.action === "remove" || ((change.action === "add" || change.action === "move") &&
@@ -84,7 +91,8 @@ export async function applyQueueChange(
 ): Promise<void> {
   const { queueId, specId, action } = change;
   const ids = snapshot.members?.map(m => m.id);
-  if (!validChange(change, snapshot.projectHash) || selectedQueue(snapshot)?.id !== queueId ||
+  if (!validId(queueId) || !validChange(change, snapshot.projectHash) ||
+      selectedQueue(snapshot)?.id !== queueId ||
       !snapshot.queues.some(queue => queue.id === queueId) ||
       snapshot.queueError || !ids) {
     throw new Error("Queue changed or unavailable. Refresh and try again.");

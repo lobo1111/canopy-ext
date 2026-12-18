@@ -130,7 +130,7 @@ export interface ProjectOverviewScopeCount {
 }
 
 export interface ProjectOverviewGraph {
-  /** A name match can identify a tab but cannot authorize queueSpec. */
+  /** True when queueId came from a unique name match (including FEAT-62 same-named preference). */
   queueIdInferred?: boolean;
   id: string;
   name: string;
@@ -198,11 +198,15 @@ export function isStatusRefusal(message: string): boolean {
     /\bspec (?:must be pending|is (?:not pending|failed|completed|terminal|skipped))\b|\bonly pending specs?\b/i.test(message);
 }
 
-export type CleanupRetry = Pick<QueueChange, "projectHash" | "queueId" | "specId">;
+export type CleanupRetry = { projectHash: string; queueId: string; specId: string };
 
 export interface QueueChange {
   projectHash: string;
-  queueId: string;
+  /**
+   * Required for move. For Dashboard Backlog add with `graphId`, optional until the host
+   * resolves or creates the same-named queue (FEAT-62).
+   */
+  queueId?: string;
   requestId: string;
   graphId?: string;
   action: "add" | "move";
@@ -211,7 +215,7 @@ export interface QueueChange {
   beforeSpecId: string | null;
 }
 
-type QueueIdentity = Pick<QueueChange, "projectHash" | "queueId" | "requestId">;
+type QueueIdentity = { projectHash: string; queueId: string; requestId: string };
 export type QueueRemove = QueueIdentity & Pick<QueueChange, "specId" | "expected"> & { action: "remove" };
 export type QueueRequest = QueueChange | QueueRemove | (QueueIdentity & {
   action: "start" | "stop";
@@ -291,7 +295,12 @@ export function queueRemovalBlockReason(snapshot: ProjectOverviewSnapshot, specI
   }
 }
 
-export type QueueUpdate = QueueIdentity & {
+export type QueueUpdate = {
+  projectHash: string;
+  /** May be empty for graph-targeted add before the host resolves the same-named queue. */
+  queueId: string;
+  requestId: string;
+  graphId?: string;
   action?: QueueRequest["action"];
   specId?: string;
   pending: boolean;
@@ -881,7 +890,7 @@ export function buildSpecActionRequest(
   specId: string,
   graph: SpecRunGraphOption | undefined,
 ): SpecActionRequest | undefined {
-  if (!graph?.queueId) {
+  if (!graph) {
     return undefined;
   }
   if (action === "run" && graph.runDisabledReason) {
@@ -895,7 +904,8 @@ export function buildSpecActionRequest(
     projectHash,
     specId,
     graphId: graph.id,
-    queueId: graph.queueId,
+    // Empty when the same-named queue does not exist yet — host resolve-or-creates (FEAT-62).
+    queueId: graph.queueId ?? "",
   };
 }
 
