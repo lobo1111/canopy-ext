@@ -12,9 +12,25 @@ function check(ok, reason) {
   if (!ok) throw new Error(reason);
 }
 
+function loboToken() {
+  const result = spawnSync('gh', ['auth', 'token', '-u', 'lobo1111'], {
+    encoding: 'utf8',
+    env: { ...process.env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' },
+  });
+  if (result.error) throw result.error;
+  check(result.status === 0 && result.stdout?.trim(), 'gh auth token -u lobo1111 failed; keep lobo1111 logged in');
+  return result.stdout.trim();
+}
+
 function run(cmd, ...args) {
-  const result = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
-    env: { ...process.env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' } });
+  const env = { ...process.env, GH_PROMPT_DISABLED: '1', GIT_TERMINAL_PROMPT: '0' };
+  // Prefer lobo1111 for GitHub API without flipping the global gh active user.
+  if (cmd === 'gh' && !env.GH_TOKEN && !env.GITHUB_TOKEN) {
+    const token = loboToken();
+    env.GH_TOKEN = token;
+    env.GITHUB_TOKEN = token;
+  }
+  const result = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, env });
   if (result.error) throw result.error;
   check(result.status === 0, cmd + ' ' + args[0] + ': ' + (result.stderr || result.stdout || result.signal || 'failed (exit ' + result.status + ')').slice(-2000));
   return result.stdout.trimEnd();

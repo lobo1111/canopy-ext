@@ -40,6 +40,7 @@ require('node:child_process').spawnSync = (cmd, args) => {
     fs.writeFileSync('package-lock.json', JSON.stringify({version,packages:{'':{version}}}));
   }
   if (op === 'git commit') mark('committed');
+  if (op === 'gh auth') stdout = 'fake-lobo-token';
   if (op === 'gh issue') { mark('issue'); stdout = issue.url; }
   if (op === 'gh api') {
     if (args[2].includes('/issues') && has('issue')) stdout = JSON.stringify(issue);
