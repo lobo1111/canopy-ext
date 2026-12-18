@@ -5,6 +5,7 @@ import { queueDestination, type SpecActions } from "./specActions";
 import { QueueTabs } from "./QueueTabs";
 import { selectedQueue, queueProcessor, queueRemovalBlockReason, processorBusy, effectiveGraphStatus, isTerminalSpec, type CleanupRetry, type ProjectOverviewSnapshot,
   type ProjectQueueRequest, type QueueRequest, type QueueUpdate } from "@shared/protocol";
+import { Tooltip } from "../Tooltip";
 import { SectionCard, StatusPill } from "./primitives";
 
 type MoveSource = { action: "move" | "add"; specId: string };
@@ -167,9 +168,9 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
       }}>
       <SectionCard title="Queue" action={switching ? null : <div className="ops-controls">
         {processor ? <>
-          <span className="ops-name" title={[processor.name, step, processor.blocker].filter(Boolean).join(" · ")}>
-            {processor.name}
-          </span>
+          <Tooltip content={[processor.name, step, processor.blocker].filter(Boolean).join(" · ")}>
+            <span className="ops-name">{processor.name}</span>
+          </Tooltip>
           <StatusPill status={effectiveGraphStatus(processor.status, processor.blocked)}/>
         </> : <span>{overview.graphsUnavailable ? "Graphs unavailable" : !graphs.length ?
           "No graphs · No graph bound to this queue" : "No graph bound to this queue"}</span>}
@@ -177,12 +178,14 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
           const label = action === "start" ? "Start queue" : "Stop queue";
           const disabled = !processor || !queue || !!queueError || offline || busy || !onChange ||
             processorBusy(processor) !== (action === "stop");
-          return <button key={action} className="ops-icon" title={label} aria-label={label}
-            aria-disabled={disabled} onClick={() => {
-              if (disabled || !processor) return;
-              onChange?.({ projectHash, queueId: queue.id, requestId: crypto.randomUUID(),
-                action, graphId: processor.id, preferredId });
-            }}><Icon name={action}/></button>;
+          return <Tooltip key={action} content={label}>
+            <button type="button" className="ops-icon" aria-label={label}
+              aria-disabled={disabled} onClick={() => {
+                if (disabled || !processor) return;
+                onChange?.({ projectHash, queueId: queue.id, requestId: crypto.randomUUID(),
+                  action, graphId: processor.id, preferredId });
+              }}><Icon name={action}/></button>
+          </Tooltip>;
         })}
       </div>}>
         <QueueTabs overview={overview} busy={busy} onPending={onPending} update={update}
@@ -251,36 +254,40 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
                   <code className="ops-name">{codes.get(member.id)?.trim() || member.id.slice(0, 8)}</code>
                   <StatusPill status={pillStatus}>{pillLabel}</StatusPill>
                 </div>
-                {node && <span className="ops-name queue-node" title={node}>{node}</span>}
+                {node && <Tooltip content={node}>
+                  <span className="ops-name queue-node">{node}</span>
+                </Tooltip>}
                 <div className="queue-actions">
                   {["Left", "Right"].map((direction, d) => {
                     const gap = d ? i + 2 : i - 1;
                     const disabled = !writable || !canMoveToGap(active, i, gap);
                     const label = `Move ${member.name} ${direction}`;
                     const neighbor = active[d ? i + 1 : i - 1];
-                    const title = member.status === "running" ? "Running specs cannot be reordered"
+                    const tip = member.status === "running" ? "Running specs cannot be reordered"
                       : member.status !== "pending" ? "Only pending specs can be reordered"
                       : neighbor?.status === "running" ? "Cannot move past a running spec"
                       : neighbor && neighbor.status !== "pending" ? "Only pending specs can be reordered"
                       : !neighbor ? `Already at the ${d ? "end" : "start"} of the queue` : label;
-                    return <button data-move key={direction} className="ops-icon"
-                      title={title} aria-label={label} aria-disabled={disabled}
-                      onClick={event => {
-                        if (disabled) return;
-                        moveFocus.current = event.currentTarget;
-                        submit(source, gap);
-                      }}><Icon name={d ? "right" : "left"}/></button>;
+                    return <Tooltip key={direction} content={tip}>
+                      <button type="button" data-move className="ops-icon"
+                        aria-label={label} aria-disabled={disabled}
+                        onClick={event => {
+                          if (disabled) return;
+                          moveFocus.current = event.currentTarget;
+                          submit(source, gap);
+                        }}><Icon name={d ? "right" : "left"}/></button>
+                    </Tooltip>;
                   })}
-                  <button type="button" className="ops-icon" title={reason ?? removeLabel}
-                    aria-label={removeLabel} aria-disabled={removeDisabled}
-                    aria-describedby={reason ? "queue-remove-reason" : undefined}
-                    onClick={() => {
-                      if (removeDisabled) return;
-                      onChange?.({ action: "remove", projectHash, queueId: queue.id, specId: member.id,
-                        expected: rawIds, requestId: crypto.randomUUID() });
-                    }}><Icon name="remove"/></button>
+                  <Tooltip content={reason ?? removeLabel} id={reason ? "queue-remove-reason" : undefined}>
+                    <button type="button" className="ops-icon"
+                      aria-label={removeLabel} aria-disabled={removeDisabled}
+                      onClick={() => {
+                        if (removeDisabled) return;
+                        onChange?.({ action: "remove", projectHash, queueId: queue.id, specId: member.id,
+                          expected: rawIds, requestId: crypto.randomUUID() });
+                      }}><Icon name="remove"/></button>
+                  </Tooltip>
                 </div>
-                {reason && <span hidden id="queue-remove-reason">{reason}</span>}
               </li>;
             })}
           </ol>
@@ -290,10 +297,12 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
             const member = members?.find(m => m.id === id && isTerminalSpec(m.status));
             return member && <div key={id} data-member={id} className="ops-failure">
               <div role="alert" key={attempt}>{member.name} · Finished — remove failed. {error}</div>
-              <button className="ops-icon" title={`Retry removal of ${member.name}`} aria-label={`Retry removal of ${member.name}`}
-                aria-disabled={!writable || !onRetry} onClick={() => {
-                  if (writable) onRetry?.({ projectHash, queueId: queue.id, specId: id });
-                }}><Icon name="retry"/></button>
+              <Tooltip content={`Retry removal of ${member.name}`}>
+                <button type="button" className="ops-icon" aria-label={`Retry removal of ${member.name}`}
+                  aria-disabled={!writable || !onRetry} onClick={() => {
+                    if (writable) onRetry?.({ projectHash, queueId: queue.id, specId: id });
+                  }}><Icon name="retry"/></button>
+              </Tooltip>
             </div>;
           })}
         </div>

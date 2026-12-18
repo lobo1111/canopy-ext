@@ -4,6 +4,7 @@ import { orderedGraphs } from "@shared/protocol";
 import { dashboardQueue, useSpecActions, type SpecActions } from "./specActions";
 import { SpecReader } from "./SpecReader";
 import type { GraphExecution, SpecDetail, QueueRequest, QueueUpdate, ProjectOverviewSnapshot } from "@shared/protocol";
+import { Tooltip } from "../Tooltip";
 import {
   EmptyState,
   FilterChips,
@@ -260,23 +261,25 @@ function BacklogName({ spec, options, graphs, target, actions, hintId }: {
   const add = target?.(spec.id, actions, graph?.id);
   const identity = spec.code || spec.name || spec.id;
   const empty = graphs.length === 0;
+  const hint = add?.hint ?? "No graphs. Create a graph to add specs.";
   return (
     <div className="backlog-name">
       <span>{spec.name}</span>
-      <select aria-label={`Graph for ${identity}`} title={add?.destination} value={graph?.id ?? ""}
-        disabled={empty || add?.pending}
-        onChange={event => setSelected(event.target.value)}>
-        {empty && <option value="">No graphs</option>}
-        {options}
-      </select>
+      <Tooltip content={add?.destination}>
+        <select aria-label={`Graph for ${identity}`} value={graph?.id ?? ""}
+          disabled={empty || add?.pending}
+          onChange={event => setSelected(event.target.value)}>
+          {empty && <option value="">No graphs</option>}
+          {options}
+        </select>
+      </Tooltip>
       <div className="backlog-actions">
-        <button type="button" className="backlog-add"
-          aria-label={`Add ${identity} to graph${add?.destination ? " " + add.destination : ""}`}
-          aria-disabled={add?.disabled ?? true} aria-describedby={hintId}
-          onClick={() => add?.add()}>{add?.label ?? "Add"}</button>
-        <span id={hintId} className="backlog-hint muted" data-empty={empty ? "true" : undefined}>
-          {add?.hint ?? "No graphs. Create a graph to add specs."}
-        </span>
+        <Tooltip content={hint} id={hintId}>
+          <button type="button" className="backlog-add"
+            aria-label={`Add ${identity} to graph${add?.destination ? " " + add.destination : ""}`}
+            aria-disabled={add?.disabled ?? true}
+            onClick={() => add?.add()}>{add?.label ?? "Add"}</button>
+        </Tooltip>
       </div>
       {add?.adding && <span role="status">Adding to {add.destination}…</span>}
       {add?.success && <span role="status">{add.success}</span>}

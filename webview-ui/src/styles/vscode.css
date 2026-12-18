@@ -530,6 +530,23 @@ select optgroup {
   opacity: 1;
 }
 
+.canopy-tooltip {
+  position: fixed;
+  z-index: 60;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 4px 8px;
+  border: 1px solid var(--vscode-editorWidget-border, var(--vscode-widget-border, var(--canopy-border)));
+  border-radius: var(--canopy-radius);
+  background: var(--vscode-editorWidget-background, var(--canopy-bg));
+  color: var(--vscode-editorWidget-foreground, var(--canopy-fg));
+  box-shadow: var(--vscode-widget-shadow, none);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
 .chat-tab-menu {
   position: fixed;
   z-index: 50;
@@ -2037,16 +2054,10 @@ select optgroup {
   cursor: pointer;
 }
 
-.backlog-hint {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .backlog-add[aria-disabled="true"] { color: var(--vscode-disabledForeground); cursor: default; }
 .backlog-add[aria-disabled="false"]:hover { background: var(--vscode-button-secondaryHoverBackground); }
 .backlog-name select { min-width: 0; width: 100%; }
 .backlog-name > :is([role="status"], [role="alert"]) { grid-column: 1 / -1; }
-.backlog-name:not(:focus-within):not(:hover) .backlog-hint:not([data-empty]) { visibility: hidden; }
 .backlog-name :is(select, button):focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 .ops-board .project-queues .queue-chrome [role="tab"].drop-target[aria-selected] {
   background: var(--vscode-list-dropBackground, var(--canopy-input-bg));

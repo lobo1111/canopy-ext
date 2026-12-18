@@ -1,5 +1,6 @@
 import { useMemo, useState, useRef, useEffect } from "react";
 import type { ProjectKnowledgeSnapshot } from "@shared/protocol";
+import { Tooltip } from "../Tooltip";
 import {
   EmptyState,
   FilterChips,
@@ -88,13 +89,13 @@ export function KnowledgeTab({ knowledge, loading, removals, onRemove }: Knowled
                   <div className="knowledge-title-row">
                     <h3>{entry.title}</h3>
                     <span className={`pill status-${entry.kind}`}>{entry.kind}</span>
+                    <Tooltip content={entry.linkedFromAnotherProject
+                      ? "Linked entries can only be removed from their own project."
+                      : `Remove ${entry.title}`}>
                     <button
                       type="button"
                       className="btn ghost knowledge-remove"
                       disabled={entry.linkedFromAnotherProject}
-                      title={entry.linkedFromAnotherProject
-                        ? "Linked entries can only be removed from their own project."
-                        : `Remove ${entry.title}`}
                       aria-label={`Remove ${entry.title}`}
                       aria-disabled={busy || !!entry.linkedFromAnotherProject}
                       onFocus={event => { focused.current = event.currentTarget; }}
@@ -106,6 +107,7 @@ export function KnowledgeTab({ knowledge, loading, removals, onRemove }: Knowled
                         </svg>
                       )}
                     </button>
+                    </Tooltip>
                   </div>
                   <div className="tag-row">
                     {entry.tags.map((tag) => (

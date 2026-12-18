@@ -185,8 +185,10 @@ describe("SpecReader run controls", () => {
       />,
     );
     expect(html).toContain(PROJECT_HIDDEN_QUEUE_REASON);
-    expect(html).toMatch(/disabled[^>]*title="Queue hidden from this project"[^>]*>Run now/);
-    expect(html).toMatch(/disabled[^>]*title="Queue hidden from this project"[^>]*>Add to queue/);
+    expect(html).toMatch(/disabled[^>]*>Run now/);
+    expect(html).toMatch(/disabled[^>]*>Add to queue/);
+    expect(html).not.toContain('title="Queue hidden from this project"');
+    expect(html).toMatch(/aria-describedby="[^"]+"[^>]*>Run now/);
     expect(post).not.toHaveBeenCalled();
   });
 
@@ -211,7 +213,8 @@ describe("SpecReader run controls", () => {
       />,
     );
     expect(html).toContain(PROJECT_HIDDEN_QUEUE_REASON);
-    expect(html).toMatch(/disabled[^>]*title="Queue hidden from this project"[^>]*>Run now/);
+    expect(html).toMatch(/disabled[^>]*>Run now/);
+    expect(html).not.toContain('title="Queue hidden from this project"');
     expect(html).toMatch(/>Add to queue · Visible</);
     expect(html).not.toMatch(/disabled[^>]*>Add to queue · Visible</);
   });

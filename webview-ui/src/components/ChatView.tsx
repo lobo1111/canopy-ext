@@ -37,6 +37,7 @@ import {
   type DraftAttachment,
 } from "../attachments";
 import { Markdown } from "./Markdown";
+import { Tooltip } from "./Tooltip";
 import {
   ChatTabContextMenu,
   type ChatTabMenuAction,
@@ -558,22 +559,24 @@ export function ChatView({
               aria-selected={thread.id === activeChatId}
               onClick={select}
               onContextMenu={(event) => openTabMenu(event, thread.id)}
-              title={thread.title}
             >
-              <span className="chat-tab-title">{thread.busy ? "… " : ""}{thread.title}</span>
-              <button
-                type="button"
-                className="chat-tab-close"
-                tabIndex={-1}
-                aria-label={`Delete chat ${thread.title}`}
-                title={`Delete chat ${thread.title}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  remove(thread.id);
-                }}
-              >
-                ×
-              </button>
+              <Tooltip content={thread.title}>
+                <span className="chat-tab-title">{thread.busy ? "… " : ""}{thread.title}</span>
+              </Tooltip>
+              <Tooltip content={`Delete chat ${thread.title}`}>
+                <button
+                  type="button"
+                  className="chat-tab-close"
+                  tabIndex={-1}
+                  aria-label={`Delete chat ${thread.title}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    remove(thread.id);
+                  }}
+                >
+                  ×
+                </button>
+              </Tooltip>
             </div>
             );
           })}
@@ -709,9 +712,9 @@ function AttachmentChip({
         </span>
       )}
       <span className="attachment-meta">
-        <span className="attachment-name" title={attachment.name}>
-          {attachment.name}
-        </span>
+        <Tooltip content={attachment.name}>
+          <span className="attachment-name">{attachment.name}</span>
+        </Tooltip>
         <span className="attachment-size">{sizeLabel}</span>
       </span>
       <button

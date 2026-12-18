@@ -13,6 +13,7 @@ import {
 } from "@shared/protocol";
 import { useExtensionMessage } from "../../hooks/useExtensionMessage";
 import { postMessage } from "../../vscodeApi";
+import { Tooltip } from "../Tooltip";
 
 function tabA11yLabel(label: string, activeCount?: number, status?: QueueTabProcessorStatus) {
   const parts = [label];
@@ -100,7 +101,8 @@ export function QueueTabs({ overview, busy, onPending, update, hoverTab, onHover
           const bound = queueBoundProcessor(overview, q.id);
           const tabStatus = bound ? queueTabProcessorStatus(bound) : undefined;
           const a11y = tabA11yLabel(label, count, tabStatus);
-          return <button role="tab" id={"queue-tab-" + q.id} key={q.id} title={a11y} aria-label={a11y}
+          return <Tooltip key={q.id} content={a11y}>
+            <button role="tab" id={"queue-tab-" + q.id} type="button" aria-label={a11y}
             className={hoverTab === q.id ? "drop-target" : undefined}
             onDragOver={event => dropTarget(event, q.id, false)}
             onDragLeave={() => onHover(undefined)}
@@ -132,7 +134,8 @@ export function QueueTabs({ overview, busy, onPending, update, hoverTab, onHover
             {tabStatus && <span className={"queue-tab-status status-" + tabStatus}>
               <Icon name={tabStatus === "running" ? "start" : tabStatus}/>
             </span>}
-          </button>;
+          </button>
+          </Tooltip>;
         })}
       </div>}
     </div>

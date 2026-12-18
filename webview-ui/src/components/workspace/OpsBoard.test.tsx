@@ -217,7 +217,7 @@ it("keeps selection alone in the tablist and links the selected tab to its panel
   const render = () => renderToStaticMarkup(<Board overview={overview} />);
   const chrome = render().split('class="project-queues"')[1].split('role="status"')[0];
   expect(chrome).toContain('class="queue-chrome"><div role="tablist" aria-label="Project queues"');
-  expect(chrome).toMatch(/aria-controls="queue-panel" aria-selected="false"[^>]*>Build.*aria-controls="queue-panel" aria-selected="true"[^>]*>Beta<\/button><\/div>/);
+  expect(chrome).toMatch(/aria-controls="queue-panel" aria-selected="false"[^>]*>Build[\s\S]*aria-controls="queue-panel" aria-selected="true"[^>]*>Beta<\/button>/);
   expect(render()).toContain('id="queue-panel" aria-labelledby="queue-tab-b"');
   expect(render()).not.toMatch(/queue-tools|queue-form|aria-label="(Create|Hide|Show) queue"/);
   overview.members = [{ id: "x", name: "Task", status: "pending" }];
@@ -312,7 +312,7 @@ it("hides completed specs without mutating the snapshot", () => {
   expect(empty).not.toMatch(/filter|<table/);
   expect(html).not.toContain("Add Finished");
   expect(html).not.toContain("<details");
-  expect(html).toMatch(/<select aria-label="Graph for Active".*value="3" selected="">Beta.*<\/select><div class="backlog-actions"><button[^>]*class="backlog-add"/);
+  expect(html).toMatch(/<select aria-label="Graph for Active"[\s\S]*value="3" selected="">Beta[\s\S]*<\/select>[\s\S]*<div class="backlog-actions"><button[^>]*class="backlog-add"/);
   expect(overview.graphs[0].name).toBe("Alpha");
 });
 
@@ -338,8 +338,8 @@ it.each(["idle", "running", "blocked", "pause_pending", "queued"])("gates named 
   overview.specs = [{ id: "s", name: "Task", status: "pending" }];
   const render = () => renderToStaticMarkup(<Board overview={overview} onChange={() => {}} />);
   const html = render();
-  expect(html).toContain(`aria-label="Start queue" aria-disabled="${status !== "idle"}"><svg`);
-  expect(html).toContain(`aria-label="Stop queue" aria-disabled="${status === "idle"}"><svg`);
+  expect(html).toMatch(new RegExp(`aria-label="Start queue" aria-disabled="${status !== "idle"}"[^>]*>`));
+  expect(html).toMatch(new RegExp(`aria-label="Stop queue" aria-disabled="${status === "idle"}"[^>]*>`));
   expect(html).not.toContain('aria-label="Add Task"');
   overview.graphs = [];
   expect(render()).toMatch(/No graph bound.*<h2[^>]*>Backlog.*Expand Task/);
@@ -379,9 +379,11 @@ it("distinguishes unbound progress from offline and unavailable graphs", () => {
   const progress = () => renderToStaticMarkup(<GraphTab overview={overview} />).split("Run progress").pop();
   expect(progress()).toContain("Other · running");
   overview.graphsUnavailable = true;
-  expect(progress()).toContain('role="alert" title="Graphs unavailable"');
+  expect(progress()).toMatch(/role="alert"[^>]*>Graphs unavailable</);
+  expect(progress()).not.toContain('title="Graphs unavailable"');
   overview.status = "offline";
-  expect(progress()).toContain('role="alert" title="Offline"');
+  expect(progress()).toMatch(/role="alert"[^>]*>Offline</);
+  expect(progress()).not.toContain('title="Offline"');
 });
 
 describe("OpsBoard queue reordering", () => {
@@ -393,8 +395,10 @@ describe("OpsBoard queue reordering", () => {
 
   it("allows only the pending swap below a running head", () => {
     const html = render(["running", "pending", "pending"]);
-    expect(html).toContain('title="Running specs cannot be reordered"');
-    expect(html).toContain('title="Cannot move past a running spec"');
+    expect(html).toContain("Running specs cannot be reordered");
+    expect(html).toContain("Cannot move past a running spec");
+    expect(html).not.toContain('title="Running specs cannot be reordered"');
+    expect(html).not.toContain('title="Cannot move past a running spec"');
     expect(html).toContain('data-position="0" draggable="false"');
     expect(html).toContain('data-position="1" draggable="true"');
     expect(html).toContain('data-position="2" draggable="true"');
@@ -444,7 +448,9 @@ describe("operator removal", () => {
     overview.graphs.push({ id: "other", name: "Other", status: "idle", blocked: false, queueId: "q" });
     const html = renderToStaticMarkup(<Board overview={overview} preferredId="other" onChange={() => {}} />);
     expect(html).not.toContain("Remove Done from queue");
-    expect(html).toContain('title="Stop the queue before removing the first item" aria-label="Remove A from queue" aria-disabled="true"');
+    expect(html).toContain("Stop the queue before removing the first item");
+    expect(html).not.toContain('title="Stop the queue before removing the first item"');
+    expect(html).toContain('aria-label="Remove A from queue" aria-disabled="true"');
     for (const id of ["B", "C"]) {
       expect(html).toContain(`aria-label="Remove ${id} from queue" aria-disabled="false"`);
     }
@@ -508,7 +514,8 @@ it("keeps six views and reports missing execution graphs without falling back to
   expect(render()).not.toContain("Build · Pinned");
   expect(render()).toMatch(/Return to live processor.*Retry.*role="alert"/);
   overview.status = "offline";
-  expect(render()).toContain('role="alert" title="Offline"');
+  expect(render()).toMatch(/role="alert"[^>]*>Offline</);
+  expect(render()).not.toContain('title="Offline"');
   expect(render()).not.toContain("Loading run progress");
 });
 
@@ -541,9 +548,11 @@ it("keeps unavailable graphs out of the strip even with stale graph data", () =>
   const overview = overviewWithGraph({ id: "g", name: "Build", status: "idle", blocked: false });
   const render = () => renderToStaticMarkup(<GraphTab overview={overview} />);
   overview.graphsUnavailable = true;
-  expect(render()).toMatch(/aria-label="Project graphs"><\/div>.*Retry.*role="alert" title="Graphs unavailable"/);
+  expect(render()).toMatch(/aria-label="Project graphs"><\/div>.*Retry.*role="alert"[^>]*>Graphs unavailable</);
+  expect(render()).not.toContain('title="Graphs unavailable"');
   overview.status = "offline";
-  expect(render()).toMatch(/aria-label="Project graphs"><\/div>.*role="alert" title="Offline"/);
+  expect(render()).toMatch(/aria-label="Project graphs"><\/div>.*role="alert"[^>]*>Offline</);
+  expect(render()).not.toContain('title="Offline"');
   overview.status = "active";
   overview.graphsUnavailable = false;
   overview.graphs = [];
@@ -664,9 +673,12 @@ it("uses the resolved step in the running card and tooltip and hides unresolved 
   overview.specs = [{ ...overview.members[0], code: "FIX-8" }];
   const render = () => renderToStaticMarkup(<Board overview={overview} />);
   const html = render();
-  expect(html).toContain('title="Build · Implement"');
+  expect(html).toContain("Build · Implement");
+  expect(html).not.toContain('title="Build · Implement"');
   expect(html).not.toContain(id);
-  expect(queueList(html)).toMatch(/>FIX-8<.*queue-node" title="Implement">Implement</);
+  expect(queueList(html)).toMatch(/>FIX-8<[\s\S]*queue-node"[^>]*>Implement</);
+  expect(queueList(html)).toContain("Implement");
+  expect(queueList(html)).not.toContain('title="Implement"');
   expect(queueList(html)).not.toContain("1. First");
   overview.graphs[0].currentNodeName = "Feedback";
   expect(queueList(render())).toContain(">Feedback<");

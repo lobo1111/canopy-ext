@@ -1,5 +1,6 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { Tooltip } from "./Tooltip";
 
 interface MarkdownProps {
   content: string;
@@ -20,9 +21,9 @@ export function Markdown({ content, className, inert }: MarkdownProps) {
         components={{
           ...(inert ? { img: ({ alt }: { alt?: string }) => <>{alt}</> } : {}),
           a: ({ href, children }) => inert ? <>{children}</> : (
-            <a href={href} title={href}>
-              {children}
-            </a>
+            <Tooltip content={href}>
+              <a href={href}>{children}</a>
+            </Tooltip>
           ),
           // Keep code blocks selectable; avoid nested pre/code style fights.
           pre: ({ children }) => <pre className="md-pre">{children}</pre>,

@@ -4,6 +4,7 @@ import type {
 } from "@shared/protocol";
 import { effectiveGraphStatus } from "@shared/protocol";
 import { postMessage } from "../vscodeApi";
+import { Tooltip } from "./Tooltip";
 
 interface ProjectOverviewProps {
   overview?: ProjectOverviewSnapshot;
@@ -190,10 +191,12 @@ export function ProjectOverview({ overview, loading }: ProjectOverviewProps) {
                   return (
                   <tr key={graph.id} className={graph.blocked ? "row-danger" : undefined}>
                     <td>{graph.name}</td>
-                    <td title={graph.blocked ? graph.blocker : undefined}>
-                      <span className={`pill status-${label}`}>
-                        {label}
-                      </span>
+                    <td>
+                      <Tooltip content={graph.blocked ? graph.blocker : undefined}>
+                        <span className={`pill status-${label}`}>
+                          {label}
+                        </span>
+                      </Tooltip>
                     </td>
                     <td>{graph.currentNode ?? "—"}</td>
                     <td>{graph.queueId || graph.queueName ? "Queue" : "—"}</td>
@@ -285,11 +288,9 @@ function PipelineSeg({
   }
   const width = `${(value / total) * 100}%`;
   return (
-    <div
-      className={`pipeline-seg tone-${tone}`}
-      style={{ width }}
-      title={`${label}: ${value}`}
-    />
+    <Tooltip content={`${label}: ${value}`}>
+      <div className={`pipeline-seg tone-${tone}`} style={{ width }} />
+    </Tooltip>
   );
 }
 

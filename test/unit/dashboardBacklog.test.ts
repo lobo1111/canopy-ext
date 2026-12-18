@@ -463,11 +463,15 @@ it.skipIf(!chromium)("right-aligns Backlog Add across viewports and enqueue stat
           const select = cell.querySelector("select");
           const actions = cell.querySelector(".backlog-actions");
           const add = cell.querySelector(".backlog-add");
-          const hint = cell.querySelector(".backlog-hint");
+          check(!cell.querySelector(".backlog-hint"), label + ": no layout backlog-hint");
           check(name.nextElementSibling === select, label + ": select after name");
           check(select.nextElementSibling === actions, label + ": actions after select");
-          check(actions && actions.firstElementChild === add && add.nextElementSibling === hint,
-            label + ": actions wraps add then hint");
+          check(actions && actions.firstElementChild === add && add.nextElementSibling === null,
+            label + ": actions wraps add only");
+          const described = add.getAttribute("aria-describedby");
+          const hint = described && document.getElementById(described);
+          check(hint && hint.classList.contains("sr-only"), label + ": describedby sr-only");
+          check(hint && hint.textContent.trim().length > 0, label + ": describedby copy");
           const cellBox = cell.getBoundingClientRect();
           const selectBox = select.getBoundingClientRect();
           const addBox = add.getBoundingClientRect();
@@ -476,17 +480,10 @@ it.skipIf(!chromium)("right-aligns Backlog Add across viewports and enqueue stat
           check(Math.abs((selectBox.top + selectBox.bottom) / 2 - (addBox.top + addBox.bottom) / 2) < 4,
             label + ": same line");
           const gap = addBox.left - selectBox.right;
-          // Wide viewports keep FIX-23 flex space; at ≤760 hint width can consume it down to the 8px grid gap.
           if (expectWideGap && window.innerWidth > 760) check(gap > 8, label + ": gap " + gap);
           else check(gap >= 7.5, label + ": min gap " + gap);
           check(Math.abs(actionsBox.right - cellBox.right) <= 1,
             label + ": right edge " + actionsBox.right + " vs " + cellBox.right);
-          check(add.getAttribute("aria-describedby") === hint.id, label + ": describedby");
-          const hintBox = hint.getBoundingClientRect();
-          const addMid = (addBox.top + addBox.bottom) / 2;
-          const hintMid = (hintBox.top + hintBox.bottom) / 2;
-          check(Math.abs(hintMid - addMid) < 8, label + ": hint beside Add (vertical)");
-          check(hintBox.left + 0.5 >= addBox.right - 1, label + ": hint right of Add");
           check(!(selectBox.right > addBox.left + 1 && selectBox.left < addBox.right - 1 &&
             selectBox.bottom > addBox.top + 1 && selectBox.top < addBox.bottom - 1),
             label + ": select/add overlap");
@@ -538,10 +535,14 @@ it.skipIf(!chromium)("right-aligns Backlog Add across viewports and enqueue stat
         update = undefined;
         render(snapshot);
         const emptyAdd = find(".backlog-add");
-        const emptyHint = find(".backlog-hint");
+        const emptyDescribed = emptyAdd.getAttribute("aria-describedby");
+        const emptyHint = emptyDescribed && document.getElementById(emptyDescribed);
         check(emptyAdd.getAttribute("aria-disabled") === "true", "empty add disabled");
         check(emptyHint && /No graphs/i.test(emptyHint.textContent), "empty hint copy");
-        check(emptyAdd.getAttribute("aria-describedby") === emptyHint.id, "empty describedby");
+        check(!document.querySelector(".backlog-hint"), "no layout backlog-hint when empty");
+        flushSync(() => emptyAdd.dispatchEvent(new PointerEvent("pointerenter")));
+        const bubble = document.querySelector(".canopy-tooltip");
+        check(bubble && /No graphs/i.test(bubble.textContent), "empty hint bubble on hover");
         document.body.dataset.result = "passed";
       ` },
       bundle: true, jsx: "automatic", alias: { "@shared": resolve("shared") },

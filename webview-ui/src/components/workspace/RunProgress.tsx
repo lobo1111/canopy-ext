@@ -203,7 +203,7 @@ export function RunProgress({ projectHash, graph, unavailable, focus, refresh, s
     </span>}
     {focus && <button className="btn secondary" onClick={onReturn}>Return to live processor</button>}
     {failure && <button className="btn secondary" onClick={retry}>Retry</button>}
-    {failure && <div role="alert" title={failure}>{failure}</div>}
+    {failure && <div role="alert">{failure}</div>}
     {!unavailable && (!graph ? <div>No project graphs</div>
       : data && progress ? <>
         {focus && !error && (paging ? <p role="status">Loading earlier attempts…</p>

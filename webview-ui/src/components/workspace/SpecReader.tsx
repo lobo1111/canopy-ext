@@ -10,6 +10,7 @@ import {
   resolveSpecActionState,
 } from "@shared/protocol";
 import { graphQueue, useSpecActions, type SpecActions } from "./specActions";
+import { Tooltip } from "../Tooltip";
 import {
   CollapsibleSection,
   EmptyState,
@@ -154,38 +155,41 @@ export function SpecReader({
                   <p className="muted">{eligibilityHint}</p>
                 ) : null}
                 <div className="toolbar-row">
-                  <button
-                    ref={runBtnRef}
-                    type="button"
-                    className="btn"
-                    disabled={runDisabled}
-                    title={hideReason}
-                    aria-label={`Run now ${specLabel}`}
-                    onClick={() => postAction("run")}
-                  >
-                    {pending === "run" ? "Starting…" : "Run now"}
-                  </button>
-                  <button
-                    ref={queueBtnRef}
-                    type="button"
-                    className="btn secondary"
-                    disabled={queueDisabled}
-                    title={actionTitle}
-                    aria-label={`Add ${specLabel} to queue${dashboardAdd?.destination ? " " + dashboardAdd.destination : ""}`}
-                    onClick={dashboardAdd?.add ?? (() => postAction("queue"))}
-                  >
-                    {pending === "queue" ? "Queueing…" : "Add to queue"}{dashboardAdd?.destination && " · " + dashboardAdd.destination}
-                  </button>
-                  {status?.kind === "error" ? (
+                  <Tooltip content={hideReason}>
                     <button
+                      ref={runBtnRef}
                       type="button"
-                      className="btn ghost"
-                      disabled={status.action === "queue" ? queueDisabled : runDisabled}
-                      title={status.action === "queue" ? actionTitle : hideReason}
-                      onClick={() => postAction(status.action ?? "run")}
+                      className="btn"
+                      disabled={runDisabled}
+                      aria-label={`Run now ${specLabel}`}
+                      onClick={() => postAction("run")}
                     >
-                      Retry
+                      {pending === "run" ? "Starting…" : "Run now"}
                     </button>
+                  </Tooltip>
+                  <Tooltip content={actionTitle}>
+                    <button
+                      ref={queueBtnRef}
+                      type="button"
+                      className="btn secondary"
+                      disabled={queueDisabled}
+                      aria-label={`Add ${specLabel} to queue${dashboardAdd?.destination ? " " + dashboardAdd.destination : ""}`}
+                      onClick={dashboardAdd?.add ?? (() => postAction("queue"))}
+                    >
+                      {pending === "queue" ? "Queueing…" : "Add to queue"}{dashboardAdd?.destination && " · " + dashboardAdd.destination}
+                    </button>
+                  </Tooltip>
+                  {status?.kind === "error" ? (
+                    <Tooltip content={status.action === "queue" ? actionTitle : hideReason}>
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        disabled={status.action === "queue" ? queueDisabled : runDisabled}
+                        onClick={() => postAction(status.action ?? "run")}
+                      >
+                        Retry
+                      </button>
+                    </Tooltip>
                   ) : null}
                 </div>
                 {status?.kind === "error" && <div role="alert">{status.text}</div>}
