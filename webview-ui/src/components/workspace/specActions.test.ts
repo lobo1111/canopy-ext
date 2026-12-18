@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectOverviewSnapshot } from "@shared/protocol";
 import * as api from "../../vscodeApi";
-import { dashboardQueue, SpecActions } from "./specActions";
+import { dashboardQueue, graphQueue, SpecActions } from "./specActions";
 
 const snapshot: ProjectOverviewSnapshot = {
   projectHash: "p", name: "Test", path: "/test", status: "active", daemonLabel: "ok", updatedAt: 1,
@@ -97,5 +97,48 @@ describe("Dashboard row Add", () => {
     dashboardQueue(overview, update)("z", actions).add();
     expect(post).not.toHaveBeenCalled();
     expect(dashboardQueue(overview, { ...update, queueId: "other" })("z", actions).disabled).toBe(false);
+  });
+});
+
+describe("Embedded graph destinations", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const graph = { ...snapshot.graphs[0], busy: true, queueId: "hidden", queueName: "Hidden" };
+  const otherQueueMemberIds = { hidden: [] as string[] };
+  const overview = { ...snapshot, otherQueueMemberIds };
+
+  it("uses target membership, scopes feedback and reconciles a fresh off-tab read", () => {
+    const post = vi.spyOn(api, "postMessage").mockImplementation(() => {});
+    const actions = new SpecActions("p", () => {});
+    const row = graphQueue(overview);
+    row("z", actions, graph).add();
+    expect(post.mock.calls).toEqual([[{ type: "queueSpec", projectHash: "p", specId: "z",
+      graphId: "g", queueId: "hidden" }]]);
+    actions.receive({ type: "specActionResult", action: "queue", projectHash: "p", specId: "z",
+      graphId: "g", queueId: "hidden", ok: true, message: "Queued" }, snapshot.members, otherQueueMemberIds);
+    expect(row("z", actions, graph).result?.ok).toBe(true);
+    const shared = row("z", actions, { ...graph, id: "shared" });
+    expect(shared.result).toBeUndefined();
+    expect(shared.hint).toBe("Already queued.");
+    expect(row("z", actions, { ...snapshot.graphs[0], busy: false }).disabled).toBe(false);
+    actions.refresh(snapshot.members, { hidden: [] });
+    expect(actions.get("z")).toBeUndefined();
+  });
+
+  it("guards unknown, unbound, offline, duplicate and concurrent additions", () => {
+    const post = vi.spyOn(api, "postMessage").mockImplementation(() => {});
+    const actions = new SpecActions("p", () => {});
+    const pending = { projectHash: "p", requestId: "r", queueId: "tab", specId: "z", pending: true };
+    for (const row of [
+      graphQueue(snapshot)("z", actions, graph),
+      graphQueue(overview)("z", actions),
+      graphQueue(overview)("z", actions, { ...graph, queueId: undefined }),
+      graphQueue({ ...overview, status: "offline" })("z", actions, graph),
+      graphQueue({ ...overview, otherQueueMemberIds: { hidden: ["z"] } })("z", actions, graph),
+      graphQueue(overview, pending)("z", actions, graph),
+    ]) {
+      expect(row.disabled).toBe(true);
+      row.add();
+    }
+    expect(post).not.toHaveBeenCalled();
   });
 });

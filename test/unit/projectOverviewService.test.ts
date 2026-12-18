@@ -203,7 +203,7 @@ function emptyLike() {
   return { active: 0, queued: 0, done: 0, failed: 0, skipped: 0, total: 0 };
 }
 
-it("resolves by ID then unique name, reads only the first summary and isolates failures", async () => {
+it("resolves by ID then unique name, distinguishes inferred bindings and isolates failures", async () => {
   const queue = { id: "q1", name: "old" };
   const client = {
     listAllSpecs: vi.fn().mockRejectedValue(new Error("specs down")),
@@ -224,10 +224,12 @@ it("resolves by ID then unique name, reads only the first summary and isolates f
   expect(snapshot?.specsUnavailable).toBe(true);
   expect(snapshot?.graphs.map(g => g.queueName)).toEqual(["renamed", "beta"]);
   expect(snapshot?.queues[0].id).toBe("q2");
-  expect(client.listQueueMembers.mock.calls).toEqual([["q2"]]);
+  expect(snapshot?.graphs[1].queueIdInferred).toBe(true);
+  expect(snapshot?.otherQueueMemberIds).toEqual({ q1: [] });
+  expect(client.listQueueMembers.mock.calls).toEqual([["q2"], ["q1"]]);
   client.listQueues.mockResolvedValueOnce([{ id: "q1", name: "beta" }, { id: "q2", name: "beta" }]);
   expect((await service.getOverview("p"))?.queueError).toContain("Cannot identify");
-  expect(client.listQueueMembers).toHaveBeenCalledTimes(1);
+  expect(client.listQueueMembers).toHaveBeenCalledTimes(2);
   client.listGraphs.mockRejectedValueOnce(new Error("offline"));
   expect((await service.getOverview("p"))?.graphsUnavailable).toBe(true);
 });
@@ -462,6 +464,24 @@ describe("Dashboard project queues", () => {
       service.manageProjectQueue({ ...base, action, queueId });
     return { client, projects, graphs, queues, canonical, reload, service, base, read, create, target };
   }
+
+  it("reads a hidden shared binding once and isolates failed membership reads", async () => {
+    const { client, target, read, canonical } = fixture();
+    client.listGraphs.mockResolvedValue(["a", "other", "other", canonical.id].map((id, i) =>
+      ({ id: String(i), name: String(i), status: "idle", queue: { id } })));
+    await target("select", "other");
+    await target("hide", "other");
+    await target("select", "a");
+    client.listQueueMembers.mockClear().mockImplementation(async (id: string) => {
+      if (id === canonical.id) throw Error("unavailable");
+      return id === "other" ? [{ id: "x" }] : [];
+    });
+    const snapshot = await read();
+    expect(snapshot?.queues.map(q => q.id)).not.toContain("other");
+    expect(snapshot?.members).toEqual([]);
+    expect(snapshot?.otherQueueMemberIds).toEqual({ other: ["x"] });
+    expect(client.listQueueMembers.mock.calls.flat().sort()).toEqual([canonical.id, "a", "other"].sort());
+  });
 
   it("persists explicit opt-ins, appends to B, isolates other projects and hides locally", async () => {
     const { client, projects, service, base, read, create, target, reload, canonical, queues } = fixture();

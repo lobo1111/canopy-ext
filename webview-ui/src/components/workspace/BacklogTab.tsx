@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
 import { backlogRows, columns, type BacklogSort } from "./backlogSort";
-import { dashboardQueue, useSpecActions, type SpecActions } from "./specActions";
+import { orderedGraphs, type SpecRunGraphOption } from "@shared/protocol";
+import { graphQueue, dashboardQueue, useSpecActions, type SpecActions } from "./specActions";
 import { SpecReader } from "./SpecReader";
 import type { GraphExecution, SpecDetail, QueueRequest, QueueUpdate, ProjectOverviewSnapshot } from "@shared/protocol";
 import {
@@ -43,7 +44,8 @@ function BacklogTable({
   initialScope,
   selectedSpecId, detail, loading, onOpenExecution, onOpenSpec,
 }: BacklogTabProps) {
-  const actions = useSpecActions(overview.projectHash, "members" in overview ? overview.members : undefined, shared);
+  const actions = useSpecActions(overview.projectHash, "members" in overview ? overview.members : undefined, shared,
+    "graphs" in overview ? overview.otherQueueMemberIds : undefined);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [scopeFilter, setScopeFilter] = useState(initialScope ?? "all");
@@ -68,7 +70,13 @@ function BacklogTable({
       { query: "", statusFilter: "all", scopeFilter: "all" },
       sort && headers.some(([key]) => key === sort.column) ? sort : null)
     : backlogRows(overview.specs, { query, statusFilter, scopeFilter }, sort);
-  const queue = embedded && "graphs" in overview ? dashboardQueue(overview, update, onChangeQueue) : undefined;
+  const dashboard = embedded && "graphs" in overview ? overview : undefined;
+  const graphs = useMemo(() => orderedGraphs(dashboard?.graphs ?? []).map(graph => ({
+    ...graph, busy: graph.status === "running" || graph.blocked,
+    queueId: graph.queueIdInferred ? undefined : graph.queueId,
+  })), [dashboard?.graphs]);
+  const target = dashboard && graphQueue(dashboard, update);
+  const queue = dashboard && dashboardQueue(dashboard, update, onChangeQueue);
 
   const regionId = useId();
   const container = useRef<HTMLDivElement>(null);
@@ -144,16 +152,8 @@ function BacklogTable({
                     </button>
                   </td>
                   <td>{embedded ? (
-                    <div className="backlog-name">
-                      <span>{spec.name}</span>
-                      <button type="button" className="backlog-add"
-                        aria-label={`Add ${spec.code || spec.name || spec.id} to queue${add?.destination ? " " + add.destination : ""}`}
-                        aria-disabled={add?.disabled ?? true} aria-describedby={hintId}
-                        onClick={add?.add}>{add?.label ?? "Add"}</button>
-                      <span id={hintId} className="backlog-hint muted">{add?.hint ?? "No queue available."}</span>
-                      {add?.error && <span role="alert">{add.error}</span>}
-                      {add?.result && <span role={add.result.ok ? "status" : "alert"}>{add.result.message}</span>}
-                    </div>
+                    <BacklogName key={overview.projectHash} spec={spec} graphs={graphs}
+                      target={target} actions={actions} hintId={hintId} />
                   ) : spec.name}</td>
                   {!embedded && <>
                     <td>{spec.scope?.trim() || "unscoped"}</td>
@@ -239,6 +239,37 @@ function BacklogTable({
       </>}
       {missing && <div role="status">Spec unavailable: {missing}</div>}
       {embedded ? table : <SectionCard title="Project specs">{table}</SectionCard>}
+    </div>
+  );
+}
+
+function BacklogName({ spec, graphs, target, actions, hintId }: {
+  spec: ProjectOverviewSnapshot["specs"][number];
+  graphs: SpecRunGraphOption[];
+  target?: ReturnType<typeof graphQueue>;
+  actions: SpecActions;
+  hintId: string;
+}) {
+  const [selected, setSelected] = useState(graphs[0]?.id);
+  const graph = graphs.find(item => item.id === selected) ?? graphs[0];
+  useEffect(() => setSelected(graph?.id), [graph?.id]);
+  const add = target?.(spec.id, actions, graph);
+  const identity = spec.code || spec.name || spec.id;
+  return (
+    <div className="backlog-name">
+      <span>{spec.name}</span>
+      <select aria-label={`Graph for ${identity}`} value={graph?.id ?? ""} disabled={!graph}
+        onChange={event => setSelected(event.target.value)}>
+        {!graph && <option value="">No graphs</option>}
+        {graphs.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>
+      <button type="button" className="backlog-add"
+        aria-label={`Add ${identity} to queue${add?.destination ? " " + add.destination : ""}`}
+        aria-disabled={add?.disabled ?? true} aria-describedby={hintId}
+        onClick={add?.add}>{add?.label ?? "Add"}</button>
+      <span id={hintId} className="backlog-hint muted">{add?.hint ?? "No graphs available."}</span>
+      {add?.error && <span role="alert">{add.error}</span>}
+      {add?.result && <span role={add.result.ok ? "status" : "alert"}>{add.result.message}</span>}
     </div>
   );
 }

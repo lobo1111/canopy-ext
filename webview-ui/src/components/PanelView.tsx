@@ -61,7 +61,7 @@ function ProjectPanel({
   specDetail,
   tabLoading,
 }: PanelViewProps) {
-  const actions = useSpecActions(overview?.projectHash ?? "", overview?.members);
+  const actions = useSpecActions(overview?.projectHash ?? "", overview?.members, undefined, overview?.otherQueueMemberIds);
   const [tab, setTab] = useState<WorkspaceTabId>("dashboard");
   const [backlogSort, setBacklogSort] = useState<BacklogSort | null>(null);
   const [selectedSpecId, setSelectedSpecId] = useState<string | undefined>();

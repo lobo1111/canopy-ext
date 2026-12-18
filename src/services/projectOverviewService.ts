@@ -249,6 +249,7 @@ export class ProjectOverviewService {
         queueError = "Cannot identify the current queue";
         continue;
       }
+      if (!graph.queueId) graph.queueIdInferred = true;
       graph.queueId = matches[0].id;
       graph.queueName = matches[0].name;
       bindings.set(matches[0].id, graph.name);
@@ -274,6 +275,21 @@ export class ProjectOverviewService {
         queueError = "Cannot read queue. " + String(error);
       }
     }
+
+    const otherQueueMemberIds: Record<string, string[]> = Object.create(null);
+    const targets = [...new Set(overviewGraphs.flatMap(graph =>
+      graph.queueId && !graph.queueIdInferred && graph.queueId !== selectedQueueId && bindings.has(graph.queueId)
+        ? [graph.queueId] : []))];
+    // Limit concurrent reads even on projects with many independent processors.
+    await Promise.all(Array.from({ length: Math.min(4, targets.length) }, async () => {
+      for (let id = targets.pop(); id; id = targets.pop()) {
+        try {
+          otherQueueMemberIds[id] = (await this.client.listQueueMembers(id)).map(member => member.id);
+        } catch {
+          // Leave only this destination unavailable until the next refresh.
+        }
+      }
+    }));
 
     if (members?.find(member => !isTerminalSpec(member.status))?.status === "running") {
       // The preferred processor is selected locally in the webview.
@@ -335,6 +351,7 @@ export class ProjectOverviewService {
       queues: overviewQueues,
       selectedQueueId,
       members,
+      otherQueueMemberIds,
       queueError,
       specsUnavailable: specsResult.status === "rejected",
       graphsUnavailable: graphsResult.status === "rejected",

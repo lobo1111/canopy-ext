@@ -120,7 +120,7 @@ describe("Queue member labels", () => {
   });
 });
 
-it("opens Dashboard with Backlog and Queue only — no Graphs UI", () => {
+it("opens Dashboard with Backlog and Queue and inline graph choices", () => {
   const overview = overviewWithGraph({ id: "g", name: "Build", status: "running",
     blocked: true, currentNode: "Compile", queueName: "Primary" });
   overview.specs = ["skipped", "failed", "completed", "custom", "pending", "queued", "running"]
@@ -136,7 +136,8 @@ it("opens Dashboard with Backlog and Queue only — no Graphs UI", () => {
   expect(backlog).not.toMatch(/Spec2|matching specs|type="search"|All statuses|All scopes/);
   expect(backlog.match(/Add Same to queue/g)).toHaveLength(6);
   expect(backlog.match(/aria-label="Sort by /g)).toHaveLength(2);
-  expect(backlog).not.toMatch(/<h3|<details|<select|ops-icon|Re-queue|Queued \/ pending|<strong>Queue/);
+  expect(backlog.match(/<select aria-label="Graph for Same"/g)).toHaveLength(6);
+  expect(backlog).not.toMatch(/<h3|<details|ops-icon|Re-queue|Queued \/ pending|<strong>Queue/);
   expect(html).toContain("Compile");
   expect(html).not.toContain("Run progress");
   expect(html).not.toContain("Project graph");
@@ -250,7 +251,8 @@ it("hides completed specs without mutating the snapshot", () => {
   expect(empty).toContain("No non-completed specs.");
   expect(empty).not.toMatch(/filter|<table/);
   expect(html).not.toContain("Add Finished");
-  expect(html).not.toMatch(/<details|<select/);
+  expect(html).not.toContain("<details");
+  expect(html).toMatch(/<select aria-label="Graph for Active".*value="3" selected="">Beta.*Zulu.*Alpha.*<\/select><button[^>]*class="backlog-add"/);
   expect(overview.graphs[0].name).toBe("Alpha");
 });
 
@@ -281,7 +283,7 @@ it.each(["idle", "running", "blocked", "pause_pending", "queued"])("gates named 
   expect(html).not.toContain('aria-label="Add Task"');
   overview.graphs = [];
   expect(render()).toMatch(/No graph bound.*<h2[^>]*>Backlog.*Expand Task/);
-  expect(render()).not.toContain("<option");
+  expect(render()).toMatch(/<select aria-label="Graph for Task" disabled="".*No graphs.*aria-disabled="true"/);
 });
 
 it("FIX-18: Queue StatusPill keeps completed/paused/blocked labels (never coerce to failed)", () => {
@@ -363,7 +365,7 @@ it("lists skipped and failed specs without completed specs and excludes failures
   expect(html).not.toContain("Complete");
   expect(html).toContain('aria-label="Add Broken to queue Primary" aria-disabled="true"');
   expect(queueList(html)).not.toContain("Broken");
-  expect(html).not.toMatch(/ops-failed|Re-queue Broken|Graph for Broken|<details/);
+  expect(html).not.toMatch(/ops-failed|Re-queue Broken|<details/);
   overview.status = "offline";
   expect(render()).toContain("Backlog unavailable");
 });
@@ -468,7 +470,7 @@ it("offers one graph picker and both actions inside the failed spec reader", () 
     projectGraphs: overview.graphs.map(g => ({ ...g, busy: false })) };
   const html = renderToStaticMarkup(<Board overview={overview} selectedSpecId="s" detail={detail}
     onChange={() => {}} />);
-  expect(html.match(/<select/g)).toHaveLength(1);
+  expect(html.match(/<select/g)).toHaveLength(2);
   expect(html).toMatch(/role="region".*<select.*Alpha.*Beta.*Run now.*Add to queue/);
   expect(html).not.toContain("Re-queue Broken");
 });

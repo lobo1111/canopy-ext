@@ -51,16 +51,44 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
           flushSync(() => button.click());
           check(document.activeElement === button, "lost focus on " + button.outerHTML);
         }
+        snapshot.graphs.unshift({...graph,id:"other",name:"Other",queueId:"hidden",queueName:"Hidden"},
+          {...graph,id:"none",name:"Unbound",queueId:undefined});
+        snapshot.otherQueueMemberIds = {hidden:[]};
         render();
         const add = find('[aria-label="Add Zulu to queue"]');
+        let picker = find('[aria-label="Graph for Zulu"]');
+        const choose = id => {
+          picker.value = id;
+          flushSync(() => picker.dispatchEvent(new Event("change",{bubbles:true})));
+        };
+        const submissions = () => window.posts.filter(m => m.type === "queueSpec");
+        function respond(ok) {
+          flushSync(() => window.dispatchEvent(new MessageEvent("message",{data:{
+            ...submissions().at(-1),type:"specActionResult",action:"queue",ok,message:ok?"Queued":"Refused"
+          }})));
+        }
+        check(picker.nextElementSibling === add && picker.value === "g", "ordered default");
+        choose("none");
+        click(add);
+        check(!submissions().length && add.ariaDisabled === "true" &&
+          document.getElementById(add.getAttribute("aria-describedby")).textContent.includes("No queue"),"unbound");
+        choose("other");
         click(add);
         render();
         click(add);
-        check(moves.length === 1 && moves[0].action === "add" && moves[0].queueId === graph.queueId &&
-          moves[0].expected.join() === "First,Last" && moves[0].beforeSpecId === null &&
-          !find("[role=region]") && add.textContent === "Queueing…", "row add");
-        moves.length = 0;
-        update = undefined;
+        check(submissions().length === 1 && submissions()[0].graphId === "other" &&
+          submissions()[0].queueId === "hidden" && submissions()[0].specId === "z" &&
+          submissions()[0].projectHash === "p" && !find("[role=region]") && add.textContent === "Queueing…" &&
+          find('[aria-label="Graph for Alpha"]').value === "g", "row add");
+        choose("g");
+        click(add);
+        check(submissions().length === 1, "pending across choices");
+        respond(false);
+        check(!find(".backlog-name [role=alert]"), "late failure scoped");
+        click(add);
+        check(submissions().length === 2 && submissions()[1].graphId === "g" &&
+          submissions()[1].queueId === graph.queueId && !moves.length, "default queue");
+        respond(true);
         const original = snapshot.members;
         snapshot.members = [...original, snapshot.specs[0]];
         render();
@@ -79,9 +107,13 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
         setTimeout(() => {
           render();
           check(!find("[role=region]"), "selection restored after completion");
+          picker = find('[aria-label="Graph for Zulu"]');
+          choose("other");
+          check(picker.value === "other", "selection before remount");
           click(find("#workspace-backlog"));
           check(find('[aria-sort=ascending]') && document.querySelectorAll(".backlog-disclosure").length === 3 && find("input[type=search]"), "sort or filters");
           click(find("#workspace-dashboard"));
+          check(find('[aria-label="Graph for Zulu"]').value === "g", "reset on remount");
           click(find('[aria-label="Expand Zulu"]'));
           render(snapshot.specs.slice(1));
           setTimeout(() => {
@@ -108,9 +140,9 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             const readerAdd = find(".backlog-detail button.secondary");
             click(rowAdd);
             render();
-            check(moves.at(-1).queueId === graph.queueId && readerAdd.disabled &&
+            check(submissions().at(-1).queueId === graph.queueId && submissions().at(-1).specId === "a" && readerAdd.disabled &&
               find('[aria-label="Run now Alpha"]').disabled, "selected queue and shared pending");
-            update = {...update, pending:false, error:"Refused"};
+            respond(false);
             render();
             check(document.activeElement === rowAdd && !readerAdd.disabled &&
               find('.backlog-name [role="alert"]').textContent === "Refused" &&
@@ -150,18 +182,21 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             check(find(".queue-strip") && find(".project-queues [role=alert]"), "restore failed selection");
             click(tabs[1]);
             snapshot.selectedQueueId = "b";
+            snapshot.otherQueueMemberIds[graph.queueId] = [];
             snapshot.members = [];
             render();
             reply(window.posts.at(-1).request);
             check(!find("[data-position]") && find(".queue-strip") && tabs[1].ariaSelected === "true", "B empty");
-            const alpha = find('.backlog-add[aria-label="Add Alpha to queue Beta"]');
+            const alpha = find('.backlog-add[aria-label="Add Alpha to queue"]');
             alpha.closest("tr").dispatchEvent(drag("dragstart"));
             find(".queue-strip").dispatchEvent(drag("drop"));
             check(moves.at(-1).queueId === "b" && moves.at(-1).specId === "a" && !moves.at(-1).expected.length, "drop to B");
             update = undefined;
             render();
             click(alpha);
-            check(moves.at(-1).queueId === "b" && moves.at(-1).action === "add", "append to B");
+            check(submissions().at(-1).queueId === graph.queueId && submissions().at(-1).graphId === "g" &&
+              tabs[1].ariaSelected === "true", "row independent of tab B");
+            respond(true);
             update = undefined;
             render();
             const beforeForms = window.posts.length;
@@ -182,7 +217,7 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
             flushSync(() => input.dispatchEvent(new Event("input",{bubbles:true})));
             const submit = () => flushSync(() => input.form.requestSubmit());
             submit();
-            check(input.ariaInvalid === "true" && window.posts.at(-1).request.action === "select", "blank name");
+            check(input.ariaInvalid === "true" && window.posts.length === beforeForms, "blank name");
             Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input," Gamma ");
             flushSync(() => input.dispatchEvent(new Event("input",{bubbles:true})));
             submit();

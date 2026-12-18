@@ -75,6 +75,27 @@ it("T12: host drops duplicate Run/Queue for the same spec while pending", async 
   });
 });
 
+it("accepts a second graph after replying while the first overview is still refreshing", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const getOverview = vi.fn().mockReturnValueOnce(gate).mockResolvedValue({ projectHash: "p", members: [] });
+  const runOrQueueSpec = vi.fn().mockResolvedValue({ ok: true, message: "Queued" });
+  const host = new WebviewPanelManager({} as never, {} as never, { getOverview } as never,
+    { runOrQueueSpec } as never, {} as never);
+  const post = vi.fn();
+  host["panels"].set("p", { itemId: "p", panel: { visible: true }, messenger: { post } } as never);
+  const submit = (id: string) => host["handleSpecAction"](host["panels"].get("p")!, {
+    type: "queueSpec", projectHash: "p", specId: "s", graphId: id, queueId: "q-" + id,
+  });
+  const first = submit("a");
+  await vi.waitFor(() => expect(getOverview).toHaveBeenCalledOnce());
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "specActionResult", ok: true }));
+  await submit("b");
+  release();
+  await first;
+  expect(runOrQueueSpec).toHaveBeenCalledTimes(2);
+});
+
 it("reconciles a refused change before reporting it and discards late overview reads", async () => {
   const post = vi.fn();
   const projectHash = "p";
