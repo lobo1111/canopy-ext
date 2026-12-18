@@ -94,6 +94,8 @@ describe.each([false, true])("Backlog disclosure embedded=%s", embedded => {
       expect(html).toContain("No visible queues. Create a queue to add specs.");
       expect(html.match(/class="ops-icon"/g)).toHaveLength(4);
       expect(html.match(/aria-label="No visible queues\. Create a queue to add specs\."/g)).toHaveLength(4);
+      // FIX-31: Tooltip-wrapped enqueue must not also emit native title chrome.
+      expect(html).not.toMatch(/class="ops-icon"[^>]*\stitle=/);
     } else {
       expect(headers).toEqual(["Code", "Name", "Scope", "Graph", "Status"]);
       expect(html).toContain("queue-summary");

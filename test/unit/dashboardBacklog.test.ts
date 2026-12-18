@@ -68,6 +68,7 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
         check(!find(".backlog-name select") && !find('[aria-label^="Graph for "]'), "no backlog select");
         let add = find('[aria-label="Enqueue Zulu to Build"]');
         check(add && add.classList.contains("ops-icon") && add.querySelector("svg"), "enqueue icon");
+        check(!add.getAttribute("title"), "enqueue no native title");
         const submissions = () => moves.filter(m => m.action === "add");
         function respond(ok) {
           update = { ...submissions().at(-1), queueId: submissions().at(-1).queueId ?? "", pending:false, error:ok ? undefined : "Refused" };
@@ -625,6 +626,7 @@ it.skipIf(!chromium)("right-aligns Backlog enqueue across viewports and enqueue 
         const emptyDescribed = emptyAdd.getAttribute("aria-describedby");
         const emptyHint = emptyDescribed && document.getElementById(emptyDescribed);
         check(emptyAdd.getAttribute("aria-disabled") === "true", "empty enqueue disabled");
+        check(!emptyAdd.getAttribute("title"), "empty enqueue no native title");
         check(emptyHint && /No visible queues/i.test(emptyHint.textContent), "empty hint copy");
         check(!document.querySelector(".backlog-hint"), "no layout backlog-hint when empty");
         flushSync(() => emptyAdd.dispatchEvent(new PointerEvent("pointerenter")));

@@ -278,7 +278,6 @@ function BacklogName({ spec, target, actions, hintId }: {
         <Tooltip content={label} id={hintId}>
           <button type="button" className="ops-icon"
             aria-label={label}
-            title={label}
             aria-disabled={add?.disabled ?? true}
             onClick={() => add?.add()}>
             <Icon name="enqueue"/>

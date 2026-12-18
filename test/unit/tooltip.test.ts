@@ -36,11 +36,12 @@ it.skipIf(!chromium)("Tooltip mounts on hover/focus, Escape hides, empty content
           if (!ok) { document.body.dataset.result = label; throw Error(label); }
         }
         flushSync(() => root.render(<div>
-          <Tooltip content="Hello tip"><button type="button" id="t">Tip</button></Tooltip>
-          <Tooltip><button type="button" id="empty">Empty</button></Tooltip>
+          <Tooltip content="Hello tip"><button type="button" id="t" title="native">Tip</button></Tooltip>
+          <Tooltip><button type="button" id="empty" title="keep-empty">Empty</button></Tooltip>
         </div>));
 
         const tip = document.getElementById("t");
+        check(!tip.getAttribute("title"), "Tooltip strips child title");
         flushSync(() => tip.dispatchEvent(new PointerEvent("pointerenter")));
         let bubble = document.querySelector(".canopy-tooltip");
         check(bubble && bubble.textContent === "Hello tip", "hover mounts bubble");
@@ -54,14 +55,17 @@ it.skipIf(!chromium)("Tooltip mounts on hover/focus, Escape hides, empty content
         check(!document.querySelector(".canopy-tooltip"), "Escape hides when focused");
         check(document.activeElement === tip, "focus stays on trigger");
 
-        flushSync(() => document.getElementById("empty").dispatchEvent(new PointerEvent("pointerenter")));
+        const empty = document.getElementById("empty");
+        flushSync(() => empty.dispatchEvent(new PointerEvent("pointerenter")));
         check(!document.querySelector(".canopy-tooltip"), "empty content no bubble");
-        check(!document.getElementById("empty").getAttribute("aria-describedby"), "empty no describedby");
+        check(!empty.getAttribute("aria-describedby"), "empty no describedby");
+        check(empty.getAttribute("title") === "keep-empty", "empty content keeps native title");
 
         const snapshot = ${JSON.stringify(snapshot)};
         flushSync(() => root.render(<PanelView overview={snapshot} onChangeQueue={() => {}} />));
         const add = document.querySelector('.backlog-actions .ops-icon');
         check(add, "backlog enqueue");
+        check(!add.getAttribute("title"), "backlog enqueue no native title");
         check(!document.querySelector(".backlog-hint"), "no layout backlog-hint");
         check(!document.querySelector(".backlog-add"), "no text Add chrome");
         const described = add.getAttribute("aria-describedby");

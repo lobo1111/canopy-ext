@@ -110,9 +110,11 @@ export function Tooltip({ content, id: idProp, children }: TooltipProps) {
   const child = children as ReactElement & { ref?: Ref<HTMLElement> };
   const describedBy = [child.props["aria-describedby"], tooltipId].filter(Boolean).join(" ");
 
+  // FEAT-63: never stack native title chrome on a Tooltip trigger.
   const merged = cloneElement(child, {
     ref: composeRefs(triggerRef, child.ref),
     "aria-describedby": describedBy,
+    title: undefined,
   });
 
   const described = (
