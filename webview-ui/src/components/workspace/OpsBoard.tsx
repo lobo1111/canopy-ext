@@ -3,7 +3,7 @@ import { canMoveToGap, dropIntent, queueDragFingerprint } from "@shared/queueDro
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { queueDestination, type SpecActions } from "./specActions";
 import { QueueTabs } from "./QueueTabs";
-import { selectedQueue, queueProcessor, queueRemovalBlockReason, processorBusy, effectiveGraphStatus, isTerminalSpec, type CleanupRetry, type ProjectOverviewSnapshot,
+import { selectedQueue, queueProcessor, queueRemovalBlockReason, processorBusy, queueStopDisabled, effectiveGraphStatus, isTerminalSpec, type CleanupRetry, type ProjectOverviewSnapshot,
   type ProjectQueueRequest, type QueueRequest, type QueueUpdate } from "@shared/protocol";
 import { Tooltip } from "../Tooltip";
 import { SectionCard, StatusPill } from "./primitives";
@@ -191,7 +191,7 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
         {(["start", "stop"] as const).map(action => {
           const label = action === "start" ? "Start queue" : "Stop queue";
           const disabled = !processor || !queue || !!queueError || offline || busy || !onChange ||
-            processorBusy(processor) !== (action === "stop");
+            (action === "start" ? processorBusy(processor) : queueStopDisabled(processor));
           return <Tooltip key={action} content={label}>
             <button type="button" className="ops-icon" aria-label={label}
               aria-disabled={disabled} onClick={() => {

@@ -5,6 +5,7 @@ import type { GraphTopology, ProjectOverviewGraph, StepSnapshot } from "@shared/
 import { GraphTab } from "./GraphTab";
 import { runProgress } from "./projectRun";
 import {
+  GraphApprovalPanel,
   SelectedGraphViews,
   graphViewTabStop,
   historyExpandId,
@@ -181,6 +182,7 @@ describe("Graph loading and unavailable chrome", () => {
     expect(html).toContain("Loading run progress…");
     expect(html).not.toContain("Selected graph views");
     expect(html).not.toContain("graph-view-visualization");
+    expect(html).not.toContain("Approval required");
   });
 
   it.each([
@@ -206,4 +208,40 @@ it("documents Visualization and Node runs inspect paths", () => {
   expect(doc).toMatch(/DAG/);
   expect(doc).toMatch(/attempt history/);
   expect(doc).not.toMatch(/Node runs stay below the canvas/);
+  expect(doc).toMatch(/awaiting_approval/);
+  expect(doc).toMatch(/Approve/);
+  expect(doc).toMatch(/Reject/);
+  expect(doc).toMatch(/Queue Start and Stop stay disabled/);
+  expect(doc).toMatch(/Canopy 3.2 this panel stays hidden/);
+});
+
+describe("FIX-38 GraphApprovalPanel markup", () => {
+  const pending = { nodeName: "Ship gate", prompt: "Ship it" };
+
+  it("shows Approval required, Approve, Reject, Comment, and the pending prompt", () => {
+    const html = renderToStaticMarkup(<GraphApprovalPanel pending={pending} />);
+    expect(html).toContain("Approval required");
+    expect(html).toContain("Approve");
+    expect(html).toContain("Reject");
+    expect(html).toContain("Ship it");
+    expect(html).toContain("Comment");
+    expect(html).toContain("Ship gate");
+    expect(html).toContain('class="markdown"');
+    expect(html).toContain('aria-busy="false"');
+  });
+
+  it("omits Markdown when the pending prompt is missing and still shows the actions", () => {
+    const html = renderToStaticMarkup(<GraphApprovalPanel pending={{ nodeName: "Ship gate" }} />);
+    expect(html).toContain("Approval required");
+    expect(html).toContain("Approve");
+    expect(html).toContain("Reject");
+    expect(html).not.toContain('class="markdown"');
+  });
+
+  it("disables Approve and Reject while a request is in flight", () => {
+    const html = renderToStaticMarkup(<GraphApprovalPanel pending={pending} busy comment="keep" />);
+    expect(html).toContain('aria-busy="true"');
+    expect(html.match(/<button[^>]*disabled=""/g)).toHaveLength(2);
+    expect(html).toMatch(/<textarea[^>]*disabled=""/);
+  });
 });

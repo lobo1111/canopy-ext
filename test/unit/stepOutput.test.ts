@@ -111,6 +111,20 @@ describe("StepReader", () => {
     expect(chooseStep(data, { node: "B", id: "B1" })?.id).toBe("B1");
   });
 
+  it("FIX-38: live stays true for awaiting_approval even when attempts are settled", async () => {
+    const { rows, client, reader } = fixture();
+    rows[0].status = "passed";
+    rows[1].status = "passed";
+    client.listGraphs.mockResolvedValue([{ id: "g", name: "Graph", status: "awaiting_approval" }]);
+    client.getGraph.mockResolvedValue(Object.assign(await client.getGraph(), {
+      status: "awaiting_approval",
+      pendingApproval: { nodeName: "Ship gate", prompt: "Ship it" },
+    }));
+    const data = await reader.read();
+    expect(data.live).toBe(true);
+    expect(data.pendingApproval).toEqual({ nodeName: "Ship gate", prompt: "Ship it" });
+  });
+
   it("rejects foreign details, retries transport errors and distinguishes empty output", async () => {
     const { rows, client, reader } = fixture();
     rows[1].status = "fail";

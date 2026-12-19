@@ -363,6 +363,9 @@ export class WebviewPanelManager implements vscode.Disposable {
       case "queueSpec":
         await this.handleSpecAction(active, message);
         break;
+      case "graphApproval":
+        await this.handleGraphApproval(active, message);
+        break;
       case "deleteConversation":
       case "readConversation": {
         const { projectHash, graphId, generation, sequence, nodeId, executionId, attemptId, beforeSeq, afterSeq } = message;
@@ -878,6 +881,33 @@ export class WebviewPanelManager implements vscode.Disposable {
     if (result.ok || result.refreshRequired || active.overviewDeferred) {
       active.overviewDeferred = false;
       await this.pushOverview(active);
+    }
+  }
+
+  private async handleGraphApproval(
+    active: ActivePanel,
+    message: Extract<WebviewToExtMessage, { type: "graphApproval" }>,
+  ): Promise<void> {
+    const { projectHash, graphId, decision, comment, requestId } = message;
+    if (projectHash !== active.itemId || typeof graphId !== "string" || !graphId.trim() ||
+        (decision !== "approve" && decision !== "reject") || typeof requestId !== "string" || !requestId ||
+        (comment !== undefined && typeof comment !== "string")) {
+      return;
+    }
+    const finish = (error?: string) => {
+      if (this.panels.get(active.itemId) === active) {
+        active.messenger.post({ type: "graphApprovalResult", projectHash, graphId, requestId, error });
+      }
+    };
+    try {
+      await this.workspace.settleGraphApproval(projectHash, { graphId, decision, comment });
+      if (this.panels.get(active.itemId) !== active) return;
+      await this.pushOverview(active, true);
+      finish();
+    } catch (err) {
+      const error = (err instanceof Error ? err.message : String(err)) || "Graph approval failed";
+      if (this.panels.get(active.itemId) === active) notify.error(error);
+      finish(error);
     }
   }
 

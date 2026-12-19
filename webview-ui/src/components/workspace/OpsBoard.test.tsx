@@ -384,6 +384,18 @@ it.each(["idle", "running", "blocked", "pause_pending", "queued"])("gates named 
   expect(render()).toMatch(/No visible queues/);
 });
 
+it("FIX-38: awaiting_approval disables Start and Stop and shows the park StatusPill", () => {
+  const overview = overviewWithGraph({ id: "g", name: "Build", status: "awaiting_approval", blocked: false });
+  overview.members = [];
+  const html = renderToStaticMarkup(<Board overview={overview} onChange={() => {}} />);
+  expect(html).toMatch(/aria-label="Start queue" aria-disabled="true"/);
+  expect(html).toMatch(/aria-label="Stop queue" aria-disabled="true"/);
+  expect(html).toContain("pill status-awaiting_approval");
+  expect(html).toMatch(/status-awaiting_approval[^>]*>awaiting_approval</);
+  expect(html).toContain('aria-label="Start queue"');
+  expect(html).toContain('aria-label="Stop queue"');
+});
+
 it("FIX-18: Queue StatusPill keeps completed/paused/blocked labels (never coerce to failed)", () => {
   const overview = overviewWithGraph({ id: "g", name: "Build", status: "completed", blocked: false });
   overview.members = [{ id: "w", name: "Waiter", status: "pending" }];

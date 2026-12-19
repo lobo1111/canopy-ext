@@ -668,6 +668,46 @@ it("distinguishes empty context from failure and retries full knowledge", async 
   expect(getProjectContext).toHaveBeenLastCalledWith("a1b2c3d4", "full");
 });
 
+describe("FIX-38 settleGraphApproval", () => {
+  function setup(listed?: { id: string; archived?: boolean; workdir?: string; queue?: { id: string } }) {
+    const listGraphs = vi.fn().mockResolvedValue(listed ? [listed] : []);
+    const getGraph = vi.fn().mockResolvedValue({
+      id: listed?.id ?? "g", name: "Build", status: "awaiting_approval",
+      workdir: listed?.workdir ?? "/p",
+    });
+    const graphControlApprove = vi.fn().mockResolvedValue(undefined);
+    const graphControlReject = vi.fn().mockResolvedValue(undefined);
+    const refreshAfterWrite = vi.fn().mockResolvedValue(undefined);
+    const service = new ProjectWorkspaceService(
+      { listGraphs, getGraph, graphControlApprove, graphControlReject } as never,
+      { getProject: () => ({ path: "/p" }), refreshAfterWrite } as never,
+      mockLogger(),
+      { getOverview: vi.fn() } as never,
+    );
+    return { service, listGraphs, getGraph, graphControlApprove, graphControlReject };
+  }
+
+  it("approves an owned graph and omits a blank comment", async () => {
+    const { service, graphControlApprove } = setup({ id: "g", workdir: "/p", queue: { id: "q-approve" } });
+    await service.settleGraphApproval("p", { graphId: "g", decision: "approve", comment: "  " });
+    expect(graphControlApprove).toHaveBeenCalledWith("g", undefined);
+  });
+
+  it("rejects an owned graph with a trimmed comment", async () => {
+    const { service, graphControlReject } = setup({ id: "g", workdir: "/p" });
+    await service.settleGraphApproval("p", { graphId: "g", decision: "reject", comment: "no" });
+    expect(graphControlReject).toHaveBeenCalledWith("g", "no");
+  });
+
+  it("refuses a graph that the project does not own", async () => {
+    const { service, graphControlApprove, graphControlReject } = setup();
+    await expect(service.settleGraphApproval("p", { graphId: "other", decision: "approve" }))
+      .rejects.toThrow("Graph unavailable. Refresh and try again.");
+    expect(graphControlApprove).not.toHaveBeenCalled();
+    expect(graphControlReject).not.toHaveBeenCalled();
+  });
+});
+
 it("revalidates registration, ownership, snapshot and panel before deleting", async () => {
   const hash = "a1b2c3d4";
   const node = { id: "abcd1234", title: "Project conventions", body: "Saved" };

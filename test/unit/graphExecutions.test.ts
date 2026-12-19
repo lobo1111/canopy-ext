@@ -174,4 +174,15 @@ describe("isBusyGraphStatus / toSpecRunGraphOption", () => {
     expect(isBusyGraphStatus("paused", true)).toBe(true);
     expect(isBusyGraphStatus("completed", false)).toBe(false);
   });
+
+  it("FIX-38: marks awaiting_approval busy so Run now queues", () => {
+    const option = toSpecRunGraphOption({
+      id: "g1",
+      name: "Feature to VSIX",
+      status: "awaiting_approval",
+      queue: { id: "q1", name: "feat7" },
+    });
+    expect(option.busy).toBe(true);
+    expect(option.runDisabledReason).toBe("Graph busy — use Add to queue");
+  });
 });

@@ -506,6 +506,38 @@ export class ProjectWorkspaceService {
     return new StepReader(this.client, projectHash, project.path, graphId);
   }
 
+  /**
+   * Settle a parked approval graph. Call only from an explicit user Approve/Reject.
+   * Queue lock when the graph is bound so this cannot race Queue Start/Stop.
+   */
+  async settleGraphApproval(
+    projectHash: string,
+    input: { graphId: string; decision: "approve" | "reject"; comment?: string },
+  ): Promise<void> {
+    const project = this.projects.getProject(projectHash);
+    if (!project) throw new Error("Project unavailable");
+    const listed = (await this.client.listGraphs(project.path))
+      .find(g => g.id === input.graphId && !g.archived);
+    if (!listed || (listed.workdir && listed.workdir !== project.path)) {
+      throw new Error("Graph unavailable. Refresh and try again.");
+    }
+    const graph = await this.client.getGraph(input.graphId);
+    if (graph.id !== input.graphId || (graph.workdir && graph.workdir !== project.path)) {
+      throw new Error("Graph unavailable. Refresh and try again.");
+    }
+    const comment = input.comment?.trim() || undefined;
+    const write = () => withDaemonWrites(this.projects, async committed => {
+      if (input.decision === "approve") {
+        await this.client.graphControlApprove(input.graphId, comment);
+      } else {
+        await this.client.graphControlReject(input.graphId, comment);
+      }
+      committed();
+    });
+    if (listed.queue?.id) await withQueueLock(listed.queue.id, write);
+    else await write();
+  }
+
   private async safeListGraphs(workdir: string) {
     try {
       return await this.client.listGraphs(workdir);
@@ -1215,7 +1247,13 @@ export class StepReader {
         summary: clean(a.summary), error: clean(a.error), blocker: clean(a.blocker) })),
       activeExecutionId: verifiedExecution, activeSpecId, truncated, hasOlder, blocker: clean(listed.blocker ?? graph.blocker),
       events: [...this.events.values()], eventError,
-      live: more || current.some(activeAttempt) || /^(running|active|queued|pending|blocked)$/i.test(listed.status),
+      live: more || current.some(activeAttempt) ||
+        /^(running|active|queued|pending|blocked|awaiting_approval)$/i.test(listed.status),
+      pendingApproval: graph.pendingApproval ? {
+        ...graph.pendingApproval,
+        prompt: typeof graph.pendingApproval.prompt === "string"
+          ? clean(graph.pendingApproval.prompt) : undefined,
+      } : undefined,
     };
   }
 

@@ -4,6 +4,7 @@ import {
   chatScopeKey,
   effectiveGraphStatus,
   enqueueRefuseReason,
+  isAwaitingApprovalGraphStatus,
   isBusyGraphStatus,
   isDoneSpec,
   isFailedSpec,
@@ -13,7 +14,10 @@ import {
   isTerminalSpec,
   isWebviewToExtMessage,
   PROJECT_HIDDEN_QUEUE_REASON,
+  orderedGraphs,
+  processorBusy,
   queueBoundProcessor,
+  queueStopDisabled,
   queueTabProcessorStatus,
   withChatId,
   type ProjectOverviewSnapshot,
@@ -52,6 +56,27 @@ describe("protocol", () => {
     expect(effectiveGraphStatus("paused", true)).toBe("blocked");
     expect(effectiveGraphStatus("completed", false)).toBe("completed");
     expect(isBusyGraphStatus("running", true)).toBe(true);
+  });
+
+  it("FIX-38: awaiting_approval is busy and not queue-stoppable", () => {
+    expect(isBusyGraphStatus("awaiting_approval", false)).toBe(true);
+    expect(isBusyGraphStatus("AWAITING_APPROVAL", false)).toBe(true);
+    expect(isBusyGraphStatus("idle", false)).toBe(false);
+    expect(isAwaitingApprovalGraphStatus("awaiting_approval")).toBe(true);
+    expect(isAwaitingApprovalGraphStatus("running")).toBe(false);
+    expect(queueStopDisabled({ status: "awaiting_approval", blocked: false })).toBe(true);
+    expect(queueStopDisabled({ status: "idle", blocked: false })).toBe(true);
+    expect(queueStopDisabled({ status: "running", blocked: false })).toBe(false);
+    expect(processorBusy({ status: "awaiting_approval", blocked: false })).toBe(true);
+    expect(queueTabProcessorStatus({ status: "awaiting_approval", blocked: false })).toBe("running");
+  });
+
+  it("FIX-38: orderedGraphs prefers a parked processor over an idle sibling", () => {
+    const ordered = orderedGraphs([
+      { id: "idle", name: "Alpha", status: "idle", blocked: false, queueId: "q" },
+      { id: "parked", name: "Zeta", status: "awaiting_approval", blocked: false, queueId: "q" },
+    ]);
+    expect(ordered.map(g => g.id)).toEqual(["parked", "idle"]);
   });
 
   it("FIX-18: never projects completed/paused/idle as failed; blocked keeps its label", () => {

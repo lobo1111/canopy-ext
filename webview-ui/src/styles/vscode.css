@@ -279,6 +279,11 @@ textarea {
   color: var(--vscode-charts-red, #f14c4c);
 }
 
+.pill.status-awaiting_approval {
+  border-color: color-mix(in srgb, var(--vscode-charts-orange, #e2a03f) 50%, var(--canopy-border));
+  color: var(--vscode-charts-orange, #e2a03f);
+}
+
 .callout {
   margin-top: 10px;
   padding: 8px 10px;
@@ -2019,6 +2024,26 @@ select optgroup {
   text-decoration: underline;
 }
 .graph-tab :focus-visible { outline: 2px solid var(--vscode-focusBorder); }
+
+.graph-approval {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--canopy-border);
+  border-radius: var(--canopy-radius);
+  background: var(--canopy-bg);
+  color: var(--canopy-fg);
+}
+.graph-approval h4 { margin: 0 0 6px; }
+.graph-approval-node { font-weight: 600; margin: 0 0 6px; overflow-wrap: anywhere; }
+.graph-approval .markdown { max-height: 8rem; overflow: auto; margin-bottom: 8px; }
+.graph-approval-comment { display: flex; flex-direction: column; gap: 4px; color: var(--canopy-description); font-size: 0.9em; }
+.graph-approval textarea {
+  width: 100%; min-height: 2.5em; resize: none; padding: 6px 8px;
+  border: 1px solid var(--canopy-input-border); border-radius: var(--canopy-radius);
+  background: var(--canopy-input-bg); color: var(--canopy-input-fg);
+}
+.graph-approval textarea:focus { outline: 1px solid var(--vscode-focusBorder); }
+.graph-approval-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 
 .backlog-tab th button {
   width: 100%;

@@ -230,8 +230,7 @@ export type QueueRequest = QueueChange | QueueRemove | (QueueIdentity & {
 });
 
 export function orderedGraphs(graphs: ProjectOverviewGraph[]) {
-  const priority = (g: ProjectOverviewGraph) =>
-    Number(["running", "blocked"].includes(effectiveGraphStatus(g.status, g.blocked)));
+  const priority = (g: ProjectOverviewGraph) => Number(processorBusy(g));
   return [...graphs].sort((a, b) => priority(b) - priority(a) || a.name.localeCompare(b.name));
 }
 
@@ -308,6 +307,11 @@ export function queueTabProcessorStatus(
 export function processorBusy(graph: Pick<ProjectOverviewGraph, "status" | "blocked">) {
   return isBusyGraphStatus(graph.status, graph.blocked) ||
     /^(blocked|pausing|pause[_ -]pending)$/i.test(graph.status);
+}
+
+/** True when Queue Stop must stay disabled: idle/unoccupied, or a 3.3 park that refuses pause. */
+export function queueStopDisabled(graph: Pick<ProjectOverviewGraph, "status" | "blocked">) {
+  return !processorBusy(graph) || isAwaitingApprovalGraphStatus(graph.status);
 }
 
 export function queueRemovalBlockReason(snapshot: ProjectOverviewSnapshot, specId: string) {
@@ -661,6 +665,13 @@ export type ExtToWebviewMessage =
       /** Present only when the daemon returns a durable execution id. */
       executionId?: string;
     }
+  | {
+      type: "graphApprovalResult";
+      projectHash: string;
+      graphId: string;
+      requestId: string;
+      error?: string;
+    }
   | { type: "error"; message: string };
 
 export type ClipboardUriFileResult =
@@ -735,7 +746,15 @@ export type WebviewToExtMessage =
   | { type: "approveToolCall"; scope: ChatScope; toolCallId: string }
   | { type: "denyToolCall"; scope: ChatScope; toolCallId: string }
   | { type: "notifyUser"; level: "info" | "warn" | "error"; message: string }
-  | { type: "log"; level: "info" | "warn" | "error"; message: string };
+  | { type: "log"; level: "info" | "warn" | "error"; message: string }
+  | {
+      type: "graphApproval";
+      projectHash: string;
+      graphId: string;
+      decision: "approve" | "reject";
+      comment?: string;
+      requestId: string;
+    };
 
 export function chatParentKey(scope: ChatScope): string {
   switch (scope.kind) {
@@ -850,6 +869,17 @@ export interface StepAttempt {
   lookupError?: string;
 }
 
+/** Mapped 3.3 `pending_approval` from `graph get`. Missing or invalid payloads stay undefined. */
+export interface GraphPendingApproval {
+  nodeName: string;
+  prompt?: string;
+  artifacts?: unknown;
+  runId?: string;
+  nodeId?: string;
+  specId?: string;
+  requestedAt?: string;
+}
+
 export interface StepSnapshot {
   hasOlder?: boolean;
   activeExecutionId?: string;
@@ -862,6 +892,8 @@ export interface StepSnapshot {
   events: { id: string; message: string; attemptId?: string }[];
   eventError?: string;
   live: boolean;
+  /** Present when `graph get` returned a mapped `pending_approval` object. */
+  pendingApproval?: GraphPendingApproval;
 }
 
 export interface StepScope {
@@ -895,7 +927,12 @@ export function isBusyGraphStatus(status: string, blocked?: boolean): boolean {
   if (blocked) {
     return true;
   }
-  return /^(running|active|in_progress|executing|started|queued)$/i.test(status);
+  return /^(running|active|in_progress|executing|started|queued|awaiting_approval)$/i.test(status);
+}
+
+/** Canopy 3.3 graph park waiting for Approve or Reject. Independent of `blocked`. */
+export function isAwaitingApprovalGraphStatus(status: string): boolean {
+  return /^awaiting_approval$/i.test(status);
 }
 
 /** Primary status label for display; blocked wins over lifecycle status. Raw status stays unchanged for controls. */

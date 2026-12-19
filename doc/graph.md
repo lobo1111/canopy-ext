@@ -12,6 +12,8 @@ Graph keeps daemon kinds `router`, `join`, `gate`, `approval`, and `deliver`. Ro
 
 A parallel Router/Join run highlights every running or waiting branch plus the open join. Queue shows those names joined by ` · `. On Canopy 3.2 the live set stays one node.
 
+A graph parked in `awaiting_approval` shows **Approve** and **Reject** on Graph. Queue Start and Stop stay disabled until the park is settled. On Canopy 3.2 this panel stays hidden.
+
 Conversation opens at the latest page. Scroll up to pause following, use **Load earlier** for history, and choose **Jump to latest** to resume. Recording status is separate from step status. A recording failure does not stop the graph.
 
 ## Local coverage

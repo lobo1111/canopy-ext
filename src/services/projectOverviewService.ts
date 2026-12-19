@@ -6,6 +6,7 @@ import {
   isTerminalSpec,
   queueProcessor,
   processorBusy,
+  isAwaitingApprovalGraphStatus,
   liveStep,
   type QueueRequest,
   PROJECT_HIDDEN_QUEUE_REASON,
@@ -214,6 +215,7 @@ export class ProjectOverviewService {
     const graph = queueProcessor(snapshot, "preferredId" in request ? request.preferredId : undefined);
     if (snapshot.queueError || snapshot.projectHash !== request.projectHash || snapshot.status === "offline" ||
         selectedQueue(snapshot)?.id !== request.queueId || !graph || graph.id !== request.graphId ||
+        isAwaitingApprovalGraphStatus(graph.status) ||
         processorBusy(graph) !== (request.action === "stop")) {
       throw new Error("Queue graph changed or unavailable. Refresh and try again.");
     }

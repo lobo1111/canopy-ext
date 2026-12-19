@@ -397,6 +397,17 @@ describe("Queue Start", () => {
     expect(client.graphControlRun).not.toHaveBeenCalled();
   });
 
+  it("FIX-38: awaiting_approval does not start or pause the processor", async () => {
+    const { client, service } = setup("awaiting_approval");
+    await expect(service.changeQueue(start)).rejects.toThrow("Queue graph changed or unavailable. Refresh and try again.");
+    await expect(service.changeQueue({ ...start, action: "stop" })).rejects.toThrow(
+      "Queue graph changed or unavailable. Refresh and try again.",
+    );
+    expect(client.graphControlRun).not.toHaveBeenCalled();
+    expect(client.graphControlPause).not.toHaveBeenCalled();
+    expect(client.graphControlReset).not.toHaveBeenCalled();
+  });
+
   it("reports run failure after reset and retries from idle without another reset", async () => {
     const { client, service, graph } = setup("completed");
     client.graphControlRun.mockRejectedValueOnce("refused");

@@ -44,6 +44,19 @@ it("themes the board and keeps icon targets at least 24px", () => {
   expect(css).toMatch(/\.ops-board select, \.ops-board option\s*\{[^}]*--vscode-dropdown-background[^}]*--vscode-dropdown-foreground[^}]*--vscode-dropdown-border/);
 });
 
+it("FIX-38: awaiting_approval pill and approval panel use theme tokens", () => {
+  expect(css).toMatch(
+    /\.pill\.status-awaiting_approval\s*\{[^}]*--vscode-charts-orange[^}]*#e2a03f/,
+  );
+  expect(css).toMatch(
+    /\.graph-approval\s*\{[^}]*--canopy-border[^}]*--canopy-bg[^}]*--canopy-fg/,
+  );
+  expect(css).toMatch(
+    /\.graph-approval textarea\s*\{[^}]*--canopy-input-border[^}]*--canopy-input-bg[^}]*--canopy-input-fg/,
+  );
+  expect(css).not.toMatch(/\.graph-approval[^{]*\{[^}]*gray|grey|#ccc|#eee/i);
+});
+
 it("fills the Graph tab and sizes the DAG viewport without a 40vh cap", () => {
   expect(css).toMatch(
     /\.workspace-body\.graph-body\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*height:\s*100%;[^}]*min-height:\s*0;[^}]*overflow:\s*hidden/,

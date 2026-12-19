@@ -3,6 +3,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import type { Logger } from "../output/logger";
+import type { GraphPendingApproval } from "@shared/protocol";
 
 export interface CanopyProjectRecord {
   name: string;
@@ -84,6 +85,8 @@ export interface CanopyGraphDetail {
   queue?: { id?: string; name?: string } | null;
   /** Ordered specs from graph.get when present. */
   specs?: CanopyGraphSpecRef[];
+  /** Mapped 3.3 pending_approval. Missing, null, or invalid payloads stay undefined. */
+  pendingApproval?: GraphPendingApproval;
   nodes: CanopyGraphNodeRecord[];
   edges: CanopyGraphEdgeRecord[];
 }
@@ -520,6 +523,24 @@ export class CanopyClient {
     };
   }
 
+  async graphControlApprove(graphId: string, comment?: string): Promise<void> {
+    const trimmed = comment?.trim();
+    await this.callToolJson("graph_control", {
+      action: "approve",
+      graph_id: graphId,
+      ...(trimmed ? { comment: trimmed } : {}),
+    });
+  }
+
+  async graphControlReject(graphId: string, comment?: string): Promise<void> {
+    const trimmed = comment?.trim();
+    await this.callToolJson("graph_control", {
+      action: "reject",
+      graph_id: graphId,
+      ...(trimmed ? { comment: trimmed } : {}),
+    });
+  }
+
   async graphControlPause(graphId: string, interrupt?: boolean): Promise<void> {
     await this.callToolJson("graph_control", {
       action: "pause",
@@ -625,6 +646,7 @@ export class CanopyClient {
           current_node: (r.current_node as string | null | undefined) ?? null,
         };
       }).filter((s) => s.id),
+      pendingApproval: mapPendingApproval(raw.pending_approval),
       nodes: nodesRaw.map((row) => {
         const r = row as Record<string, unknown>;
         return {
@@ -975,6 +997,24 @@ export class CanopyClient {
 
     return { sessionId, body: message };
   }
+}
+
+function mapPendingApproval(value: unknown): GraphPendingApproval | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const row = value as Record<string, unknown>;
+  if (typeof row.node_name !== "string") {
+    return undefined;
+  }
+  const pending: GraphPendingApproval = { nodeName: row.node_name };
+  if (typeof row.prompt === "string") pending.prompt = row.prompt;
+  if (row.artifacts !== undefined) pending.artifacts = row.artifacts;
+  if (typeof row.run_id === "string") pending.runId = row.run_id;
+  if (typeof row.node_id === "string") pending.nodeId = row.node_id;
+  if (typeof row.spec_id === "string") pending.specId = row.spec_id;
+  if (typeof row.requested_at === "string") pending.requestedAt = row.requested_at;
+  return pending;
 }
 
 function mapGraphRoutes(value: unknown): CanopyGraphRouteRecord[] | undefined {

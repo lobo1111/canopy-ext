@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { processorBusy, type ExtToWebviewMessage, type GraphDagNode, type GraphTopology, type ProjectOverviewSpec, type ProjectOverviewGraph, type StepAttempt, type StepSnapshot } from "@shared/protocol";
+import { isAwaitingApprovalGraphStatus, processorBusy, type ExtToWebviewMessage, type GraphDagNode, type GraphPendingApproval, type GraphTopology, type ProjectOverviewSpec, type ProjectOverviewGraph, type StepAttempt, type StepSnapshot } from "@shared/protocol";
 import { postMessage } from "../../vscodeApi";
+import { Markdown } from "../Markdown";
 import { AttemptDetails } from "./AttemptDetails";
 import { DagCanvas } from "./DagCanvas";
 import { runProgress } from "./projectRun";
@@ -53,6 +54,35 @@ interface Props {
   onViewChange?: (view: GraphView) => void;
   onOpenSpec?: (id: string) => void;
   onReturn?: () => void;
+}
+
+export function GraphApprovalPanel({
+  pending, comment = "", busy = false, onComment, onDecide,
+}: {
+  pending: GraphPendingApproval;
+  comment?: string;
+  busy?: boolean;
+  onComment?: (value: string) => void;
+  onDecide?: (decision: "approve" | "reject") => void;
+}) {
+  const prompt = pending.prompt?.trim() ? pending.prompt : undefined;
+  return (
+    <section className="graph-approval" role="region" aria-labelledby="graph-approval-title" aria-busy={busy}>
+      <h4 id="graph-approval-title">Approval required</h4>
+      <p className="graph-approval-node">{pending.nodeName}</p>
+      {prompt ? <Markdown inert content={prompt} /> : null}
+      <label className="graph-approval-comment">Comment
+        <textarea value={comment} disabled={busy}
+          onChange={event => onComment?.(event.target.value)} />
+      </label>
+      <div className="graph-approval-actions">
+        <button type="button" className="btn" disabled={busy}
+          onClick={() => { if (!busy) onDecide?.("approve"); }}>Approve</button>
+        <button type="button" className="btn secondary" disabled={busy}
+          onClick={() => { if (!busy) onDecide?.("reject"); }}>Reject</button>
+      </div>
+    </section>
+  );
 }
 
 export function SelectedStepConfig({ node }: { node: GraphDagNode }) {
@@ -191,6 +221,14 @@ export function RunProgress({
   const origin = useRef<HTMLElement>();
   const focusDetail = useRef(false);
   const detailsId = useId();
+  const [approvalComment, setApprovalComment] = useState("");
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const approvalRequest = useRef<string>();
+  const approvalShown = useRef(false);
+  const parkKey = data?.pendingApproval
+    ? JSON.stringify([data.pendingApproval.runId, data.pendingApproval.nodeId, graphId])
+    : undefined;
+  const previousPark = useRef(parkKey);
   useEffect(() => {
     if (!focus) return;
     heading.current?.focus();
@@ -279,6 +317,31 @@ export function RunProgress({
     if (selection) watch.current?.select(selection.id);
   }, [selection]);
 
+  useEffect(() => {
+    if (previousPark.current !== parkKey) {
+      setApprovalComment("");
+      previousPark.current = parkKey;
+    }
+  }, [parkKey]);
+
+  useEffect(() => {
+    const receive = (event: MessageEvent<ExtToWebviewMessage>) => {
+      const message = event.data;
+      if (!message || message.type !== "graphApprovalResult" ||
+          message.projectHash !== projectHash || message.graphId !== graphId ||
+          message.requestId !== approvalRequest.current) return;
+      approvalRequest.current = undefined;
+      setApprovalBusy(false);
+      if (!message.error) {
+        setApprovalComment("");
+        watch.current?.refresh();
+        postMessage({ type: "refreshOverview", projectHash });
+      }
+    };
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, [projectHash, graphId]);
+
   function closeDetails() {
     setSelection(undefined);
     watch.current?.select();
@@ -328,8 +391,35 @@ export function RunProgress({
     else watch.current?.refresh();
   }
 
+  function decideApproval(decision: "approve" | "reject") {
+    if (!graph || approvalBusy || approvalRequest.current) return;
+    const requestId = crypto.randomUUID();
+    approvalRequest.current = requestId;
+    setApprovalBusy(true);
+    const trimmed = approvalComment.trim();
+    postMessage({
+      type: "graphApproval",
+      projectHash,
+      graphId: graph.id,
+      decision,
+      requestId,
+      ...(trimmed ? { comment: trimmed } : {}),
+    });
+  }
+
   const failure = unavailable || error;
   const spec = specs?.find(s => s.id === progress?.activeSpecId);
+  const showApproval = !!graph && isAwaitingApprovalGraphStatus(graph.status) &&
+    !!data?.pendingApproval && !unavailable && !!progress;
+  useEffect(() => {
+    if (approvalShown.current && !showApproval) {
+      const active = document.activeElement;
+      if (!active || active === document.body || active.closest?.(".graph-approval")) {
+        heading.current?.focus();
+      }
+    }
+    approvalShown.current = showApproval;
+  }, [showApproval]);
   const selectedNode = selection
     ? data?.topology.nodes.find(n => n.id === selection.node)
     : undefined;
@@ -380,6 +470,13 @@ export function RunProgress({
         {focus && !error && (paging ? <p role="status">Loading earlier attempts…</p>
           : (data.truncated || progress.needsOlder || progress.missingLinked || !progress.scoped.length) &&
             <p role="alert">Run unavailable or incomplete <button className="btn secondary" onClick={retry}>Retry</button></p>)}
+        {showApproval && data.pendingApproval ? <GraphApprovalPanel
+          pending={data.pendingApproval}
+          comment={approvalComment}
+          busy={approvalBusy}
+          onComment={setApprovalComment}
+          onDecide={decideApproval}
+        /> : null}
         <SelectedGraphViews
           view={selectedView}
           onViewChange={changeView}

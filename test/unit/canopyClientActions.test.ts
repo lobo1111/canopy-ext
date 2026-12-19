@@ -201,6 +201,80 @@ it("scopes knowledge deletion to the entry and project and propagates errors", a
   expect(call).toHaveBeenCalledTimes(2);
 });
 
+describe("CanopyClient.getGraph pending_approval and approval wrappers", () => {
+  function graphClient(payload: unknown) {
+    const client = new CanopyClient({} as ConstructorParameters<typeof CanopyClient>[0], 0);
+    const call = vi.fn().mockResolvedValue(payload);
+    Object.assign(client, { callToolJson: call });
+    return { client, call };
+  }
+
+  it("FIX-38: omitted or null pending_approval succeed and a 3.3 object is kept", async () => {
+    const { client: omitted } = graphClient({
+      id: "g-omit", name: "Feature to VSIX", status: "completed",
+      graph: { nodes: [], edges: [] },
+    });
+    expect((await omitted.getGraph("g-omit")).pendingApproval).toBeUndefined();
+
+    const { client: nulled } = graphClient({
+      id: "g-null", name: "Feature to VSIX", status: "completed",
+      pending_approval: null,
+      graph: { nodes: [], edges: [] },
+    });
+    expect((await nulled.getGraph("g-null")).pendingApproval).toBeUndefined();
+
+    const { client: parked } = graphClient({
+      id: "g-park", name: "Review", status: "awaiting_approval",
+      pending_approval: {
+        node_name: "Approve ship",
+        prompt: "Ship it",
+        artifacts: ["a"],
+        run_id: "r1",
+        node_id: "n1",
+        spec_id: "s1",
+        requested_at: "2026-12-19T00:00:00Z",
+      },
+      graph: { nodes: [], edges: [] },
+    });
+    expect((await parked.getGraph("g-park")).pendingApproval).toEqual({
+      nodeName: "Approve ship",
+      prompt: "Ship it",
+      artifacts: ["a"],
+      runId: "r1",
+      nodeId: "n1",
+      specId: "s1",
+      requestedAt: "2026-12-19T00:00:00Z",
+    });
+  });
+
+  it("FIX-38: non-object pending_approval or missing node_name stores undefined", async () => {
+    const { client: bad } = graphClient({
+      id: "g-bad", name: "Bad", status: "idle",
+      pending_approval: { prompt: "Ship it" },
+      graph: { nodes: [], edges: [] },
+    });
+    expect((await bad.getGraph("g-bad")).pendingApproval).toBeUndefined();
+  });
+
+  it("FIX-38: approve and reject wrappers post exact MCP args and omit blank comment", async () => {
+    const client = new CanopyClient({} as ConstructorParameters<typeof CanopyClient>[0], 0);
+    const call = vi.fn().mockResolvedValue({});
+    Object.assign(client, { callToolJson: call });
+    await client.graphControlApprove("g1");
+    await client.graphControlReject("g1");
+    await client.graphControlApprove("g1", "  ");
+    await client.graphControlApprove("g1", "LGTM");
+    await client.graphControlReject("g1", "nope");
+    expect(call.mock.calls).toEqual([
+      ["graph_control", { action: "approve", graph_id: "g1" }],
+      ["graph_control", { action: "reject", graph_id: "g1" }],
+      ["graph_control", { action: "approve", graph_id: "g1" }],
+      ["graph_control", { action: "approve", graph_id: "g1", comment: "LGTM" }],
+      ["graph_control", { action: "reject", graph_id: "g1", comment: "nope" }],
+    ]);
+  });
+});
+
 describe("CanopyClient.getGraph route wiring", () => {
   function graphClient(payload: unknown) {
     const client = new CanopyClient({} as ConstructorParameters<typeof CanopyClient>[0], 0);
