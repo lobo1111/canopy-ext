@@ -161,7 +161,54 @@ describe("ProjectOverviewService", () => {
     ]);
     expect(overview?.queues[0]?.name).toBe("creatio");
     expect(overview?.signals[0]?.title).toBe("Signal");
+    expect(overview?.signals[0]?.body).toBe("A durable project fact");
+    expect(client.getProjectContext).toHaveBeenCalledWith("aaa");
     expect(overview?.activity).toHaveLength(1);
+  });
+
+  it("maps light signal bodies from already-mapped knowledge excerpts", async () => {
+    const client = {
+      listAllSpecs: vi.fn(async () => []),
+      listGraphs: vi.fn(async () => []),
+      listQueues: vi.fn(async () => []),
+      getProjectContext: vi.fn(async () => ({
+        activity: [],
+        project_knowledge: [
+          {
+            id: "k1",
+            title: "Signal",
+            body: "Excerpt from 3.3 light context",
+          },
+        ],
+      })),
+    } as unknown as CanopyClient;
+
+    const projects = {
+      getProject: vi.fn(() => ({
+        name: "alpha",
+        path: "/tmp/alpha",
+        workdir_hash: "aaa",
+        counts: emptyLike(),
+      })),
+      getConnection: vi.fn(() => "connected"),
+      getConnectionError: vi.fn(() => undefined),
+      getDaemonStatus: vi.fn(() => ({
+        connected: true,
+        version: "3.2.3",
+        port: 7755,
+      })),
+      trackedProjects: vi.fn(() => [{
+        name: "alpha",
+        path: "/tmp/alpha",
+        workdir_hash: "aaa",
+      }]),
+    } as unknown as ProjectService;
+
+    const service = new ProjectOverviewService(client, projects, mockLogger());
+    const overview = await service.getOverview("aaa");
+
+    expect(client.getProjectContext).toHaveBeenCalledWith("aaa");
+    expect(overview?.signals[0]?.body).toBe("Excerpt from 3.3 light context");
   });
 
   it("degrades when intelligence fails but still returns specs", async () => {

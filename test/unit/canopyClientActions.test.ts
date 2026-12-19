@@ -53,12 +53,17 @@ describe("CanopyClient queue/graph_control wrappers", () => {
   });
 });
 
-it("identifies the extension on context requests and rejects missing knowledge", async () => {
+function mcpContextClient() {
   const client = new CanopyClient({} as ConstructorParameters<typeof CanopyClient>[0], 7755);
   Object.assign(client, { sessionId: "test", readToken: () => "test" });
   const reply = (data: unknown) => new Response("data: " + JSON.stringify({
     jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: JSON.stringify(data) }] },
   }));
+  return { client, reply };
+}
+
+it("identifies the extension on context requests and rejects missing knowledge", async () => {
+  const { client, reply } = mcpContextClient();
   const request = vi.fn()
     .mockResolvedValueOnce(reply({ project_knowledge: [{ id: "1", title: "Saved" }] }))
     .mockResolvedValueOnce(reply({}));
@@ -71,10 +76,70 @@ it("identifies the extension on context requests and rejects missing knowledge",
       name: "intelligence_get_context", arguments: { project_hash: "a1b2c3d4", scope: "full" },
     });
     expect(context.project_knowledge[0].title).toBe("Saved");
+    expect(context.project_knowledge[0].body).toBe("");
     await expect(client.getProjectContext("a1b2c3d4")).rejects.toThrow("Invalid project knowledge");
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+describe("getProjectContext light knowledge mapping", () => {
+  it("maps a 3.2 light node body", async () => {
+    const { client, reply } = mcpContextClient();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(reply({
+      project_knowledge: [{ id: "k1", title: "Signal", body: "A durable project fact" }],
+    })));
+    try {
+      const context = await client.getProjectContext("a1b2c3d4", "light");
+      expect(context.project_knowledge[0].body).toBe("A durable project fact");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("maps a 3.3 light node body_excerpt when body is missing", async () => {
+    const { client, reply } = mcpContextClient();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(reply({
+      project_knowledge: [{ id: "k1", title: "Signal", body_excerpt: "Excerpt from 3.3 light context" }],
+    })));
+    try {
+      const context = await client.getProjectContext("a1b2c3d4", "light");
+      expect(context.project_knowledge[0].body).toBe("Excerpt from 3.3 light context");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps a non-empty body when body_excerpt is also present", async () => {
+    const { client, reply } = mcpContextClient();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(reply({
+      project_knowledge: [{ id: "k1", title: "Signal", body: "Full body", body_excerpt: "Excerpt" }],
+    })));
+    try {
+      const context = await client.getProjectContext("a1b2c3d4", "light");
+      expect(context.project_knowledge[0].body).toBe("Full body");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("falls back to body_excerpt when body is an empty string", async () => {
+    const { client, reply } = mcpContextClient();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(reply({
+      project_knowledge: [{
+        id: "k1",
+        title: "Signal",
+        body: "",
+        body_excerpt: "Excerpt from 3.3 light context",
+      }],
+    })));
+    try {
+      const context = await client.getProjectContext("a1b2c3d4", "light");
+      expect(context.project_knowledge[0].body).toBe("Excerpt from 3.3 light context");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 it("reads ordered queue members, rejects malformed lists and sends spec_ids", async () => {

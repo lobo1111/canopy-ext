@@ -981,12 +981,22 @@ function mapSpec(row: unknown): CanopySpecRecord {
   };
 }
 
+function knowledgeBody(row: Record<string, unknown>): string {
+  if (typeof row.body === "string" && row.body.length > 0) {
+    return row.body;
+  }
+  if (typeof row.body_excerpt === "string" && row.body_excerpt.length > 0) {
+    return row.body_excerpt;
+  }
+  return "";
+}
+
 function mapKnowledge(row: unknown): CanopyKnowledgeRecord {
   const r = row as Record<string, unknown>;
   return {
     id: String(r.id ?? ""),
     title: String(r.title ?? ""),
-    body: String(r.body ?? ""),
+    body: knowledgeBody(r),
     kind: r.kind as string | undefined,
     project_hash: (r.project_hash as string | null | undefined) ?? null,
     via_project: (r.via_project as string | null | undefined) ?? null,
