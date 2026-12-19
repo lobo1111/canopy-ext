@@ -879,6 +879,11 @@ export function pendingStep(status: string) {
   return /^(pending|queued|waiting|scheduled|ready)$/i.test(status);
 }
 
+/** Live Graph/Queue highlight: running work, an open waiting join, or a blocked step. */
+export function liveStep(status: string) {
+  return runningStep(status) || /^waiting$/i.test(status) || status === "blocked";
+}
+
 export function currentAttempts(attempts: StepAttempt[], activeExecutionId?: string) {
   return activeExecutionId
     ? attempts.filter(a => a.execution_id === activeExecutionId)

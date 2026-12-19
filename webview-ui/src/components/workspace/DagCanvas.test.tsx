@@ -125,6 +125,48 @@ it("keeps unknown kinds selectable with the existing aria-label", () => {
   expect(html).toMatch(/aria-label="Mystery · unknown · Select step"/);
 });
 
+it("paints every currentNodeIds id and falls back to currentNodeId", () => {
+  const html = renderToStaticMarkup(
+    <DagCanvas topology={topology} currentNodeId="a" currentNodeIds={["a", "b"]} select={() => {}} />,
+  );
+  expect(html.match(/class="dag-current"/g)).toHaveLength(2);
+  expect(html.match(/aria-current="step"/g)).toHaveLength(2);
+  const one = renderToStaticMarkup(
+    <DagCanvas topology={topology} currentNodeId="a" select={() => {}} />,
+  );
+  expect(one.match(/class="dag-current"/g)).toHaveLength(1);
+  expect(one.match(/aria-current="step"/g)).toHaveLength(1);
+});
+
+it("marks a taken route edge and leaves the sibling untaken", () => {
+  const html = renderToStaticMarkup(
+    <DagCanvas
+      topology={{
+        ...topology,
+        nodeCount: 3,
+        edgeCount: 2,
+        nodes: [
+          { id: "router", label: "Choose", kind: "router" },
+          { id: "design", label: "Design", kind: "agent" },
+          { id: "skip", label: "Skip", kind: "agent" },
+        ],
+        edges: [
+          { id: "e-design", from: "router", to: "design", condition: "route", route: "design" },
+          { id: "e-skip", from: "router", to: "skip", condition: "route", route: "skip" },
+        ],
+      }}
+      takenRoutes={{ router: ["design"] }}
+      select={() => {}}
+    />,
+  );
+  const edges = [...html.matchAll(/<path d="[^"]+" class="(dag-edge[^"]*)"/g)].map(match => match[1]);
+  expect(edges).toHaveLength(2);
+  expect(edges.filter(cls => cls.split(/\s+/).includes("taken"))).toHaveLength(1);
+  expect(edges.filter(cls => !cls.split(/\s+/).includes("taken"))).toHaveLength(1);
+  expect(html).toContain(">design<");
+  expect(html).toContain(">skip<");
+});
+
 it("uses chart tokens for new kinds and foreground for route labels", () => {
   const css = readFileSync("webview-ui/src/styles/vscode.css", "utf8");
   expect(css).toContain(".dag-node-rect.kind-router");
@@ -138,6 +180,9 @@ it("uses chart tokens for new kinds and foreground for route labels", () => {
   expect(css).toMatch(/\.dag-node-rect\.kind-gate[\s\S]*--vscode-charts-red/);
   expect(css).toMatch(/\.dag-node-rect\.kind-deliver[\s\S]*--vscode-charts-foreground/);
   expect(css).toMatch(/\.dag-edge-label\s*\{[^}]*fill:\s*var\(--canopy-fg\)/);
+  expect(css).toMatch(/\.dag-edge\.taken\s*\{[^}]*--vscode-focusBorder/);
+  expect(css).toMatch(/\.dag-edge\.taken\s*\{[^}]*stroke-width:\s*2\.5/);
+  expect(css).toMatch(/@media \(forced-colors: active\)[\s\S]*\.dag-edge\.taken\s*\{[^}]*stroke:\s*Highlight/);
   expect(css).not.toContain(".run-progress .dag-viewport { max-height: 40vh; }");
   expect(css).not.toMatch(/\.dag-node-rect\.kind-(router|join|gate|approval|deliver|parallel)[^{]*\{[^}]*grey/);
 });

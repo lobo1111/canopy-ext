@@ -77,6 +77,7 @@ it("fills scoped attempts when busy and activeExecutionId is missing but activeS
   );
   expect(progress.summary).toBe("Feature to VSIX · running · Implement [1] · Active");
   expect(progress.currentNodeId).toBe("impl");
+  expect(progress.currentNodeIds).toEqual(["impl"]);
   expect(progress.statuses.get("start")).toBe("passed");
   expect(progress.statuses.get("impl")).toBe("running");
   expect(progress.statuses.get("pkg")).toBe("pending");
@@ -398,6 +399,46 @@ it("uses the spec from scoped attempts across active, idle and pinned runs", () 
   expect(runProgress(graph, snapshot, { executionId: "latest" }).activeSpecId).toBe("finished");
   expect(runProgress(graph, snapshot, { executionId: "", attemptIds: ["missing"] }).activeSpecId).toBeUndefined();
   expect(runProgress({ ...graph, status: "idle" }, { ...snapshot, attempts: [] }).hasScope).toBe(false);
+});
+
+it("collects concurrent live branches and a waiting join in topology order", () => {
+  const topology = {
+    ...data.topology,
+    nodeCount: 4,
+    nodes: [
+      { id: "router", label: "Router", kind: "router" as const },
+      { id: "design", label: "Design", kind: "agent" as const },
+      { id: "impl", label: "Implement", kind: "agent" as const },
+      { id: "join", label: "Join", kind: "join" as const },
+    ],
+  };
+  const progress = runProgress(
+    { ...graph, currentNode: "join" },
+    {
+      ...data,
+      topology,
+      activeExecutionId: undefined,
+      activeSpecId: "spec-b",
+      attempts: [
+        { id: "4", node_id: "join", node_name: "Join", status: "waiting", spec_id: "spec-b" },
+        { id: "3", node_id: "impl", node_name: "Implement", status: "running", spec_id: "spec-b" },
+        { id: "2", node_id: "design", node_name: "Design", status: "running", spec_id: "spec-b" },
+        { id: "1", node_id: "router", node_name: "Router", status: "passed", spec_id: "spec-b",
+          output: { routes: ["design", "implement"] } },
+      ],
+    },
+  );
+  expect(progress.currentNodeIds).toEqual(["design", "impl", "join"]);
+  expect(progress.currentNodeId).toBe("join");
+  expect(progress.summary).toBe("Build · running · Design · Implement · Join · Active");
+  expect(progress.takenRoutes.router).toEqual(["design", "implement"]);
+});
+
+it("keeps a 3.2 one-node live set and today's single-label summary", () => {
+  const progress = runProgress({ ...graph, currentNode: "n" }, data);
+  expect(progress.currentNodeIds).toEqual(["n"]);
+  expect(progress.currentNodeId).toBe("n");
+  expect(progress.summary).toBe("Build · running · Test · Active");
 });
 
 it("keeps a previous execution of the same spec out of a starting run", () => {

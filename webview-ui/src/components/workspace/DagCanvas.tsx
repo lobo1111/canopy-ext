@@ -37,15 +37,21 @@ function polylineMidpoint(points: Array<{ x: number; y: number }>): { x: number;
   return points[points.length - 1];
 }
 
-export function DagCanvas({ topology, statuses, currentNodeId, selectedNodeId, select }: {
+export function DagCanvas({
+  topology, statuses, currentNodeId, currentNodeIds, takenRoutes, selectedNodeId, select,
+}: {
   topology: GraphTopology;
   statuses?: ReadonlyMap<string, string>;
   currentNodeId?: string;
+  currentNodeIds?: readonly string[];
+  takenRoutes?: Readonly<Record<string, readonly string[]>>;
   selectedNodeId?: string;
   select: (id: string) => void;
 }) {
   const layout = useMemo(() => computeDAGLayout(topology.nodes, topology.edges), [topology]);
   const viewport = useRef<HTMLDivElement>(null);
+  const liveIds = currentNodeIds ?? (currentNodeId ? [currentNodeId] : []);
+  const live = new Set(liveIds);
   const currentNode = layout.nodes.find(n => n.id === currentNodeId);
   const x = currentNode?.x;
   const y = currentNode?.y;
@@ -76,15 +82,19 @@ export function DagCanvas({ topology, statuses, currentNodeId, selectedNodeId, s
             <path d="M0,0 L6,3 L0,6 Z" className="dag-arrow" />
           </marker>
         </defs>
-        {layout.edges.map((edge) => (
-          <path
-            key={edge.id}
-            d={pointsToPath(edge.points)}
-            className={`dag-edge ${edge.isBackEdge ? "back" : ""}`}
-            markerEnd="url(#dag-arrow)"
-            fill="none"
-          />
-        ))}
+        {layout.edges.map((edge) => {
+          const taken = typeof edge.route === "string" && edge.route.length > 0
+            && (takenRoutes?.[edge.from] ?? []).includes(edge.route);
+          return (
+            <path
+              key={edge.id}
+              d={pointsToPath(edge.points)}
+              className={["dag-edge", edge.isBackEdge ? "back" : "", taken ? "taken" : ""].filter(Boolean).join(" ")}
+              markerEnd="url(#dag-arrow)"
+              fill="none"
+            />
+          );
+        })}
         {layout.edges.map((edge) => {
           if (typeof edge.route !== "string" || edge.route.length === 0) {
             return null;
@@ -109,7 +119,7 @@ export function DagCanvas({ topology, statuses, currentNodeId, selectedNodeId, s
           const meta = topology?.nodes.find((n) => n.id === node.id);
           // Run-scoped maps never paint "unknown"; missing key → pending (filled upstream too).
           const status = (statuses ? statuses.get(node.id) ?? "pending" : meta?.lastStatus) ?? "unknown";
-          const current = node.id === currentNodeId;
+          const current = live.has(node.id);
           const selected = node.id === selectedNodeId;
           return (
             <g

@@ -6,6 +6,7 @@ import {
   isTerminalSpec,
   queueProcessor,
   processorBusy,
+  liveStep,
   type QueueRequest,
   PROJECT_HIDDEN_QUEUE_REASON,
 } from "@shared/protocol";
@@ -439,7 +440,8 @@ export class ProjectOverviewService {
       }
     }));
 
-    if (members?.find(member => !isTerminalSpec(member.status))?.status === "running") {
+    const runningMember = members?.find(member => !isTerminalSpec(member.status));
+    if (runningMember?.status === "running") {
       // The preferred processor is selected locally in the webview.
       await Promise.all(overviewGraphs.map(async graph => {
         const current = graph.currentNode?.trim();
@@ -452,6 +454,27 @@ export class ProjectOverviewService {
           const matches = byId ? [byId] : detail.nodes.filter(node => node.name.trim() === current);
           const name = matches.length === 1 ? matches[0].name.trim() : "";
           if (name && !detail.nodes.some(node => node.id === name)) graph.currentNodeName = name;
+          const specId = graph.currentSpec?.trim() || runningMember.id;
+          if (graph.status !== "running" || !specId) return;
+          try {
+            const page = await this.client.listGraphNodeRuns(graph.id, { specId, limit: 50 });
+            const latest = new Map<string, string>();
+            for (const run of page.runs) {
+              if (!latest.has(run.node_id)) latest.set(run.node_id, run.status);
+            }
+            const live = detail.nodes
+              .slice()
+              .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+              .filter(node => liveStep(latest.get(node.id) ?? ""));
+            if (live.length > 1) {
+              const names = live.map(node => node.name.trim()).filter(Boolean);
+              if (names.length > 1 && names.every(label => !detail.nodes.some(node => node.id === label))) {
+                graph.currentNodeName = names.join(" · ");
+              }
+            }
+          } catch (error) {
+            this.logger.debug("Queue live steps unavailable", String(error));
+          }
         } catch (error) {
           this.logger.debug("Queue step unavailable", String(error));
         }

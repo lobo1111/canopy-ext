@@ -105,6 +105,33 @@ export function AttemptDetails({ attempt, data, projectHash, graphId, generation
   </>;
 }
 
+function JoinSettleReadout({ output }: { output: unknown }) {
+  if (!output || typeof output !== "object" || Array.isArray(output)) return null;
+  const record = output as Record<string, unknown>;
+  if (record.kind !== "join" || !record.branches || typeof record.branches !== "object" || Array.isArray(record.branches)) {
+    return null;
+  }
+  const branches = record.branches as Record<string, unknown>;
+  const routes = Object.keys(branches);
+  if (routes.length === 0) return null;
+  const winner = typeof record.winner_route === "string" && record.winner_route.length > 0
+    ? record.winner_route
+    : undefined;
+  return <>
+    <ul className="join-branches">
+      {routes.map(route => {
+        const branch = branches[route];
+        const status = branch && typeof branch === "object" && !Array.isArray(branch)
+          ? (branch as { status?: unknown }).status
+          : undefined;
+        const text = typeof status === "string" && status.length > 0 ? `${route} · ${status}` : route;
+        return <li key={route}>{text}</li>;
+      })}
+    </ul>
+    {winner && <p>Winner · {winner}</p>}
+  </>;
+}
+
 export function AttemptOutput({ attempt, visible = true }: { attempt: StepAttempt; visible?: boolean }) {
   const pane = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -127,6 +154,7 @@ export function AttemptOutput({ attempt, visible = true }: { attempt: StepAttemp
       checked ? "No output returned" : "Checking final output…"
     )}
     {live && hasOutput && <small>Partial output</small>}
+    {hasOutput && <JoinSettleReadout output={output} />}
     {hasOutput && <StructuredPayload value={output} />}
     {result != null && (!hasOutput || JSON.stringify(result) !== JSON.stringify(output)) && <>
       <strong>Result</strong>

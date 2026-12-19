@@ -1,7 +1,9 @@
 import {
   effectiveGraphStatus,
+  liveStep,
   processorBusy,
   runningStep,
+  type GraphDagNode,
   type ProjectOverviewGraph,
   type StepAttempt,
   type StepSnapshot,
@@ -80,11 +82,39 @@ export function runProgress(
     started_at: a.started_at,
   }));
 
-  const current = (busy && override === undefined && graph.currentNode) || (busy || override !== undefined
+  const latestByNode = new Map<string, StepAttempt>();
+  for (const attempt of scoped) {
+    if (!latestByNode.has(attempt.node_id)) latestByNode.set(attempt.node_id, attempt);
+  }
+
+  const currentNodeIds: string[] = [];
+  if (busy || override !== undefined) {
+    for (const topologyNode of nodes) {
+      const state = statuses.get(topologyNode.id);
+      if (state && liveStep(state)) currentNodeIds.push(topologyNode.id);
+    }
+  }
+
+  const resolveNode = (current?: string) => {
+    if (!current) return undefined;
+    const matching = nodes.filter(n => n.label === current);
+    return nodes.find(n => n.id === current) ?? (matching.length === 1 ? matching[0] : undefined);
+  };
+  const daemonNode = resolveNode(graph.currentNode);
+  const daemonId = daemonNode?.id ?? (graph.currentNode && currentNodeIds.includes(graph.currentNode)
+    ? graph.currentNode
+    : undefined);
+  const fallbackCurrent = (busy && override === undefined && graph.currentNode) || (busy || override !== undefined
     ? [...statuses].find(([, state]) => runningStep(state) || state === "blocked")?.[0]
     : undefined);
-  const matching = nodes.filter(n => n.label === current);
-  const node = nodes.find(n => n.id === current) ?? (matching.length === 1 ? matching[0] : undefined);
+  const node = (daemonId && currentNodeIds.includes(daemonId) ? resolveNode(daemonId) : undefined)
+    ?? (currentNodeIds[0] ? resolveNode(currentNodeIds[0]) : undefined)
+    ?? resolveNode(fallbackCurrent);
+  const current = node?.id ? (node.label ?? node.id) : fallbackCurrent;
+  const liveLabels = currentNodeIds
+    .map(id => nodes.find(n => n.id === id)?.label)
+    .filter((value): value is string => !!value);
+  const currentLabel = liveLabels.length > 1 ? liveLabels.join(" · ") : (node?.label ?? current);
   const label = busy
     ? "Active"
     : !execution && attempts.length
@@ -93,8 +123,9 @@ export function runProgress(
         ? "Completed"
         : "Latest";
   const summary = override !== undefined
-    ? [graph.name, override ? "Pinned · " + override : "Execution unknown", node?.label].filter(Boolean).join(" · ")
-    : [graph.name, status, node?.label ?? current, label].filter(Boolean).join(" · ");
+    ? [graph.name, override ? "Pinned · " + override : "Execution unknown", currentLabel || node?.label].filter(Boolean).join(" · ")
+    : [graph.name, status, currentLabel, label].filter(Boolean).join(" · ");
+  const takenRoutes = takenRoutesFrom(nodes, latestByNode);
 
   const oldest = attempts.at(-1);
   const scopedIds = new Set(scoped.map(a => a.id));
@@ -109,7 +140,25 @@ export function runProgress(
       : incompleteDag && withinScope
   );
 
-  return { missingLinked, scoped, execution, statuses, summary, currentNodeId: node?.id, needsOlder, historyRows, activeSpecId, hasScope };
+  return { missingLinked, scoped, execution, statuses, summary, currentNodeId: node?.id, currentNodeIds, takenRoutes, needsOlder, historyRows, activeSpecId, hasScope };
+}
+
+function takenRoutesFrom(nodes: GraphDagNode[], latestByNode: Map<string, StepAttempt>) {
+  const taken: Record<string, string[]> = {};
+  for (const node of nodes) {
+    if (node.kind !== "router") continue;
+    const labels = takenRouteLabels(latestByNode.get(node.id)?.output);
+    if (labels.length) taken[node.id] = labels;
+  }
+  return taken;
+}
+
+function takenRouteLabels(output: unknown): string[] {
+  if (!output || typeof output !== "object" || Array.isArray(output)) return [];
+  const record = output as Record<string, unknown>;
+  if (typeof record.route === "string" && record.route.length > 0) return [record.route];
+  if (!Array.isArray(record.routes)) return [];
+  return record.routes.filter((route): route is string => typeof route === "string" && route.length > 0);
 }
 
 function filterScopedAttempts(

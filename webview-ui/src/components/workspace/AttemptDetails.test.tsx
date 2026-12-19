@@ -17,6 +17,18 @@ describe("output rendering", () => {
     expect(render({ result: { data: "<script>" } })).toContain("&lt;script&gt;");
   });
 
+  it("lists join branches before the structured payload", () => {
+    const html = render({
+      status: "pass",
+      output: { kind: "join", branches: { design: { status: "pass" }, implement: { status: "running" } } },
+    });
+    expect(html).toContain("design · pass");
+    expect(html).toContain("implement · running");
+    expect(html).toContain('<ul class="join-branches">');
+    expect(html.indexOf("design · pass")).toBeLessThan(html.indexOf("kind"));
+    expect(html).toContain("View raw JSON");
+  });
+
   it("renders reported Markdown once alongside structured fields", () => {
     const output = { reported_output: "# Done", count: 4 };
     const html = render({ output, result: output });

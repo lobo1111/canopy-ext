@@ -10,6 +10,8 @@ Graph draws the DAG top to bottom in a canvas that fills the Visualization tab, 
 
 Graph keeps daemon kinds `router`, `join`, `gate`, `approval`, and `deliver`. Route edges show the route label. A selected join shows policy fields. Ensemble joins stay `quorum`. This display works on Canopy 3.2 exclusive routers and on Canopy 3.3 structured joins.
 
+A parallel Router/Join run highlights every running or waiting branch plus the open join. Queue shows those names joined by ` · `. On Canopy 3.2 the live set stays one node.
+
 Conversation opens at the latest page. Scroll up to pause following, use **Load earlier** for history, and choose **Jump to latest** to resume. Recording status is separate from step status. A recording failure does not stop the graph.
 
 ## Local coverage

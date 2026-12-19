@@ -108,6 +108,8 @@ export interface SelectedGraphViewsProps {
   topology: GraphTopology;
   statuses: ReadonlyMap<string, string>;
   currentNodeId?: string;
+  currentNodeIds?: readonly string[];
+  takenRoutes?: Readonly<Record<string, readonly string[]>>;
   selectedNodeId?: string;
   historyRows: ReturnType<typeof runProgress>["historyRows"];
   activeSpecId?: string;
@@ -121,7 +123,7 @@ export interface SelectedGraphViewsProps {
 }
 
 export function SelectedGraphViews({
-  view, onViewChange, topology, statuses, currentNodeId, selectedNodeId,
+  view, onViewChange, topology, statuses, currentNodeId, currentNodeIds, takenRoutes, selectedNodeId,
   historyRows, activeSpecId, hasScope, historySelectedId, details, detailsId, detailsOn,
   select, selectHistory,
 }: SelectedGraphViewsProps) {
@@ -151,6 +153,7 @@ export function SelectedGraphViews({
       aria-labelledby="graph-view-visualization" hidden={!visualization}>
       <DagCanvas key={visualization ? "visualization" : "visualization-hidden"}
         topology={topology} statuses={statuses} currentNodeId={currentNodeId}
+        currentNodeIds={currentNodeIds} takenRoutes={takenRoutes}
         selectedNodeId={selectedNodeId} select={select} />
       {detailsOn === "visualization" ? details : null}
     </div>
@@ -383,6 +386,8 @@ export function RunProgress({
           topology={data.topology}
           statuses={progress.statuses}
           currentNodeId={progress.currentNodeId}
+          currentNodeIds={progress.currentNodeIds}
+          takenRoutes={progress.takenRoutes}
           selectedNodeId={selection?.node}
           historyRows={progress.historyRows}
           activeSpecId={progress.activeSpecId}

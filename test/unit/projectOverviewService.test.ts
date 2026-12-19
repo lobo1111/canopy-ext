@@ -490,6 +490,77 @@ it("resolves running queue steps without losing membership on detail failure", a
   expect(client.getGraph).not.toHaveBeenCalled();
 });
 
+it("joins concurrent live queue steps and falls back when node_runs fails", async () => {
+  const queue = { id: "q", name: "Primary" };
+  const joinId = "33333333-3333-4333-8333-333333333333";
+  const graph = {
+    id: "g", name: "Build", queue, current_node: joinId, current_spec: "spec-b", status: "running",
+  };
+  const members = [{ id: "spec-b", status: "running" }];
+  const detail = {
+    id: "g",
+    workdir: "/p",
+    nodes: [
+      { id: "router", name: "Router", position: 0 },
+      { id: "design", name: "Design", position: 1 },
+      { id: "impl", name: "Implement", position: 2 },
+      { id: joinId, name: "Join", position: 3 },
+    ],
+  };
+  const client = {
+    listAllSpecs: async () => [],
+    listGraphs: async () => [graph],
+    listQueues: async () => [queue],
+    listQueueMembers: async () => members,
+    getProjectContext: async () => ({ activity: [], project_knowledge: [] }),
+    getGraph: vi.fn().mockResolvedValue(detail),
+    listGraphNodeRuns: vi.fn().mockResolvedValue({
+      graph_id: "g",
+      total: 3,
+      runs: [
+        { node_id: joinId, status: "waiting" },
+        { node_id: "impl", status: "running" },
+        { node_id: "design", status: "running" },
+        { node_id: "router", status: "passed" },
+      ],
+    }),
+  };
+  const projects = {
+    getProject: () => ({ workdir_hash: "p", path: "/p" }),
+    getConnection: () => "connected", getDaemonStatus: vi.fn(),
+    trackedProjects: () => [{ workdir_hash: "p", path: "/p" }],
+  };
+  const service = new ProjectOverviewService(client as never, projects as never, mockLogger());
+  expect((await service.getOverview("p"))?.graphs[0].currentNodeName).toBe("Design · Implement · Join");
+  expect(client.listGraphNodeRuns).toHaveBeenCalledTimes(1);
+  expect(client.listGraphNodeRuns).toHaveBeenCalledWith("g", { specId: "spec-b", limit: 50 });
+  client.listGraphNodeRuns.mockRejectedValueOnce(new Error("node runs unavailable"));
+  expect((await service.getOverview("p"))?.graphs[0].currentNodeName).toBe("Join");
+});
+
+it("does not list node runs for a paused overview graph", async () => {
+  const queue = { id: "q", name: "Primary" };
+  const id = "22222222-2222-4222-8222-222222222222";
+  const graph = { id: "g", name: "Build", queue, current_node: id, current_spec: "s", status: "paused" };
+  const client = {
+    listAllSpecs: async () => [],
+    listGraphs: async () => [graph],
+    listQueues: async () => [queue],
+    listQueueMembers: async () => [{ id: "s", status: "running" }],
+    getProjectContext: async () => ({ activity: [], project_knowledge: [] }),
+    getGraph: vi.fn().mockResolvedValue({ id: "g", workdir: "/p", nodes: [{ id, name: "Implement" }] }),
+    listGraphNodeRuns: vi.fn(),
+  };
+  const projects = {
+    getProject: () => ({ workdir_hash: "p", path: "/p" }),
+    getConnection: () => "connected", getDaemonStatus: vi.fn(),
+    trackedProjects: () => [{ workdir_hash: "p", path: "/p" }],
+  };
+  const service = new ProjectOverviewService(client as never, projects as never, mockLogger());
+  expect((await service.getOverview("p"))?.graphs[0].currentNodeName).toBe("Implement");
+  expect(client.listGraphNodeRuns).not.toHaveBeenCalled();
+});
+
 describe("Dashboard project queues", () => {
   function fixture() {
     const canonical = { id: "19725fcf-72c5-4679-9c0a-7cd38531bc2f", name: "Original" };

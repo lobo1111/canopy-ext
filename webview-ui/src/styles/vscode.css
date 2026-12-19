@@ -1503,6 +1503,11 @@ select optgroup {
   opacity: 0.9;
 }
 
+.dag-edge.taken {
+  stroke: var(--vscode-focusBorder, var(--vscode-charts-blue, #3794ff));
+  stroke-width: 2.5;
+}
+
 .dag-arrow {
   fill: var(--vscode-charts-foreground, var(--canopy-description));
 }
@@ -1659,6 +1664,7 @@ select optgroup {
   overflow-anchor: none;
   background: var(--vscode-textCodeBlock-background);
 }
+.join-branches { margin: 0 0 8px; padding-inline-start: 1.2em; color: var(--canopy-fg); }
 .step-markdown p, .step-markdown li, .step-output > pre { white-space: pre-wrap; }
 
 .attempt-tabs { display: flex; margin-block: 4px; }
@@ -1899,6 +1905,7 @@ select optgroup {
 @media (forced-colors: active) {
   .dag-current { stroke: Highlight; }
   .dag-edge { stroke: CanvasText; opacity: 1; }
+  .dag-edge.taken { stroke: Highlight; stroke-width: 2.5; }
   .dag-arrow { fill: CanvasText; }
   .dag-node:focus-visible { outline-color: Highlight; }
   .dag-node-label { fill: CanvasText; }
