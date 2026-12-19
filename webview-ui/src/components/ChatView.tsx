@@ -229,7 +229,6 @@ export function ChatView({
     if (action === "newChat") createChat();
   };
 
-  const [modelDraft, setModelDraft] = useState(aiStatus?.selectedModel ?? "");
   const providerRef = useRef<HTMLSelectElement>(null);
   const modelFocused = useRef(false);
   const modelEnabled = Boolean(aiStatus?.modelTarget);
@@ -239,19 +238,28 @@ export function ChatView({
       providerRef.current?.focus();
     }
   }, [modelEnabled]);
-  const modelListId = "canopy-model-options";
-
-  useEffect(() => {
-    setModelDraft(aiStatus?.selectedModel ?? "");
-  }, [aiStatus?.selectedModel, aiStatus?.configuredProvider, aiStatus?.modelRevision]);
+  const selectedModel = aiStatus?.selectedModel ?? "";
+  const catalogModels = aiStatus?.models ?? [];
+  const showModelLoading =
+    modelEnabled &&
+    Boolean(aiStatus?.modelsLoading) &&
+    !selectedModel &&
+    catalogModels.length === 0;
+  const modelOptions = !modelEnabled
+    ? [{ id: "", label: "CLI default" }]
+    : showModelLoading
+      ? [{ id: "", label: "Loading…" }]
+      : catalogModels.length > 0
+        ? catalogModels
+        : [{ id: "", label: "Default" }];
+  const modelListErrorId = aiStatus?.modelsError ? "canopy-model-list-error" : undefined;
 
   const commitModel = (value: string) => {
-    const next = value.trim();
-    if (next === (aiStatus?.selectedModel ?? "")) {
+    if (value === selectedModel) {
       return;
     }
     if (modelEnabled && aiStatus?.modelRevision !== undefined) {
-      postMessage({ type: "setAiModel", model: next, revision: aiStatus.modelRevision });
+      postMessage({ type: "setAiModel", model: value, revision: aiStatus.modelRevision });
     }
   };
 
@@ -480,36 +488,25 @@ export function ChatView({
           </label>
           <label className="control model-control">
             <span>Model</span>
-            <input
-              className="model-input"
-              list={modelListId}
-              value={modelEnabled ? modelDraft : ""}
-              disabled={!modelEnabled || !aiEnabled || busy}
-              placeholder={!modelEnabled ? "CLI default" : aiStatus?.modelsLoading ? "Loading…" : "Default / type model"}
+            <select
               aria-label="AI model"
-              onChange={(e) => setModelDraft(e.target.value)}
+              aria-describedby={modelListErrorId}
+              value={modelEnabled ? selectedModel : ""}
+              disabled={!modelEnabled || !aiEnabled || busy}
+              onChange={(event) => commitModel(event.target.value)}
               onFocus={() => { modelFocused.current = true; }}
-              onBlur={event => {
-                if (event.currentTarget.disabled) return;
-                modelFocused.current = false;
-                commitModel(modelDraft);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  (e.target as HTMLInputElement).blur();
-                }
-              }}
-            />
-            <datalist id={modelListId}>
-              {(aiStatus?.models ?? [{ id: "", label: "Default" }]).map((model) => (
+              onBlur={() => { modelFocused.current = false; }}
+            >
+              {modelOptions.map((model) => (
                 <option
                   key={`${model.id || "default"}`}
                   value={model.id}
-                  label={model.label}
-                />
+                  disabled={showModelLoading}
+                >
+                  {model.label}
+                </option>
               ))}
-            </datalist>
+            </select>
           </label>
         </div>
       </div>
@@ -688,7 +685,9 @@ export function ChatView({
         </div>
       </form>
       {aiStatus?.modelsError ? (
-        <div className="chat-footnote">Model list: {aiStatus.modelsError}</div>
+        <div className="chat-footnote" id={modelListErrorId}>
+          Model list: {aiStatus.modelsError}
+        </div>
       ) : null}
     </div>
   );

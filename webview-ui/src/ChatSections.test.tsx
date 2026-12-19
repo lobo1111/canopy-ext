@@ -113,6 +113,142 @@ it("does not render draft .chat-error chrome; notifyUser posts host toast payloa
   );
 });
 
+it("renders Project Chat and General Chat Model as a catalog select without datalist", () => {
+  const aiStatus = {
+    enabled: true,
+    configuredProvider: "cursor" as const,
+    providers: [{ id: "cursor" as const, label: "Cursor", available: true }],
+    models: [
+      { id: "", label: "Default" },
+      { id: "composer-2.5", label: "Composer 2.5" },
+    ],
+    modelsLoading: false,
+    modelRevision: 1,
+    selectedModel: "",
+    modelTarget: "cursor",
+  };
+  for (const scope of [
+    { kind: "general" as const },
+    { kind: "context" as const, contextId: "a", label: "Alpha" },
+  ]) {
+    const html = renderToStaticMarkup(
+      <ChatView scope={scope} messages={[]} aiStatus={aiStatus} />,
+    );
+    expect(html).toContain("<select");
+    expect(html).toContain('aria-label="AI model"');
+    expect(html).toContain('value="composer-2.5"');
+    expect(html).toContain("Composer 2.5");
+    expect(html).not.toContain("datalist");
+    expect(html).not.toContain("canopy-model-options");
+    expect(html).not.toContain("Default / type model");
+    expect(html).not.toContain('class="model-input"');
+  }
+});
+
+it("keeps a saved custom model listed and disables Model for non-cursor/codex providers", () => {
+  const custom = renderToStaticMarkup(
+    <ChatView
+      scope={{ kind: "general" }}
+      messages={[]}
+      aiStatus={{
+        enabled: true,
+        configuredProvider: "cursor",
+        providers: [{ id: "cursor", label: "Cursor", available: true }],
+        models: [
+          { id: "", label: "Default" },
+          { id: "my-custom-id", label: "my-custom-id (custom)" },
+        ],
+        modelsLoading: false,
+        modelRevision: 2,
+        selectedModel: "my-custom-id",
+        modelTarget: "cursor",
+      }}
+    />,
+  );
+  expect(custom).toContain('value="my-custom-id"');
+  expect(custom).toContain("my-custom-id (custom)");
+
+  const cli = renderToStaticMarkup(
+    <ChatView
+      scope={{ kind: "general" }}
+      messages={[]}
+      aiStatus={{
+        enabled: true,
+        configuredProvider: "claude",
+        providers: [{ id: "claude", label: "Claude", available: true }],
+        models: [],
+        modelsLoading: false,
+        modelRevision: 0,
+        selectedModel: "",
+      }}
+    />,
+  );
+  expect(cli).toContain('aria-label="AI model"');
+  expect(cli).toContain("CLI default");
+  expect(cli).toMatch(/aria-label="AI model"[^>]*disabled|disabled[^>]*aria-label="AI model"/);
+});
+
+it("shows Loading only without a current selection and keeps the Model list footnote", () => {
+  const loading = renderToStaticMarkup(
+    <ChatView
+      scope={{ kind: "general" }}
+      messages={[]}
+      aiStatus={{
+        enabled: true,
+        configuredProvider: "cursor",
+        providers: [{ id: "cursor", label: "Cursor", available: true }],
+        models: [],
+        modelsLoading: true,
+        modelRevision: 1,
+        selectedModel: "",
+        modelTarget: "cursor",
+      }}
+    />,
+  );
+  expect(loading).toContain("Loading…");
+  expect(loading).not.toContain(">Default<");
+
+  const selectedWhileLoading = renderToStaticMarkup(
+    <ChatView
+      scope={{ kind: "general" }}
+      messages={[]}
+      aiStatus={{
+        enabled: true,
+        configuredProvider: "cursor",
+        providers: [{ id: "cursor", label: "Cursor", available: true }],
+        models: [{ id: "composer-2.5", label: "Composer 2.5" }],
+        modelsLoading: true,
+        modelRevision: 1,
+        selectedModel: "composer-2.5",
+        modelTarget: "cursor",
+      }}
+    />,
+  );
+  expect(selectedWhileLoading).toContain('value="composer-2.5"');
+  expect(selectedWhileLoading).not.toContain("Loading…");
+
+  const error = renderToStaticMarkup(
+    <ChatView
+      scope={{ kind: "general" }}
+      messages={[]}
+      aiStatus={{
+        enabled: true,
+        configuredProvider: "cursor",
+        providers: [{ id: "cursor", label: "Cursor", available: true }],
+        models: [{ id: "", label: "Default" }],
+        modelsLoading: false,
+        modelsError: "cursor-agent models failed",
+        modelRevision: 1,
+        selectedModel: "",
+        modelTarget: "cursor",
+      }}
+    />,
+  );
+  expect(error).toContain("Model list: cursor-agent models failed");
+  expect(error).toContain('id="canopy-model-list-error"');
+  expect(error).toContain('aria-describedby="canopy-model-list-error"');
+});
+
 it("does not render sticky #ai-provider-notice header strip (FIX-32)", () => {
   const withNotice = renderToStaticMarkup(
     <ChatView

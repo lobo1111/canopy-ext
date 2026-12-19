@@ -430,22 +430,17 @@ select optgroup {
   color: inherit;
 }
 
-.chat-controls select,
-.chat-controls .model-input {
+.chat-controls select {
   padding: 3px 8px;
   border: 1px solid var(--vscode-dropdown-border, var(--canopy-input-border));
   border-radius: var(--canopy-radius);
   background: var(--vscode-dropdown-background, var(--canopy-input-bg));
   color: var(--vscode-dropdown-foreground, var(--canopy-input-fg));
   color-scheme: dark light;
-}
-
-.chat-controls select {
   max-width: 100px;
 }
 
-.chat-controls select:focus,
-.chat-controls .model-input:focus {
+.chat-controls select:focus {
   outline: 1px solid var(--vscode-focusBorder, var(--canopy-button-bg));
   outline-offset: -1px;
 }
@@ -455,14 +450,13 @@ select optgroup {
   flex: 1 1 auto;
 }
 
-.chat-controls .model-input {
+.chat-controls .model-control select {
   flex: 1;
   min-width: 72px;
   max-width: 160px;
   width: 100%;
 }
 
-.chat-controls .model-input:disabled,
 .chat-controls select:disabled {
   opacity: 0.65;
 }

@@ -32,6 +32,16 @@ it.each([".chat-controls select", ".ops-board select"])(
   },
 );
 
+it("widens the Model select and drops leftover model-input chrome", () => {
+  expect(declarations(".chat-controls .model-control select")).toMatchObject({
+    flex: "1",
+    "min-width": "72px",
+    "max-width": "160px",
+    width: "100%",
+  });
+  expect(css.toString()).not.toContain(".model-input");
+});
+
 it("keeps graph tabs themed in one scrolling row", () => {
   expect(declarations(".graph-tabs")).toMatchObject({
     display: "flex", "flex-wrap": "nowrap", "overflow-x": "auto",
