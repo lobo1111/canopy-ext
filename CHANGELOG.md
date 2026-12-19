@@ -1,3 +1,11 @@
+## v0.4.1
+
+- fix(agents): AGENTS.md requires a release order spec (#107) (a1dcd97)
+- fix(chat): Chat model selection does not apply in Project or General Chat (#105) (da24c73)
+- fix(queues): Same-named queues are unique per project (#103) (4ecf9d3)
+- docs(agents): AGENTS.md accepts conventional-commit version proposals (#101) (5b51636)
+- fix(chat): AI provider failures use VS Code notify, not chat header strip (#99) (14416fa)
+
 ## v0.4.0
 
 - feat(notify): Notify when a queue item goes Working, Blocked, or Done (#95) (648e7ff)
