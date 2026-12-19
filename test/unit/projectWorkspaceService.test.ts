@@ -288,9 +288,13 @@ describe("ProjectWorkspaceService", () => {
         path: "/tmp/p",
         name: "p",
       })),
+      trackedProjects: vi.fn(() => [{ workdir_hash: "h1", path: "/tmp/p" }]),
     } as unknown as ProjectService;
 
-    const service = new ProjectWorkspaceService(client, projects, mockLogger(), { getOverview: vi.fn() } as never);
+    const service = new ProjectWorkspaceService(client, projects, mockLogger(), {
+      getOverview: vi.fn(),
+      queuePrefs: () => ({ optedIn: [], hidden: [] }),
+    } as never);
     const detail = await service.getSpecDetail("h1", "s1");
     expect(detail?.code).toBe("FEAT-1");
     expect(detail?.sections).toHaveLength(2);

@@ -14,6 +14,10 @@ import {
   type LifecycleSnapshot,
   type ProjectLifecyclePrior,
 } from "./itemLifecycleNotify";
+import {
+  pairGraphQueue,
+  type QueueClaimContext,
+} from "./projectQueueIdentity";
 
 export interface LifecycleNotifierProject {
   workdir_hash: string;
@@ -147,18 +151,29 @@ export class ItemLifecycleNotifier implements DisposableLike {
   private async fetchSnapshot(
     project: LifecycleNotifierProject,
   ): Promise<LifecycleSnapshot> {
-    const [graphs, queues, allSpecs] = await Promise.all([
+    const [graphs, queues, allSpecs, allGraphs] = await Promise.all([
       this.deps.client.listGraphs(project.path),
       this.deps.client.listQueues(),
       this.deps.client.listAllSpecs(),
+      this.deps.client.listGraphs(),
     ]);
 
     const prefs = this.deps.getQueuePrefs(project.workdir_hash);
+    const claimContext: QueueClaimContext = {
+      projectHash: project.workdir_hash,
+      projectPath: project.path,
+      queues,
+      allGraphs,
+      scopedGraphIds: new Set(graphs.map(g => g.id).filter(Boolean)),
+      tracked: this.deps.projects.trackedProjects(),
+      optedInFor: (hash) => this.deps.getQueuePrefs(hash).optedIn,
+    };
     const { lifecycleGraphs, visibleQueueIds } = resolveVisibleQueues(
       graphs,
       queues,
       prefs,
       project.path,
+      claimContext,
     );
 
     const projectGraphIds = new Set(
@@ -217,13 +232,14 @@ export function messageFor(edge: LifecycleEdge): string {
 
 /**
  * Graph↔queue bindings + optedIn − hidden (same visibility as overview).
- * Prefer unique same-named queue over a mismatched daemon bind (FEAT-62).
+ * Prefer unique exclusive same-named queue over a mismatched or shared bind.
  */
 export function resolveVisibleQueues(
   graphs: readonly CanopyGraphRecord[],
   queues: readonly CanopyQueueRecord[],
   prefs: { optedIn: readonly string[]; hidden: readonly string[] },
   projectPath: string,
+  claimContext: QueueClaimContext,
 ): { lifecycleGraphs: LifecycleGraph[]; visibleQueueIds: Set<string> } {
   const lifecycleGraphs: LifecycleGraph[] = graphs
     .filter((g) => g.id && !g.archived)
@@ -239,17 +255,17 @@ export function resolveVisibleQueues(
 
   const bindings = new Map<string, string>();
   for (const graph of lifecycleGraphs) {
-    const sameNamed = queues.filter((q) => q.name === graph.name);
-    if (sameNamed.length === 1 && sameNamed[0].id) {
-      graph.queueId = sameNamed[0].id;
-      bindings.set(sameNamed[0].id, graph.name);
+    const paired = pairGraphQueue(claimContext, {
+      name: graph.name,
+      queueId: graph.queueId ?? undefined,
+      queueName: graphs.find(g => g.id === graph.id)?.queue?.name,
+    });
+    if (!paired.queueId) {
+      graph.queueId = undefined;
       continue;
     }
-    if (!graph.queueId) continue;
-    const match = queues.find((q) => q.id === graph.queueId);
-    if (match?.id) {
-      bindings.set(match.id, graph.name);
-    }
+    graph.queueId = paired.queueId;
+    bindings.set(paired.queueId, graph.name);
   }
 
   const visible = new Set<string>([...bindings.keys(), ...prefs.optedIn]);

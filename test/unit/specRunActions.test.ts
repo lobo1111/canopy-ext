@@ -93,6 +93,10 @@ describe("runOrQueueSpec", () => {
         path: "/tmp/workspace",
         name: "canopy-ext",
       })),
+      trackedProjects: vi.fn(() => [{
+        workdir_hash: "hash",
+        path: "/tmp/workspace",
+      }]),
     } as unknown as ProjectService;
     const overview = {
       getOverview: vi.fn().mockResolvedValue({
@@ -102,6 +106,7 @@ describe("runOrQueueSpec", () => {
         ],
         hiddenQueues: [],
       }),
+      queuePrefs: vi.fn(() => ({ optedIn: ["q1", "q2"], hidden: [] })),
       resolveOrCreateSameNamedQueue: vi.fn(async (_hash: string, graph: { id: string; name: string }) => {
         if (graph.id === "g2") return { queueId: "q2" };
         if (overrides?.queueId === null) return { queueId: "created" };

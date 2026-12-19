@@ -135,6 +135,11 @@ describe("ProjectOverviewService", () => {
         version: "3.2.3",
         port: 7755,
       })),
+      trackedProjects: vi.fn(() => [{
+        name: "alpha",
+        path: "/tmp/alpha",
+        workdir_hash: "aaa",
+      }]),
     } as unknown as ProjectService;
 
     const service = new ProjectOverviewService(client, projects, mockLogger());
@@ -187,6 +192,11 @@ describe("ProjectOverviewService", () => {
       getConnection: vi.fn(() => "connected"),
       getConnectionError: vi.fn(() => undefined),
       getDaemonStatus: vi.fn(() => ({ connected: true, version: "3.2.3", port: 7755 })),
+      trackedProjects: vi.fn(() => [{
+        name: "alpha",
+        path: "/tmp/alpha",
+        workdir_hash: "aaa",
+      }]),
     } as unknown as ProjectService;
 
     const service = new ProjectOverviewService(client, projects, mockLogger());
@@ -218,6 +228,7 @@ it("resolves by ID then unique name, distinguishes inferred bindings and isolate
   const projects = {
     getProject: () => ({ workdir_hash: "p", path: "/p" }),
     getConnection: () => "connected", getDaemonStatus: vi.fn(),
+    trackedProjects: () => [{ workdir_hash: "p", path: "/p" }],
   };
   const service = new ProjectOverviewService(client as never, projects as never, mockLogger());
   const snapshot = await service.getOverview("p");
@@ -401,6 +412,7 @@ it("resolves running queue steps without losing membership on detail failure", a
   const projects = {
     getProject: () => ({ workdir_hash: "p", path: "/p" }),
     getConnection: () => "connected", getDaemonStatus: vi.fn(),
+    trackedProjects: () => [{ workdir_hash: "p", path: "/p" }],
   };
   const service = new ProjectOverviewService(client as never, projects as never, mockLogger());
   const read = () => service.getOverview("p");
@@ -452,6 +464,10 @@ describe("Dashboard project queues", () => {
       refreshAfterWrite: vi.fn().mockResolvedValue(undefined),
       getProject: (hash: string) => ({ workdir_hash: hash, path: "/p" }),
       getConnection: vi.fn().mockReturnValue("connected"), getDaemonStatus: vi.fn(), getConnectionError: vi.fn(),
+      trackedProjects: () => [
+        { workdir_hash: "p", path: "/p" },
+        { workdir_hash: "66a74fbd", path: "/p" },
+      ],
     };
     const data = new Map<string, unknown>();
     const state = { get: data.get.bind(data), update: async (key: string, value: unknown) => data.set(key, value) };
@@ -633,11 +649,12 @@ describe("Dashboard project queues", () => {
   });
 
   it("prefers a unique same-named queue over a mismatched daemon bind for Start pairing", async () => {
-    const { client, read, queues } = fixture();
+    const { client, read, queues, data } = fixture();
     client.listGraphs.mockResolvedValue([
-      { id: "g", name: "Feature to VSIX", status: "idle", queue: { id: "a", name: "Alpha" } },
+      { id: "g", name: "Feature to VSIX", status: "idle", queue: { id: "a", name: "Alpha" }, workdir: "/p" },
     ]);
     queues.push({ id: "named", name: "Feature to VSIX" });
+    data.set("ops.queues.p", { optedIn: ["named"], hidden: [] });
     const snapshot = await read();
     expect(snapshot?.graphs[0]).toMatchObject({
       queueId: "named",
@@ -654,6 +671,7 @@ describe("resolveOrCreateSameNamedQueue", () => {
     const queues = [{ id: "a", name: "Alpha" }];
     const client = {
       listQueues: vi.fn(async () => [...queues]),
+      listGraphs: vi.fn(async () => []),
       createQueue: vi.fn(async (name: string) => {
         const id = "new";
         queues.push({ id, name });
@@ -666,6 +684,7 @@ describe("resolveOrCreateSameNamedQueue", () => {
       refreshAfterWrite: vi.fn().mockResolvedValue(undefined),
       getDaemonStatus: vi.fn(),
       getConnectionError: vi.fn(),
+      trackedProjects: () => [{ workdir_hash: "p", path: "/p" }],
     };
     const data = new Map<string, unknown>();
     const state = { get: data.get.bind(data), update: async (key: string, value: unknown) => data.set(key, value) };
@@ -688,31 +707,187 @@ describe("resolveOrCreateSameNamedQueue", () => {
   it("refuses duplicate names and hidden destinations without unhiding", async () => {
     const { service, client, data, queues } = fixture();
     queues.push({ id: "dup1", name: "Build" }, { id: "dup2", name: "Build" });
+    data.set("ops.queues.p", { optedIn: ["dup1", "dup2"], hidden: [] });
     await expect(service.resolveOrCreateSameNamedQueue("p", { id: "g", name: "Build" }))
       .rejects.toThrow(/Multiple queues named "Build"/);
     expect(client.createQueue).not.toHaveBeenCalled();
 
     queues.length = 0;
     queues.push({ id: "hidden", name: "Build" });
-    data.set("ops.queues.p", { optedIn: [], hidden: ["hidden"] });
+    data.set("ops.queues.p", { optedIn: ["hidden"], hidden: ["hidden"] });
     await expect(service.resolveOrCreateSameNamedQueue("p", { id: "g", name: "Build" }))
       .rejects.toThrow("Queue hidden from this project");
-    expect(data.get("ops.queues.p")).toEqual({ optedIn: [], hidden: ["hidden"] });
+    expect(data.get("ops.queues.p")).toEqual({ optedIn: ["hidden"], hidden: ["hidden"] });
     expect(client.createQueue).not.toHaveBeenCalled();
   });
 
   it("never creates during overview refresh", async () => {
-    const { client, projects, data } = fixture();
+    const { client, projects, data, queues } = fixture();
+    queues.push({ id: "foreign", name: "Build" });
+    data.set("ops.queues.other", { optedIn: ["foreign"], hidden: [] });
+    const tracked = [
+      { workdir_hash: "p", path: "/p" },
+      { workdir_hash: "other", path: "/other" },
+    ];
     const full = {
       ...client,
       listAllSpecs: vi.fn().mockResolvedValue([]),
-      listGraphs: vi.fn().mockResolvedValue([{ id: "g", name: "Build", status: "idle" }]),
+      listGraphs: vi.fn().mockResolvedValue([{ id: "g", name: "Build", status: "idle", workdir: "/p" }]),
       getProjectContext: vi.fn().mockResolvedValue({ activity: [], project_knowledge: [] }),
       listQueueMembers: vi.fn().mockResolvedValue([]),
     };
+    const scopedProjects = {
+      ...projects,
+      getProject: (hash: string) => tracked.find(project => project.workdir_hash === hash),
+      trackedProjects: () => tracked,
+    };
     const state = { get: data.get.bind(data), update: async (key: string, value: unknown) => data.set(key, value) };
-    const service = new ProjectOverviewService(full as never, projects as never, mockLogger(), state as never);
+    const service = new ProjectOverviewService(full as never, scopedProjects as never, mockLogger(), state as never);
     await service.getOverview("p");
     expect(full.createQueue).not.toHaveBeenCalled();
+  });
+
+  it("creates a second Feature to VSIX queue for project B when A already owns shared", async () => {
+    const queues = [{ id: "shared", name: "Feature to VSIX" }];
+    const tracked = [
+      { workdir_hash: "a", path: "/a" },
+      { workdir_hash: "b", path: "/b" },
+    ];
+    const client = {
+      listQueues: vi.fn(async () => [...queues]),
+      listGraphs: vi.fn(async () => []),
+      createQueue: vi.fn(async (name: string) => {
+        const id = "created-b";
+        queues.push({ id, name });
+        return id;
+      }),
+    };
+    const projects = {
+      getProject: (hash: string) => tracked.find(project => project.workdir_hash === hash),
+      getConnection: vi.fn().mockReturnValue("connected"),
+      trackedProjects: () => tracked,
+    };
+    const data = new Map<string, unknown>([
+      ["ops.queues.a", { optedIn: ["shared"], hidden: [] }],
+    ]);
+    const state = { get: data.get.bind(data), update: async (key: string, value: unknown) => data.set(key, value) };
+    const service = new ProjectOverviewService(client as never, projects as never, mockLogger(), state as never);
+    const resolved = await service.resolveOrCreateSameNamedQueue("b", { id: "gb", name: "Feature to VSIX" });
+    expect(resolved.queueId).toBe("created-b");
+    expect(resolved.queueId).not.toBe("shared");
+    expect(client.createQueue).toHaveBeenCalledWith("Feature to VSIX");
+    expect(data.get("ops.queues.b")).toEqual({ selected: "created-b", optedIn: ["created-b"], hidden: [] });
+    expect(data.get("ops.queues.a")).toEqual({ optedIn: ["shared"], hidden: [] });
+  });
+
+  it("pairs overview for project B to B's exclusive Feature to VSIX queue without error", async () => {
+    const queues = [
+      { id: "queue-a", name: "Feature to VSIX" },
+      { id: "queue-b", name: "Feature to VSIX" },
+    ];
+    const tracked = [
+      { workdir_hash: "a", path: "/a" },
+      { workdir_hash: "b", path: "/b" },
+    ];
+    const graphs = [
+      { id: "ga", name: "Feature to VSIX", status: "idle", workdir: "/a", queue: { id: "queue-a", name: "Feature to VSIX" } },
+      { id: "gb", name: "Feature to VSIX", status: "idle", workdir: "/b", queue: { id: "queue-b", name: "Feature to VSIX" } },
+    ];
+    const client = {
+      listAllSpecs: vi.fn().mockResolvedValue([]),
+      listGraphs: vi.fn(async (workdir?: string) =>
+        workdir ? graphs.filter(graph => graph.workdir === workdir) : graphs),
+      listQueues: vi.fn(async () => queues),
+      listQueueMembers: vi.fn().mockResolvedValue([]),
+      createQueue: vi.fn(),
+      getProjectContext: vi.fn().mockResolvedValue({ activity: [], project_knowledge: [] }),
+    };
+    const projects = {
+      getProject: (hash: string) => tracked.find(project => project.workdir_hash === hash),
+      getConnection: () => "connected",
+      getDaemonStatus: vi.fn(),
+      trackedProjects: () => tracked,
+    };
+    const service = new ProjectOverviewService(client as never, projects as never, mockLogger());
+    const snapshot = await service.getOverview("b");
+    expect(snapshot?.queueError).toBeUndefined();
+    expect(snapshot?.graphs).toHaveLength(1);
+    expect(snapshot?.graphs[0]).toMatchObject({ id: "gb", queueId: "queue-b", queueName: "Feature to VSIX" });
+    expect(snapshot?.queues.map(queue => queue.id)).toEqual(["queue-b"]);
+    expect(client.createQueue).not.toHaveBeenCalled();
+  });
+
+  it("creates a new queue when B's opted-in bind is also bound to A's same-named graph", async () => {
+    const queues = [{ id: "shared", name: "Feature to VSIX" }];
+    const tracked = [
+      { workdir_hash: "a", path: "/a" },
+      { workdir_hash: "b", path: "/b" },
+    ];
+    const graphs = [
+      { id: "ga", name: "Feature to VSIX", status: "idle", workdir: "/a", queue: { id: "shared", name: "Feature to VSIX" } },
+      { id: "gb", name: "Feature to VSIX", status: "idle", workdir: "/b", queue: { id: "shared", name: "Feature to VSIX" } },
+    ];
+    const client = {
+      listQueues: vi.fn(async () => [...queues]),
+      listGraphs: vi.fn(async (workdir?: string) =>
+        workdir ? graphs.filter(graph => graph.workdir === workdir) : graphs),
+      createQueue: vi.fn(async (name: string) => {
+        const id = "created-b";
+        queues.push({ id, name });
+        return id;
+      }),
+    };
+    const projects = {
+      getProject: (hash: string) => tracked.find(project => project.workdir_hash === hash),
+      getConnection: vi.fn().mockReturnValue("connected"),
+      trackedProjects: () => tracked,
+    };
+    const data = new Map<string, unknown>([
+      ["ops.queues.b", { optedIn: ["shared"], hidden: [] }],
+    ]);
+    const state = { get: data.get.bind(data), update: async (key: string, value: unknown) => data.set(key, value) };
+    const service = new ProjectOverviewService(client as never, projects as never, mockLogger(), state as never);
+    const resolved = await service.resolveOrCreateSameNamedQueue("b", { id: "gb", name: "Feature to VSIX" });
+    expect(resolved.queueId).toBe("created-b");
+    expect(resolved.queueId).not.toBe("shared");
+    expect(client.createQueue).toHaveBeenCalledWith("Feature to VSIX");
+  });
+
+  it("leaves a shared Feature to VSIX bind unpaired on overview", async () => {
+    const queues = [{ id: "shared", name: "Feature to VSIX" }];
+    const tracked = [
+      { workdir_hash: "a", path: "/a" },
+      { workdir_hash: "b", path: "/b" },
+    ];
+    const graphs = [
+      { id: "ga", name: "Feature to VSIX", status: "idle", workdir: "/a", queue: { id: "shared", name: "Feature to VSIX" } },
+      { id: "gb", name: "Feature to VSIX", status: "idle", workdir: "/b", queue: { id: "shared", name: "Feature to VSIX" } },
+    ];
+    const client = {
+      listAllSpecs: vi.fn().mockResolvedValue([]),
+      listGraphs: vi.fn(async (workdir?: string) =>
+        workdir ? graphs.filter(graph => graph.workdir === workdir) : graphs),
+      listQueues: vi.fn(async () => queues),
+      listQueueMembers: vi.fn().mockResolvedValue([]),
+      createQueue: vi.fn(),
+      getProjectContext: vi.fn().mockResolvedValue({ activity: [], project_knowledge: [] }),
+    };
+    const projects = {
+      getProject: (hash: string) => tracked.find(project => project.workdir_hash === hash),
+      getConnection: () => "connected",
+      getDaemonStatus: vi.fn(),
+      trackedProjects: () => tracked,
+    };
+    const data = new Map<string, unknown>([
+      ["ops.queues.b", { optedIn: ["shared"], hidden: [] }],
+    ]);
+    const state = { get: data.get.bind(data), update: async (key: string, value: unknown) => data.set(key, value) };
+    const service = new ProjectOverviewService(client as never, projects as never, mockLogger(), state as never);
+    const snapshot = await service.getOverview("b");
+    expect(snapshot?.queueError).toBeUndefined();
+    expect(snapshot?.graphs[0]?.queueId).toBeUndefined();
+    expect(snapshot?.graphs[0]?.queueName).toBeUndefined();
+    expect(snapshot?.queues.map(queue => queue.id)).toEqual(["shared"]);
+    expect(client.createQueue).not.toHaveBeenCalled();
   });
 });

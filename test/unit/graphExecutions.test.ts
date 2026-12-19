@@ -143,9 +143,31 @@ describe("isBusyGraphStatus / toSpecRunGraphOption", () => {
       name: "Feature to VSIX",
       status: "idle",
       queue: { id: "old", name: "canopy-ext FEAT-42" },
-    }, [{ id: "fresh", name: "Feature to VSIX" }, { id: "old", name: "canopy-ext FEAT-42" }]);
+    }, { exclusiveQueues: [{ id: "fresh", name: "Feature to VSIX" }] });
     expect(option.queueId).toBe("fresh");
     expect(option.queueName).toBe("Feature to VSIX");
+  });
+
+  it("does not select a globally unique foreign queue named like the graph", () => {
+    const option = toSpecRunGraphOption({
+      id: "g1",
+      name: "Feature to VSIX",
+      status: "idle",
+      queue: null,
+    }, { exclusiveQueues: [] });
+    expect(option.queueId).toBeUndefined();
+    expect(option.queueName).toBeUndefined();
+  });
+
+  it("clears a shared daemon bind that another project already claims", () => {
+    const option = toSpecRunGraphOption({
+      id: "g1",
+      name: "Feature to VSIX",
+      status: "idle",
+      queue: { id: "shared", name: "Feature to VSIX" },
+    }, { exclusiveQueues: [], daemonBindClaimed: true });
+    expect(option.queueId).toBeUndefined();
+    expect(option.queueName).toBeUndefined();
   });
 
   it("treats blocked graphs as busy", () => {

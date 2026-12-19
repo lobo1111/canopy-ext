@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CanopyGraphRecord } from "../../src/services/canopyClient";
-import { ItemLifecycleNotifier } from "../../src/services/itemLifecycleNotifier";
+import {
+  ItemLifecycleNotifier,
+  resolveVisibleQueues,
+} from "../../src/services/itemLifecycleNotifier";
 
 function graph(
   partial: Partial<CanopyGraphRecord> & Pick<CanopyGraphRecord, "id">,
@@ -271,5 +274,48 @@ describe("ItemLifecycleNotifier", () => {
     await connected.notifier.pollOnce();
     expect(connected.listGraphs).toHaveBeenCalled();
     connected.notifier.dispose();
+  });
+});
+
+describe("resolveVisibleQueues", () => {
+  it("does not add a foreign same-named queue to this project's visible set by name alone", () => {
+    const graphs = [
+      graph({
+        id: "ga",
+        name: "Feature to VSIX",
+        workdir: "/proj",
+        queue: { id: "qa", name: "Alpha" },
+      }),
+      graph({
+        id: "gb",
+        name: "Feature to VSIX",
+        workdir: "/other",
+        queue: { id: "qb", name: "Feature to VSIX" },
+      }),
+    ];
+    const queues = [
+      { id: "qa", name: "Alpha" },
+      { id: "qb", name: "Feature to VSIX" },
+    ];
+    const visible = resolveVisibleQueues(
+      graphs,
+      queues,
+      { optedIn: [], hidden: [] },
+      "/proj",
+      {
+        projectHash: "hash",
+        projectPath: "/proj",
+        queues,
+        allGraphs: graphs,
+        scopedGraphIds: new Set(["ga"]),
+        tracked: [
+          { workdir_hash: "hash", path: "/proj" },
+          { workdir_hash: "other", path: "/other" },
+        ],
+        optedInFor: (hash) => hash === "other" ? ["qb"] : [],
+      },
+    );
+    expect([...visible.visibleQueueIds]).toEqual(["qa"]);
+    expect(visible.visibleQueueIds.has("qb")).toBe(false);
   });
 });

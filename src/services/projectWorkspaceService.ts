@@ -46,6 +46,11 @@ import type {
 import type { Logger } from "../output/logger";
 import type { ProjectOverviewService } from "./projectOverviewService";
 import type { ProjectService } from "./projectService";
+import {
+  daemonBindClaimedByOtherSameNamedGraph,
+  exclusiveSameNamedQueues,
+  type QueueClaimContext,
+} from "./projectQueueIdentity";
 
 const XML_SECTION_TAGS = [
   "objective",
@@ -79,6 +84,36 @@ export class ProjectWorkspaceService {
     private readonly logger: Logger,
     private readonly overview: ProjectOverviewService,
   ) {}
+
+  private async loadQueueClaimContext(
+    projectHash: string,
+    scopedGraphs: readonly CanopyGraphRecord[],
+  ): Promise<QueueClaimContext> {
+    const project = this.projects.getProject(projectHash);
+    const tracked = typeof this.projects.trackedProjects === "function"
+      ? this.projects.trackedProjects()
+      : [];
+    let queues: QueueClaimContext["queues"] = [];
+    let allGraphs: readonly CanopyGraphRecord[] = scopedGraphs;
+    try {
+      [queues, allGraphs] = await Promise.all([
+        this.client.listQueues(),
+        this.client.listGraphs(),
+      ]);
+    } catch {
+      queues = [];
+      allGraphs = scopedGraphs;
+    }
+    return {
+      projectHash,
+      projectPath: project?.path ?? "",
+      queues,
+      allGraphs,
+      scopedGraphIds: new Set(scopedGraphs.map(graph => graph.id).filter(Boolean)),
+      tracked,
+      optedInFor: (hash) => this.overview.queuePrefs?.(hash)?.optedIn ?? [],
+    };
+  }
 
   async manageQueues(
     request: QueuesRequest,
@@ -176,10 +211,10 @@ export class ProjectWorkspaceService {
       );
     }
 
-    const queues = await this.client.listQueues().catch(() => [] as { id: string; name: string }[]);
+    const claimContext = await this.loadQueueClaimContext(projectHash, graphs);
     const projectGraphs = graphs
       .filter((g) => !g.archived)
-      .map((g) => toSpecRunGraphOption(g, queues))
+      .map((g) => toSpecRunGraphOption(g, specRunPairing(g, claimContext)))
       .sort((a, b) => a.name.localeCompare(b.name));
 
     const linkedExecutions = await this.collectLinkedExecutions(
@@ -277,8 +312,8 @@ export class ProjectWorkspaceService {
       };
     }
 
-    const queues = await this.client.listQueues().catch(() => [] as { id: string; name: string }[]);
-    const option = toSpecRunGraphOption(graph, queues);
+    const claimContext = await this.loadQueueClaimContext(projectHash, graphs);
+    const option = toSpecRunGraphOption(graph, specRunPairing(graph, claimContext));
     if (input.action === "run" && option.runDisabledReason) {
       return {
         ok: false,
@@ -688,20 +723,41 @@ function mapNodeRun(
   };
 }
 
+export interface SpecRunQueuePairing {
+  exclusiveQueues: ReadonlyArray<{ id: string; name: string }>;
+  daemonBindClaimed?: boolean;
+}
+
+export function specRunPairing(
+  graph: Pick<CanopyGraphRecord, "name" | "queue">,
+  ctx: QueueClaimContext,
+): SpecRunQueuePairing {
+  const bindId = graph.queue?.id;
+  return {
+    exclusiveQueues: exclusiveSameNamedQueues(ctx, graph.name),
+    daemonBindClaimed: Boolean(
+      bindId && daemonBindClaimedByOtherSameNamedGraph(ctx, graph.name, bindId),
+    ),
+  };
+}
+
 export function toSpecRunGraphOption(
   graph: Pick<
     CanopyGraphRecord,
     "id" | "name" | "status" | "blocked" | "queue"
   >,
-  queues?: ReadonlyArray<{ id: string; name: string }>,
+  pairing?: SpecRunQueuePairing,
 ): SpecRunGraphOption {
   let queueId = graph.queue?.id;
   let queueName = graph.queue?.name;
-  if (queues) {
-    const sameNamed = queues.filter(queue => queue.name === graph.name);
+  if (pairing) {
+    const sameNamed = pairing.exclusiveQueues.filter(queue => queue.name === graph.name);
     if (sameNamed.length === 1) {
       queueId = sameNamed[0].id;
       queueName = sameNamed[0].name;
+    } else if (sameNamed.length === 0 && pairing.daemonBindClaimed) {
+      queueId = undefined;
+      queueName = undefined;
     }
   }
   const busy = isBusyGraphStatus(graph.status, Boolean(graph.blocked));

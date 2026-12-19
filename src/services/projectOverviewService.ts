@@ -24,6 +24,13 @@ import type { Logger } from "../output/logger";
 import type { ProjectService } from "./projectService";
 import { accumulateSpecCounts, emptyCounts } from "./specCounts";
 import { specBelongsToProject } from "./projectService";
+import {
+  CANOPY_EXT_EXTRA_VISIBLE_QUEUE_ID,
+  CANOPY_EXT_PROJECT_HASH,
+  exclusiveSameNamedQueues,
+  pairGraphQueue,
+  type QueueClaimContext,
+} from "./projectQueueIdentity";
 
 interface QueuePrefs {
   selected?: string;
@@ -54,8 +61,35 @@ export class ProjectOverviewService {
   }
 
   /**
-   * Resolve the unique daemon queue whose name equals `graph.name`, creating and
-   * opting it in on first use. Never call from overview refresh or graph create.
+   * Gather daemon queues, unfiltered graphs, tracked projects, and per-hash
+   * prefs so same-named identity is scoped to one project.
+   */
+  async queueClaimContext(
+    projectHash: string,
+    scopedGraphs?: readonly { id: string }[],
+  ): Promise<QueueClaimContext> {
+    const project = this.projects.getProject(projectHash);
+    if (!project) throw new Error("Project unavailable");
+    const [queues, allGraphs, scoped] = await Promise.all([
+      this.client.listQueues(),
+      this.client.listGraphs(),
+      scopedGraphs ? Promise.resolve(scopedGraphs) : this.client.listGraphs(project.path),
+    ]);
+    return {
+      projectHash,
+      projectPath: project.path,
+      queues,
+      allGraphs,
+      scopedGraphIds: new Set(scoped.map(graph => graph.id).filter(Boolean)),
+      tracked: this.projects.trackedProjects(),
+      optedInFor: (hash) => this.queuePrefs(hash).optedIn,
+    };
+  }
+
+  /**
+   * Resolve the unique exclusive daemon queue for `(project, graph.name)`,
+   * creating and opting it in on first use. Never call from overview refresh
+   * or graph create.
    */
   async resolveOrCreateSameNamedQueue(
     projectHash: string,
@@ -65,8 +99,8 @@ export class ProjectOverviewService {
       throw new Error("Project unavailable");
     }
     const name = graph.name;
-    const queues = await this.client.listQueues();
-    const matches = queues.filter(queue => queue.name === name);
+    const ctx = await this.queueClaimContext(projectHash);
+    const matches = exclusiveSameNamedQueues(ctx, name);
     if (matches.length > 1) {
       throw new Error(DUPLICATE_QUEUE_NAME_REASON(name));
     }
@@ -246,12 +280,13 @@ export class ProjectOverviewService {
     }
 
     const prefs = this.prefs(projectHash);
-    const [specsResult, graphsResult, queuesResult, contextResult] =
+    const [specsResult, graphsResult, queuesResult, contextResult, allGraphsResult] =
       await Promise.allSettled([
         this.client.listAllSpecs(),
         this.client.listGraphs(project.path),
         this.client.listQueues(),
         this.client.getProjectContext(project.workdir_hash),
+        this.client.listGraphs(),
       ]);
 
     const allSpecs =
@@ -260,12 +295,14 @@ export class ProjectOverviewService {
       graphsResult.status === "fulfilled" ? graphsResult.value : [];
     const queues =
       queuesResult.status === "fulfilled" ? queuesResult.value : [];
+    const allGraphs =
+      allGraphsResult.status === "fulfilled" ? allGraphsResult.value : graphs;
     const context =
       contextResult.status === "fulfilled"
         ? contextResult.value
         : { activity: [], project_knowledge: [] };
 
-    for (const result of [specsResult, graphsResult, queuesResult, contextResult]) {
+    for (const result of [specsResult, graphsResult, queuesResult, contextResult, allGraphsResult]) {
       if (result.status === "rejected") {
         this.logger.debug(
           "Overview partial fetch failed",
@@ -332,32 +369,35 @@ export class ProjectOverviewService {
     const bindings = new Map<string, string>();
     let queueError = graphsResult.status === "rejected" || queuesResult.status === "rejected"
       ? "Queue bindings unavailable" : undefined;
+    const claimContext: QueueClaimContext = {
+      projectHash,
+      projectPath: project.path,
+      queues,
+      allGraphs,
+      scopedGraphIds: new Set(graphs.map(g => g.id).filter(Boolean)),
+      tracked: this.projects.trackedProjects(),
+      optedInFor: (hash) => this.queuePrefs(hash).optedIn,
+    };
     for (const graph of overviewGraphs) {
-      // Prefer the unique same-named queue over a mismatched daemon bind (FEAT-62).
-      const sameNamed = queues.filter(q => q.name === graph.name);
-      if (sameNamed.length === 1 && sameNamed[0].id) {
-        if (!graph.queueId || graph.queueId !== sameNamed[0].id) {
-          graph.queueIdInferred = true;
-        }
-        graph.queueId = sameNamed[0].id;
-        graph.queueName = sameNamed[0].name;
-        bindings.set(sameNamed[0].id, graph.name);
-        continue;
-      }
-      if (!graph.queueId && !graph.queueName) continue;
-      const matches = queues.filter(q => graph.queueId
-        ? q.id === graph.queueId : q.name === graph.queueName);
-      if (matches.length !== 1 || !matches[0].id) {
+      // Prefer the unique exclusive same-named queue over a mismatched or shared bind.
+      const paired = pairGraphQueue(claimContext, graph);
+      if (paired.cannotIdentify) {
         queueError = "Cannot identify the current queue";
         continue;
       }
-      if (!graph.queueId) graph.queueIdInferred = true;
-      graph.queueId = matches[0].id;
-      graph.queueName = matches[0].name;
-      bindings.set(matches[0].id, graph.name);
+      if (!paired.queueId) {
+        graph.queueId = undefined;
+        graph.queueName = undefined;
+        graph.queueIdInferred = undefined;
+        continue;
+      }
+      if (paired.queueIdInferred) graph.queueIdInferred = true;
+      graph.queueId = paired.queueId;
+      graph.queueName = paired.queueName;
+      bindings.set(paired.queueId, graph.name);
     }
     const visible = new Set([...bindings.keys(), ...prefs.optedIn]);
-    if (project.workdir_hash === "66a74fbd") visible.add("19725fcf-72c5-4679-9c0a-7cd38531bc2f");
+    if (project.workdir_hash === CANOPY_EXT_PROJECT_HASH) visible.add(CANOPY_EXT_EXTRA_VISIBLE_QUEUE_ID);
     for (const id of prefs.hidden) visible.delete(id);
     const overviewQueues: ProjectOverviewQueue[] = queues
       .filter(q => visible.has(q.id))
