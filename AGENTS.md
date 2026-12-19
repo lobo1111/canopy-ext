@@ -6,11 +6,11 @@ Route development changes through Canopy specs. Main is protected. Implement on 
 
 ## Releases
 
-Only an explicit current request to release this repository authorizes a start. Questions, plans and prior messages are informational. A release needs no spec.
+Only an explicit current request to release this repository authorizes a start. Questions, plans and prior messages are informational. A release needs a spec.
 
-Discover the unique manual Canopy graph named `Release` for this exact workdir. Inspect its definition, live runs and queue. Require clean main synced with origin/main and no competing checkout writers. Preserve queued, active, blocked or paused work and approval gates. Report the existing run or blocker. Ask for direction if anything is missing, ambiguous or unverifiable.
+Discover the unique manual Canopy graph named `Release` and the unique queue named `Release` for this exact workdir. Inspect the graph definition, live runs and queue. Require clean main synced with origin/main and no competing checkout writers. Preserve queued, active, blocked or paused work and approval gates. Report the existing run or blocker. Ask for direction if anything is missing, ambiguous or unverifiable.
 
-Recheck immediately before starting. Invoke `graph_control` action `run` once with only `graph_id`, without a spec. Default to patch unless explicitly directed otherwise. Report the run ID. Reconcile uncertain starts before any retry. Never substitute manual publishing without explicit instruction.
+Create one new pending order spec: `spec_edit` action `create` with name `Order canopy-ext release`, `spec_type` `chore`, `spec_scope` `release`, and this workdir. Do not reuse completed order specs, including already-bound completed Release specs CHORE-1 and CHORE-2. Add that pending spec to the Release queue. Recheck immediately before starting. If the Release graph is completed or failed, reset it without reopening completed order history unless the current pending order is the one being retried. Invoke `graph_control` action `run` once with `graph_id` and `queue_id`. Default to patch unless explicitly directed otherwise. Report the run ID. Reconcile uncertain starts before any retry. Never substitute manual publishing without explicit instruction.
 
 Version proposals from conventional commits are accepted automatically; do not wait for a touch-file Approval gate.
 
