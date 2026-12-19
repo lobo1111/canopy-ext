@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { orderedGraphs, queueProcessor, type ProjectOverviewSnapshot } from "@shared/protocol";
-import { RunProgress, type RunFocus } from "./RunProgress";
+import { RunProgress, type GraphView, type RunFocus } from "./RunProgress";
 import { moveTabFocus } from "./tabNavigation";
 
 export function graphTabStop(graphs: ProjectOverviewSnapshot["graphs"], selected?: string, focused?: string) {
@@ -38,6 +38,14 @@ export function GraphTab({ overview, preferredId, graphId, focus, epoch, refresh
   const [focused, setFocused] = useState<string>();
   const stop = graphTabStop(tabs, selected, focused);
   const strip = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState<GraphView>("visualization");
+  const pinKey = pin ? `${pin.graphId}\0${pin.executionId}` : "";
+  useEffect(() => {
+    setView("visualization");
+  }, [overview.projectHash]);
+  useEffect(() => {
+    if (pinKey) setView("visualization");
+  }, [pinKey]);
   useEffect(() => {
     setFocused(undefined);
     strip.current?.querySelector('[aria-selected=true]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
@@ -59,7 +67,7 @@ export function GraphTab({ overview, preferredId, graphId, focus, epoch, refresh
       aria-label={selected ? undefined : "Graph run"}>
       <RunProgress key={JSON.stringify([overview.projectHash, graph?.id, epoch])}
         projectHash={overview.projectHash} graph={graph} focus={pin} unavailable={unavailable}
-        refresh={refresh} specs={overview.specs} onOpenSpec={onOpenSpec}
+        refresh={refresh} specs={overview.specs} view={view} onViewChange={setView} onOpenSpec={onOpenSpec}
         onReturn={() => { returning.current = true; onSelect?.(); }} />
     </div>
   </div>;

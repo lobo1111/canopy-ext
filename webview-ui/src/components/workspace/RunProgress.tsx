@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { processorBusy, type ExtToWebviewMessage, type GraphDagNode, type ProjectOverviewSpec, type ProjectOverviewGraph, type StepSnapshot } from "@shared/protocol";
+import { processorBusy, type ExtToWebviewMessage, type GraphDagNode, type GraphTopology, type ProjectOverviewSpec, type ProjectOverviewGraph, type StepAttempt, type StepSnapshot } from "@shared/protocol";
 import { postMessage } from "../../vscodeApi";
 import { AttemptDetails } from "./AttemptDetails";
 import { DagCanvas } from "./DagCanvas";
 import { runProgress } from "./projectRun";
 import { RunNodeHistory } from "./RunNodeHistory";
 import { stepWatch } from "./stepWatch";
+import { moveTabFocus } from "./tabNavigation";
 
 export interface RunFocus {
   projectHash: string;
@@ -15,6 +16,32 @@ export interface RunFocus {
   specId?: string;
 }
 
+export type GraphView = "visualization" | "runs";
+export type GraphInspectOrigin = "dag" | "history";
+export type GraphSelection = { node: string; id?: string; origin: GraphInspectOrigin };
+
+export const GRAPH_VIEWS = [
+  { id: "visualization" as const, tabId: "graph-view-visualization", panelId: "graph-view-visualization-panel", label: "Visualization" },
+  { id: "runs" as const, tabId: "graph-view-runs", panelId: "graph-view-runs-panel", label: "Node runs" },
+];
+
+export function graphViewTabStop(selected?: GraphView, focused?: GraphView) {
+  return focused ?? selected ?? "visualization";
+}
+
+/** History row to expand on Node runs for the shared selection. */
+export function historyExpandId(
+  selection: GraphSelection | undefined,
+  historyRows: { id: string; node_id: string }[],
+): string | undefined {
+  if (!selection) return undefined;
+  if (selection.origin === "history") {
+    return selection.id && historyRows.some(row => row.id === selection.id) ? selection.id : undefined;
+  }
+  if (!selection.id || !historyRows.some(row => row.id === selection.id)) return undefined;
+  return historyRows.find(row => row.node_id === selection.node)?.id;
+}
+
 interface Props {
   projectHash: string;
   graph?: ProjectOverviewGraph;
@@ -22,6 +49,8 @@ interface Props {
   focus?: RunFocus;
   refresh?: number;
   specs?: ProjectOverviewSpec[];
+  view?: GraphView;
+  onViewChange?: (view: GraphView) => void;
   onOpenSpec?: (id: string) => void;
   onReturn?: () => void;
 }
@@ -69,7 +98,80 @@ export function nextHistorySelection(
   return current?.id === id ? undefined : { node, id };
 }
 
-export function RunProgress({ projectHash, graph, unavailable, focus, refresh, specs, onOpenSpec, onReturn }: Props) {
+export function originRestorable(origin?: HTMLElement | null) {
+  return !!origin?.isConnected && !origin.closest("[hidden]");
+}
+
+export interface SelectedGraphViewsProps {
+  view: GraphView;
+  onViewChange: (view: GraphView) => void;
+  topology: GraphTopology;
+  statuses: ReadonlyMap<string, string>;
+  currentNodeId?: string;
+  selectedNodeId?: string;
+  historyRows: ReturnType<typeof runProgress>["historyRows"];
+  activeSpecId?: string;
+  hasScope: boolean;
+  historySelectedId?: string;
+  details?: ReactNode;
+  detailsId: string;
+  detailsOn: "visualization" | "runs" | undefined;
+  select: (node: string) => void;
+  selectHistory: (node: string, id: string) => void;
+}
+
+export function SelectedGraphViews({
+  view, onViewChange, topology, statuses, currentNodeId, selectedNodeId,
+  historyRows, activeSpecId, hasScope, historySelectedId, details, detailsId, detailsOn,
+  select, selectHistory,
+}: SelectedGraphViewsProps) {
+  const [focused, setFocused] = useState<GraphView>();
+  const stop = graphViewTabStop(view, focused);
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setFocused(undefined);
+    strip.current?.querySelector('[aria-selected=true]')?.scrollIntoView?.({ inline: "nearest", block: "nearest" });
+  }, [view]);
+  useEffect(() => {
+    if (focused && focused !== stop) setFocused(undefined);
+  }, [focused, stop]);
+
+  const visualization = view === "visualization";
+  const runs = view === "runs";
+
+  return <>
+    <div className="graph-tabs graph-view-tabs" role="tablist" aria-label="Selected graph views" ref={strip}>
+      {GRAPH_VIEWS.map((item, index) => <button type="button" role="tab" key={item.id} id={item.tabId}
+        aria-controls={item.panelId} aria-selected={item.id === view} aria-disabled={false}
+        tabIndex={item.id === stop ? 0 : -1} onFocus={() => setFocused(item.id)}
+        onKeyDown={event => moveTabFocus(event, index)}
+        onClick={() => { if (item.id !== view) onViewChange(item.id); }}>{item.label}</button>)}
+    </div>
+    <div className="graph-view-panel" role="tabpanel" id="graph-view-visualization-panel"
+      aria-labelledby="graph-view-visualization" hidden={!visualization}>
+      <DagCanvas key={visualization ? "visualization" : "visualization-hidden"}
+        topology={topology} statuses={statuses} currentNodeId={currentNodeId}
+        selectedNodeId={selectedNodeId} select={select} />
+      {detailsOn === "visualization" ? details : null}
+    </div>
+    <div className="graph-view-panel" role="tabpanel" id="graph-view-runs-panel"
+      aria-labelledby="graph-view-runs" hidden={!runs}>
+      <RunNodeHistory
+        rows={historyRows}
+        activeSpecId={activeSpecId}
+        hasScope={hasScope}
+        selectedId={detailsOn === "runs" ? historySelectedId : undefined}
+        details={detailsOn === "runs" ? details : undefined}
+        detailsId={detailsId}
+        onSelect={selectHistory}
+      />
+    </div>
+  </>;
+}
+
+export function RunProgress({
+  projectHash, graph, unavailable, focus, refresh, specs, view, onViewChange, onOpenSpec, onReturn,
+}: Props) {
   const [data, setData] = useState<StepSnapshot>();
   const [error, setError] = useState<string>();
   const graphId = graph?.id;
@@ -77,7 +179,9 @@ export function RunProgress({ projectHash, graph, unavailable, focus, refresh, s
   const processor = useRef(graph);
   const watch = useRef<ReturnType<typeof stepWatch>>();
   const [generation, setGeneration] = useState("");
-  const [selection, setSelection] = useState<{ node: string; id?: string }>();
+  const [selection, setSelection] = useState<GraphSelection>();
+  const [localView, setLocalView] = useState<GraphView>("visualization");
+  const selectedView = view ?? localView;
   const [paging, setPaging] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const detail = useRef<HTMLHeadingElement>(null);
@@ -154,9 +258,11 @@ export function RunProgress({ projectHash, graph, unavailable, focus, refresh, s
 
   const restarting = busy && processor.current && !processorBusy(processor.current);
   const progress = graph && runProgress(graph, restarting && !focus ? undefined : data, focus);
-  const latest = progress?.scoped.find(a => a.node_id === selection?.node);
   const attempt = progress?.scoped.find(a => a.id === selection?.id);
-  const underRow = !!attempt && !!progress?.historyRows.some(row => row.id === attempt.id);
+  const historySelectedId = historyExpandId(selection, progress?.historyRows ?? []);
+  const detailsOn: "visualization" | "runs" | undefined = !selection ? undefined
+    : selectedView === "visualization" ? "visualization"
+    : historySelectedId ? "runs" : undefined;
   const scopeKey = JSON.stringify([progress?.execution, progress?.activeSpecId]);
   const previousScope = useRef(scopeKey);
   useEffect(() => {
@@ -173,14 +279,14 @@ export function RunProgress({ projectHash, graph, unavailable, focus, refresh, s
   function closeDetails() {
     setSelection(undefined);
     watch.current?.select();
-    (origin.current?.isConnected ? origin.current : heading.current)?.focus();
+    (originRestorable(origin.current) ? origin.current : heading.current)?.focus();
   }
 
   /** DAG / View latest: open newest scoped attempt for node; focus attempt heading. */
   function select(node: string, id = progress?.scoped.find(a => a.node_id === node)?.id) {
     if (!selection && document.activeElement instanceof HTMLElement) origin.current = document.activeElement;
     focusDetail.current = true;
-    setSelection({ node, id });
+    setSelection({ node, id, origin: "dag" });
   }
 
   /** History row disclosure: toggle same attempt closed; switch otherwise; keep row focus. */
@@ -192,7 +298,26 @@ export function RunProgress({ projectHash, graph, unavailable, focus, refresh, s
     }
     if (document.activeElement instanceof HTMLElement) origin.current = document.activeElement;
     focusDetail.current = false;
-    setSelection(next);
+    setSelection({ ...next, origin: "history" });
+  }
+
+  function changeView(next: GraphView) {
+    (onViewChange ?? setLocalView)(next);
+    if (next === "runs" && selection?.origin === "dag" && progress) {
+      const expand = historyExpandId(selection, progress.historyRows);
+      if (expand && expand !== selection.id) setSelection({ node: selection.node, id: expand, origin: "dag" });
+    }
+  }
+
+  function viewLatest() {
+    if (!selection) return;
+    const id = progress?.scoped.find(a => a.node_id === selection.node)?.id;
+    if (selection.origin === "history") {
+      focusDetail.current = false;
+      setSelection({ node: selection.node, id, origin: "history" });
+      return;
+    }
+    select(selection.node);
   }
 
   function retry() {
@@ -205,18 +330,23 @@ export function RunProgress({ projectHash, graph, unavailable, focus, refresh, s
   const selectedNode = selection
     ? data?.topology.nodes.find(n => n.id === selection.node)
     : undefined;
+  const detailsAttempt: StepAttempt | undefined = detailsOn === "runs"
+    ? progress?.scoped.find(a => a.id === historySelectedId) ?? attempt
+    : attempt;
+  const detailsLatest = progress?.scoped.find(a => a.node_id === (detailsAttempt?.node_id ?? selection?.node));
   const detailsPanel: ReactNode = selection ? (
     <section className="attempt-details" id={detailsId} aria-labelledby="attempt-title">
       <h4 id="attempt-title" tabIndex={-1} ref={detail}>
         {selectedNode?.label ?? selection.node}
-        {attempt && " · Attempt " + attempt.id}
+        {detailsAttempt && " · Attempt " + detailsAttempt.id}
       </h4>
       {selectedNode ? <SelectedStepConfig node={selectedNode} /> : null}
       <button className="btn secondary" onClick={closeDetails}>Close details</button>
-      {latest && latest.id !== attempt?.id && <button className="btn secondary"
-        onClick={() => select(selection.node)}>View latest attempt</button>}
-      {attempt && data && graph ? <AttemptDetails key={attempt.id} attempt={attempt} data={data}
-        projectHash={projectHash} graphId={graph.id} generation={generation} retry={retry} />
+      {detailsLatest && detailsLatest.id !== detailsAttempt?.id && <button className="btn secondary"
+        onClick={viewLatest}>View latest attempt</button>}
+      {detailsAttempt && data && graph ? <AttemptDetails key={detailsAttempt.id} attempt={detailsAttempt} data={data}
+        projectHash={projectHash} graphId={graph.id} generation={generation} retry={retry}
+        visible={!!detailsOn} />
         : <p role="status">No known attempt · output unavailable</p>}
     </section>
   ) : null;
@@ -247,17 +377,22 @@ export function RunProgress({ projectHash, graph, unavailable, focus, refresh, s
         {focus && !error && (paging ? <p role="status">Loading earlier attempts…</p>
           : (data.truncated || progress.needsOlder || progress.missingLinked || !progress.scoped.length) &&
             <p role="alert">Run unavailable or incomplete <button className="btn secondary" onClick={retry}>Retry</button></p>)}
-        <DagCanvas topology={data.topology} statuses={progress.statuses}
-          currentNodeId={progress.currentNodeId} selectedNodeId={selection?.node} select={select} />
-        {selection && !underRow ? detailsPanel : null}
-        <RunNodeHistory
-          rows={progress.historyRows}
+        <SelectedGraphViews
+          view={selectedView}
+          onViewChange={changeView}
+          topology={data.topology}
+          statuses={progress.statuses}
+          currentNodeId={progress.currentNodeId}
+          selectedNodeId={selection?.node}
+          historyRows={progress.historyRows}
           activeSpecId={progress.activeSpecId}
           hasScope={progress.hasScope}
-          selectedId={underRow ? attempt?.id : undefined}
-          details={underRow ? detailsPanel : undefined}
+          historySelectedId={historySelectedId}
+          details={detailsPanel}
           detailsId={detailsId}
-          onSelect={selectHistory}
+          detailsOn={detailsOn}
+          select={select}
+          selectHistory={selectHistory}
         />
       </>
       : !error && <div role="status">Loading run progress…</div>)}

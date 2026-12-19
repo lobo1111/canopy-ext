@@ -14,13 +14,19 @@ function defaultTab({ status, output, result }: StepAttempt, live: boolean): Tab
     ? "Output" : "Input";
 }
 
-export function AttemptDetails({ attempt, data, projectHash, graphId, generation, retry }: {
+/** ConversationPane follows only when details are shown and Conversation is selected. */
+export function conversationFollows(detailsVisible: boolean, selectedTab: string) {
+  return detailsVisible && selectedTab === "Conversation";
+}
+
+export function AttemptDetails({ attempt, data, projectHash, graphId, generation, retry, visible = true }: {
   attempt: StepAttempt;
   data: Pick<StepSnapshot, "events">;
   projectHash: string;
   graphId: string;
   generation: string;
   retry: () => void;
+  visible?: boolean;
 }) {
   const { prompt, input, status } = attempt;
   const hasInput = input != null && input !== "";
@@ -74,7 +80,7 @@ export function AttemptDetails({ attempt, data, projectHash, graphId, generation
       </p>}
     </div>
     <div {...panel("Conversation")}>
-      <ConversationPane visible={selected === "Conversation"} onLiveChange={setLive} scope={{ projectHash, graphId, generation,
+      <ConversationPane visible={conversationFollows(visible, selected)} onLiveChange={setLive} scope={{ projectHash, graphId, generation,
         nodeId: attempt.node_id, attemptId: attempt.id, executionId: attempt.execution_id }} />
     </div>
     <div {...panel("Output")}>

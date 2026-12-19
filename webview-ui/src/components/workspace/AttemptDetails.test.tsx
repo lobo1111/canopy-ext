@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { StepAttempt } from "@shared/protocol";
-import { AttemptDetails, AttemptOutput } from "./AttemptDetails";
+import { AttemptDetails, AttemptOutput, conversationFollows } from "./AttemptDetails";
 
 describe("output rendering", () => {
   function render(fields: Partial<StepAttempt>) {
@@ -64,6 +64,15 @@ it("reconciles reconnect overlap, missing sequences, epoch changes and earlier p
   expect(reconcilePage(rows(3,4), "e", { ...page, rows: rows(1,2) }, true)).toEqual(rows(1,2));
   expect(atBottom({ scrollHeight: 100, scrollTop: 78, clientHeight: 20 })).toBe(true);
   expect(atBottom({ scrollHeight: 100, scrollTop: 77, clientHeight: 20 })).toBe(false);
+});
+
+describe("conversation visible helper", () => {
+  it("follows only when details are visible and Conversation is selected", () => {
+    expect(conversationFollows(false, "Conversation")).toBe(false);
+    expect(conversationFollows(true, "Conversation")).toBe(true);
+    expect(conversationFollows(true, "Input")).toBe(false);
+    expect(conversationFollows(true, "Output")).toBe(false);
+  });
 });
 
 describe("expanded Graph attempt", () => {

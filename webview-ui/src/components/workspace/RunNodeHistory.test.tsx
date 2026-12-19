@@ -77,6 +77,8 @@ describe("RunNodeHistory expand-under-row", () => {
     expect(html).not.toContain("aria-controls");
     expect(html).toContain('aria-label="Expand Design · pass · attempt a1');
     expect(html).not.toContain("aria-pressed");
+    expect(html).not.toContain("<h4>Node runs</h4>");
+    expect(html).toContain('aria-labelledby="graph-view-runs"');
   });
 
   it("renders readonly rows without disclosure controls when onSelect is omitted", () => {

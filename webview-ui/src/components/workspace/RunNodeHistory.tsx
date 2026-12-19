@@ -15,7 +15,6 @@ interface Props {
 export function RunNodeHistory({
   rows, activeSpecId, hasScope, selectedId, details, detailsId, onSelect,
 }: Props) {
-  const headingId = useId();
   const fallbackDetailsId = useId();
   const panelId = detailsId ?? fallbackDetailsId;
   const listRef = useRef<HTMLDivElement>(null);
@@ -39,8 +38,7 @@ export function RunNodeHistory({
   const expanded = !!selectedId && rows.some(row => row.id === selectedId) && details != null;
 
   return (
-    <section className="run-node-history" aria-labelledby={headingId}>
-      <h4 id={headingId}>Node runs</h4>
+    <section className="run-node-history" aria-labelledby="graph-view-runs">
       {announce ? (
         <p className="sr-only" aria-live="polite">
           {hasScope

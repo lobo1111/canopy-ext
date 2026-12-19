@@ -183,7 +183,7 @@ it("opens Dashboard with Backlog and Queue and inline graph choices", () => {
   expect(html).not.toContain("Run progress");
   expect(html).not.toContain("Project graph");
   expect(html).not.toContain("graph-tab");
-  expect(html).not.toMatch(/Node runs|dag-viewport|attempt-details|Conversation/);
+  expect(html).not.toMatch(/Node runs|dag-viewport|attempt-details|Conversation|Selected graph views/);
   expect(html).toMatch(/role="tab"[^>]*>Build<span class="queue-tab-status status-blocked"/);
   expect(html).toMatch(/aria-label="Build, blocked"/);
   expect(backlog).toContain('draggable="true"');
@@ -416,6 +416,8 @@ it("distinguishes unbound progress from offline and unavailable graphs", () => {
   const overview = overviewWithGraph({ id: "g", name: "Other", status: "running", blocked: false, queueId: "other" });
   const progress = () => renderToStaticMarkup(<GraphTab overview={overview} />).split("Run progress").pop();
   expect(progress()).toContain("Other · running");
+  expect(progress()).toContain("Loading run progress…");
+  expect(progress()).not.toContain("Selected graph views");
   overview.graphsUnavailable = true;
   expect(progress()).toMatch(/role="alert"[^>]*>Graphs unavailable</);
   expect(progress()).not.toContain('title="Graphs unavailable"');

@@ -48,14 +48,25 @@ it("fills the Graph tab and sizes the DAG viewport without a 40vh cap", () => {
   expect(css).toMatch(
     /\.workspace-body\.graph-body\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*height:\s*100%;[^}]*min-height:\s*0;[^}]*overflow:\s*hidden/,
   );
-  expect(css).toMatch(/\.graph-tab\s*\{[^}]*overflow:\s*auto/);
+  expect(css).toMatch(/\.graph-tab\s*\{[^}]*overflow:\s*hidden/);
   expect(css).toMatch(
-    /\.graph-tab \.run-progress \.dag-viewport\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*28rem;[^}]*max-height:\s*none;[^}]*overflow:\s*auto/,
+    /\.graph-tab \.run-progress\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0/,
   );
+  expect(css).toMatch(
+    /\.graph-tab \.graph-view-panel\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow:\s*hidden/,
+  );
+  expect(css).toMatch(
+    /\.graph-tab \.run-progress \.dag-viewport\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*max-height:\s*none;[^}]*overflow:\s*auto/,
+  );
+  expect(css).not.toMatch(/\.graph-tab \.run-progress \.dag-viewport\s*\{[^}]*28rem/);
   expect(css).not.toMatch(/\.dag-viewport[^{]*\{[^}]*40vh/);
   expect(css).not.toContain(".run-progress .dag-viewport { max-height: 40vh; }");
   expect(css).toMatch(/\.dag-viewport\s*\{[^}]*max-height:\s*520px/);
-  expect(css).toMatch(/\.run-node-history-list\s*\{[^}]*max-height:\s*14rem/);
+  expect(css).toMatch(
+    /\.graph-tab \.run-node-history-list\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*max-height:\s*none;[^}]*overflow:\s*auto/,
+  );
+  expect(css).not.toMatch(/\.graph-tab \.run-node-history-list\s*\{[^}]*14rem/);
+  expect(css).toMatch(/\.graph-tab #graph-view-visualization-panel > \.attempt-details\s*\{[^}]*max-height:\s*40%;[^}]*overflow:\s*auto/);
   expect(css).toMatch(/\.workspace-body\.ops-body\s*\{[^}]*overflow: hidden/);
 });
 

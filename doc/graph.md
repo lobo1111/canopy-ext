@@ -4,9 +4,9 @@ Open **Graph** in the project panel. It initially selects the queue processor or
 
 ## Inspect a step
 
-Select a node or a row in **Node runs** to inspect an attempt. Structured values have a collapsed **View raw JSON** option. The **Input** tab shows the recorded prompt and context when available. **Conversation** follows live turns automatically or shows saved history. **Output** shows the daemon's output, result and progress. Failed, cancelled and retried attempts remain selectable. Legacy runs without an execution ID are labeled unknown.
+The selected graph has **Visualization** and **Node runs** tabs. **Visualization** shows the DAG. **Node runs** shows attempt history. Select a DAG node to inspect that step on **Visualization**. Select a **Node runs** row to inspect that attempt on **Node runs**. Structured values have a collapsed **View raw JSON** option. The **Input** tab shows the recorded prompt and context when available. **Conversation** follows live turns automatically or shows saved history. **Output** shows the daemon's output, result and progress. Failed, cancelled and retried attempts remain selectable. Legacy runs without an execution ID are labeled unknown.
 
-Graph draws the DAG top to bottom in a canvas that fills the remaining Graph tab, with Start at the top; Node runs stay below the canvas.
+Graph draws the DAG top to bottom in a canvas that fills the Visualization tab, with Start at the top.
 
 Graph keeps daemon kinds `router`, `join`, `gate`, `approval`, and `deliver`. Route edges show the route label. A selected join shows policy fields. Ensemble joins stay `quorum`. This display works on Canopy 3.2 exclusive routers and on Canopy 3.3 structured joins.
 

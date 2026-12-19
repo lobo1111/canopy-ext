@@ -1838,11 +1838,6 @@ select optgroup {
 
 .run-progress [role=alert] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .run-node-history { margin-top: 8px; min-height: 0; }
-.run-node-history h4 {
-  margin: 0 0 6px;
-  font-size: inherit;
-  font-weight: 600;
-}
 .run-node-history-list {
   max-height: 14rem;
   overflow: auto;
@@ -1951,14 +1946,16 @@ select optgroup {
   min-width: 0;
   min-height: 0;
   height: 100%;
-  overflow: auto;
+  overflow: hidden;
 }
 .graph-tab .graph-tabs { flex: none; }
+.graph-tab .graph-view-tabs { flex: none; }
 .graph-tab > #graph-run-panel {
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
+  overflow: hidden;
 }
 .graph-tab .run-progress {
   display: flex;
@@ -1966,10 +1963,42 @@ select optgroup {
   flex: 1 1 auto;
   min-height: 0;
   margin-top: 12px;
+  overflow: hidden;
 }
+.graph-tab .run-progress > :not(.graph-view-panel) { flex: none; }
+.graph-tab .graph-view-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.graph-tab .graph-view-panel[hidden] { display: none; }
 .graph-tab .run-progress .dag-viewport {
   flex: 1 1 auto;
-  min-height: 28rem;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+}
+.graph-tab #graph-view-visualization-panel > .attempt-details {
+  flex: none;
+  max-height: 40%;
+  overflow: auto;
+}
+.graph-tab .run-node-history {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 0;
+}
+.graph-tab .run-node-history-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+}
+.graph-tab .run-node-history-list.is-expanded {
   max-height: none;
   overflow: auto;
 }
