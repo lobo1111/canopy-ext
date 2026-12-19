@@ -44,6 +44,21 @@ it("themes the board and keeps icon targets at least 24px", () => {
   expect(css).toMatch(/\.ops-board select, \.ops-board option\s*\{[^}]*--vscode-dropdown-background[^}]*--vscode-dropdown-foreground[^}]*--vscode-dropdown-border/);
 });
 
+it("fills the Graph tab and sizes the DAG viewport without a 40vh cap", () => {
+  expect(css).toMatch(
+    /\.workspace-body\.graph-body\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*height:\s*100%;[^}]*min-height:\s*0;[^}]*overflow:\s*hidden/,
+  );
+  expect(css).toMatch(/\.graph-tab\s*\{[^}]*overflow:\s*auto/);
+  expect(css).toMatch(
+    /\.graph-tab \.run-progress \.dag-viewport\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*28rem;[^}]*max-height:\s*none;[^}]*overflow:\s*auto/,
+  );
+  expect(css).not.toMatch(/\.dag-viewport[^{]*\{[^}]*40vh/);
+  expect(css).not.toContain(".run-progress .dag-viewport { max-height: 40vh; }");
+  expect(css).toMatch(/\.dag-viewport\s*\{[^}]*max-height:\s*520px/);
+  expect(css).toMatch(/\.run-node-history-list\s*\{[^}]*max-height:\s*14rem/);
+  expect(css).toMatch(/\.workspace-body\.ops-body\s*\{[^}]*overflow: hidden/);
+});
+
 it("right-aligns Backlog enqueue in a flexible action track without layout hints", () => {
   expect(css).toMatch(
     /\.backlog-name\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/,

@@ -105,7 +105,7 @@ export function DagCanvas({ topology, statuses, currentNodeId, selectedNodeId, s
             </text>
           );
         })}
-        {layout.nodes.slice().sort((a, b) => a.x - b.x || a.y - b.y).map((node) => {
+        {layout.nodes.slice().sort((a, b) => a.y - b.y || a.x - b.x).map((node) => {
           const meta = topology?.nodes.find((n) => n.id === node.id);
           // Run-scoped maps never paint "unknown"; missing key → pending (filled upstream too).
           const status = (statuses ? statuses.get(node.id) ?? "pending" : meta?.lastStatus) ?? "unknown";

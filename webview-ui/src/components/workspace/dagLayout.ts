@@ -137,9 +137,9 @@ function orderLayers(rows: string[][], layer: Map<string, number>, edges: DagLay
 
 /**
  * Deterministic layered DAG layout (Sugiyama-lite):
- * - topological layers ignoring back-edges
- * - vertical stacking within a layer
- * - ordered ports and exterior return lanes
+ * - topological layers ignoring back-edges, drawn top to bottom
+ * - left-to-right rows within a layer
+ * - ordered ports and exterior left/right return lanes
  */
 export function computeDAGLayout(
   nodes: DagLayoutInputNode[],
@@ -206,7 +206,7 @@ export function computeDAGLayout(
     row.sort((a, b) => metadata.get(a)!.label.localeCompare(metadata.get(b)!.label) || a.localeCompare(b));
   }
 
-  // Reserve a horizontal corridor in each skipped column. Only the ordering
+  // Reserve a vertical corridor in each skipped row. Only the ordering
   // pass sees the extra vertices, never the canvas or inspector.
   allEdges.sort((a, b) => a.id.localeCompare(b.id));
   const links: DagLayoutInputEdge[] = [];
@@ -243,13 +243,14 @@ export function computeDAGLayout(
   }
 
   const height = Math.max(NODE_HEIGHT, ...[...incoming.values(), ...leaving.values()].map(list => 14 * list.length + 10));
-  const pitch = height + V_GAP;
+  const colPitch = NODE_WIDTH + H_GAP;
+  const rowPitch = height + V_GAP;
   const count = Math.max(1, ...rows.map(row => row.length));
-  const body = count * pitch - V_GAP;
+  const body = count * colPitch - H_GAP;
   const lanes = [0, 0];
   const sides = new Map<string, number>();
   for (const edge of returns) {
-    // Prefer exposed faces, balancing equally clear routes above and below.
+    // Prefer exposed faces, balancing equally clear routes on the left and right.
     const costs = lanes.map((_, side) => [edge.from, edge.to].reduce((cost, id) => {
       const row = rows[layer.get(id)!];
       const index = row.indexOf(id);
@@ -259,13 +260,13 @@ export function computeDAGLayout(
     sides.set(edge.id, side);
     lanes[side]++;
   }
-  const top = PAD + 20 * lanes[0];
+  const left = PAD + 20 * lanes[0];
   const positioned = new Map<string, DagLayoutNode>();
   rows.forEach((row, l) => row.forEach((id, i) => {
     positioned.set(id, {
       id, label: metadata.get(id)?.label ?? id, layer: l,
-      x: PAD + l * (NODE_WIDTH + H_GAP),
-      y: top + ((count - row.length) / 2 + i) * pitch,
+      x: left + ((count - row.length) / 2 + i) * colPitch,
+      y: PAD + l * rowPitch,
       width: NODE_WIDTH, height,
     });
   }));
@@ -274,10 +275,10 @@ export function computeDAGLayout(
     const result = new Map<string, number>();
     for (const [id, group] of groups) {
       if (!metadata.has(id)) continue;
-      group.sort((a, b) => positioned.get(a[opposite])!.y - positioned.get(b[opposite])!.y
+      group.sort((a, b) => positioned.get(a[opposite])!.x - positioned.get(b[opposite])!.x
         || a.id.localeCompare(b.id));
       group.forEach((edge, i) => result.set(edge.id,
-        positioned.get(id)!.y + height / 2 + 14 * (i - (group.length - 1) / 2)));
+        positioned.get(id)!.x + NODE_WIDTH / 2 + 14 * (i - (group.length - 1) / 2)));
     }
     return result;
   }
@@ -287,13 +288,13 @@ export function computeDAGLayout(
   for (const edge of allEdges) {
     const path = paths.get(edge.id);
     if (!path) continue;
-    const points = [{ x: positioned.get(edge.from)!.x + NODE_WIDTH + 7, y: starts.get(edge.id)! }];
+    const points = [{ x: starts.get(edge.id)!, y: positioned.get(edge.from)!.y + height + 7 }];
     for (const id of path.slice(1, -1)) {
       const node = positioned.get(id)!;
-      const y = node.y + height / 2;
-      points.push({ x: node.x - 7, y }, { x: node.x + NODE_WIDTH + 7, y });
+      const x = node.x + NODE_WIDTH / 2;
+      points.push({ x, y: node.y - 7 }, { x, y: node.y + height + 7 });
     }
-    points.push({ x: positioned.get(edge.to)!.x - 7, y: ends.get(edge.id)! });
+    points.push({ x: ends.get(edge.id)!, y: positioned.get(edge.to)!.y - 7 });
     layoutEdges.push({ ...edge, isBackEdge: false, points });
   }
 
@@ -305,19 +306,19 @@ export function computeDAGLayout(
     const side = sides.get(edge.id)!;
     const direction = side ? 1 : -1;
     const track = used[side]++;
-    const y = top + side * body + direction * 20 * (track + 1);
+    const x = left + side * body + direction * 20 * (track + 1);
     function branch(id: string, source: boolean) {
       const node = positioned.get(id)!;
       const row = rows[node.layer];
       const sign = source ? 1 : -1;
-      const x = node.x + NODE_WIDTH / 2 + sign * (track + 1) * 50 / lanes[side];
-      const face = node.y + side * height;
-      const points = [{ x, y: face + direction * 7 }];
+      const y = node.y + height / 2 + sign * (track + 1) * 50 * height / NODE_WIDTH / lanes[side];
+      const face = node.x + side * NODE_WIDTH;
+      const points = [{ x: face + direction * 7, y }];
       // An interior member must exit through the row gap before turning.
       if (row[side ? row.length - 1 : 0] !== id) {
         const gap = face + direction * (12 + 8 * track / lanes[side]);
-        const outside = node.x + (source ? NODE_WIDTH : 0) + sign * (12 + 8 * track / lanes[side]);
-        points.push({ x, y: gap }, { x: outside, y: gap }, { x: outside, y });
+        const outside = node.y + (source ? height : 0) + sign * (12 + 8 * track / lanes[side]);
+        points.push({ x: gap, y }, { x: gap, y: outside }, { x, y: outside });
       } else {
         points.push({ x, y });
       }
@@ -329,8 +330,8 @@ export function computeDAGLayout(
   return {
     nodes: [...positioned.values()].filter(node => metadata.has(node.id)),
     edges: layoutEdges,
-    width: PAD * 2 + Math.max(1, rows.length) * (NODE_WIDTH + H_GAP) - H_GAP,
-    height: top + body + lanes[1] * 20 + PAD,
+    width: left + body + lanes[1] * 20 + PAD,
+    height: PAD * 2 + Math.max(1, rows.length) * rowPitch - V_GAP,
   };
 }
 

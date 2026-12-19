@@ -1087,6 +1087,14 @@ select optgroup {
   min-height: 0;
 }
 
+.workspace-body.graph-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .ws-tab {
   display: flex;
   flex-direction: column;
@@ -1828,7 +1836,6 @@ select optgroup {
   .ops-board .queue-strip :is(.insert-after, .insert-end) { border-right: 2px solid Highlight; }
 }
 
-.run-progress .dag-viewport { max-height: 40vh; }
 .run-progress [role=alert] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .run-node-history { margin-top: 8px; min-height: 0; }
 .run-node-history h4 {
@@ -1937,8 +1944,35 @@ select optgroup {
 .queues-tab [role=alert] { color: var(--vscode-errorForeground); }
 .queues-tab [aria-disabled=true] { opacity: 0.6; cursor: default; }
 
-.graph-tab { min-width: 0; }
-.graph-tab .run-progress { margin-top: 12px; }
+.graph-tab {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+}
+.graph-tab .graph-tabs { flex: none; }
+.graph-tab > #graph-run-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.graph-tab .run-progress {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 12px;
+}
+.graph-tab .run-progress .dag-viewport {
+  flex: 1 1 auto;
+  min-height: 28rem;
+  max-height: none;
+  overflow: auto;
+}
 .spec-link {
   border: none;
   background: transparent;

@@ -184,7 +184,7 @@ function ProjectPanel({
         })}
       </nav>
 
-      <section className={tab === "dashboard" ? "workspace-body ops-body" : "workspace-body"}>
+      <section className={tab === "dashboard" ? "workspace-body ops-body" : tab === "graph" ? "workspace-body graph-body" : "workspace-body"}>
         {tab === "dashboard" ? (
           <OpsBoard switching={switching} onPending={setPending} actions={actions} key={overview.projectHash}
             backlog={backlog}

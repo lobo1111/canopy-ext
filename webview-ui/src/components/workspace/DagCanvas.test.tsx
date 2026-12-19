@@ -20,6 +20,22 @@ const topology: GraphTopology = {
   edges: [],
 };
 
+it("renders a later linear node with a greater y than the first", () => {
+  const html = renderToStaticMarkup(
+    <DagCanvas
+      topology={{
+        ...topology,
+        edgeCount: 1,
+        edges: [{ id: "ab", from: "a", to: "b", condition: "pass" }],
+      }}
+      select={() => {}}
+    />,
+  );
+  const rects = [...html.matchAll(/<rect x="([^"]+)" y="([^"]+)"[^>]*class="dag-node-rect/g)];
+  expect(rects).toHaveLength(2);
+  expect(Number(rects[1][2])).toBeGreaterThan(Number(rects[0][2]));
+});
+
 it("uses pending not unknown when a run-scoped statuses Map is supplied", () => {
   const statuses = new Map([["a", "running"]]);
   const html = renderToStaticMarkup(
@@ -122,6 +138,6 @@ it("uses chart tokens for new kinds and foreground for route labels", () => {
   expect(css).toMatch(/\.dag-node-rect\.kind-gate[\s\S]*--vscode-charts-red/);
   expect(css).toMatch(/\.dag-node-rect\.kind-deliver[\s\S]*--vscode-charts-foreground/);
   expect(css).toMatch(/\.dag-edge-label\s*\{[^}]*fill:\s*var\(--canopy-fg\)/);
-  expect(css).toContain(".run-progress .dag-viewport { max-height: 40vh; }");
+  expect(css).not.toContain(".run-progress .dag-viewport { max-height: 40vh; }");
   expect(css).not.toMatch(/\.dag-node-rect\.kind-(router|join|gate|approval|deliver|parallel)[^{]*\{[^}]*grey/);
 });

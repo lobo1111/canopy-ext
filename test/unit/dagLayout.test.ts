@@ -24,9 +24,46 @@ describe("computeDAGLayout", () => {
     expect(byId.a.layer).toBe(0);
     expect(byId.b.layer).toBe(1);
     expect(byId.c.layer).toBe(2);
-    expect(byId.b.x).toBeGreaterThan(byId.a.x);
+    expect(byId.b.y).toBeGreaterThan(byId.a.y);
+    expect(byId.c.y).toBeGreaterThan(byId.b.y);
+    const center = (n: { x: number; width: number }) => n.x + n.width / 2;
+    expect(Math.abs(center(byId.a) - center(byId.b))).toBeLessThanOrEqual(1);
+    expect(Math.abs(center(byId.b) - center(byId.c))).toBeLessThanOrEqual(1);
     expect(layout.width).toBeGreaterThan(0);
     expect(layout.height).toBeGreaterThan(0);
+    expect(computeDAGLayout(
+      [
+        { id: "c", label: "C" },
+        { id: "b", label: "B" },
+        { id: "a", label: "A" },
+      ],
+      [
+        { id: "2", from: "b", to: "c" },
+        { id: "1", from: "a", to: "b" },
+      ],
+    )).toEqual(layout);
+  });
+
+  it("places diamond siblings on one row below the source", () => {
+    const layout = computeDAGLayout(
+      [
+        { id: "a", label: "A" },
+        { id: "b", label: "B" },
+        { id: "c", label: "C" },
+        { id: "d", label: "D" },
+      ],
+      [
+        { id: "1", from: "a", to: "b" },
+        { id: "2", from: "a", to: "c" },
+        { id: "3", from: "b", to: "d" },
+        { id: "4", from: "c", to: "d" },
+      ],
+    );
+    const byId = Object.fromEntries(layout.nodes.map((n) => [n.id, n]));
+    expect(byId.b.y).toBe(byId.c.y);
+    expect(byId.b.x).not.toBe(byId.c.x);
+    expect(byId.b.y).toBeGreaterThan(byId.a.y);
+    expect(byId.d.y).toBeGreaterThan(byId.b.y);
   });
 
   it("keeps coordinates non-overlapping for cyclic retry graphs", () => {
@@ -103,8 +140,11 @@ describe("adjacent forward segments", () => {
       expect(a.points).toHaveLength(2);
       for (const b of forward) {
         if (layer.get(a.from) !== layer.get(b.from) || a.from === b.from || a.to === b.to) continue;
-        // Segments span the same x interval, so intersection is a reversal of endpoint order.
-        expect((a.points[0].y - b.points[0].y) * (a.points[1].y - b.points[1].y)).toBeGreaterThan(0);
+        // Same-layer-to-next-layer forward segments span the same y interval;
+        // a crossing is a reversal of endpoint x order.
+        expect(a.points[0].y).toBe(b.points[0].y);
+        expect(a.points[1].y).toBe(b.points[1].y);
+        expect((a.points[0].x - b.points[0].x) * (a.points[1].x - b.points[1].x)).toBeGreaterThan(0);
       }
     }
     for (const edge of layout.edges.filter(e => e.isBackEdge)) {
@@ -121,7 +161,7 @@ describe("adjacent forward segments", () => {
 });
 
 
-it("carries a non-empty route onto the layout edge without changing left-to-right order", () => {
+it("carries a non-empty route onto the layout edge in top-to-bottom order", () => {
   const layout = computeDAGLayout(
     [
       { id: "router", label: "Choose" },
@@ -130,7 +170,7 @@ it("carries a non-empty route onto the layout edge without changing left-to-righ
     [{ id: "e-design", from: "router", to: "join", route: "design" }],
   );
   const byId = Object.fromEntries(layout.nodes.map((n) => [n.id, n]));
-  expect(byId.join.x).toBeGreaterThan(byId.router.x);
+  expect(byId.join.y).toBeGreaterThan(byId.router.y);
   expect(layout.edges.find((e) => e.id === "e-design")?.route).toBe("design");
 });
 
@@ -201,4 +241,12 @@ it("retains every arrow deterministically when a complete bipartite layer must c
   const layout = computeDAGLayout(nodes, edges);
   expect(layout.edges).toHaveLength(9);
   expect(computeDAGLayout(nodes.reverse(), edges.reverse())).toEqual(layout);
+});
+
+it("returns an empty layout for empty nodes and edges", () => {
+  const layout = computeDAGLayout([], []);
+  expect(layout.nodes).toEqual([]);
+  expect(layout.edges).toEqual([]);
+  expect(layout.width).toBeGreaterThan(0);
+  expect(layout.height).toBeGreaterThan(0);
 });
