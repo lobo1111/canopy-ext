@@ -79,6 +79,30 @@ describe("detectBackEdges", () => {
     expect(edges.find((e) => e.id === "1")?.isBackEdge).toBeFalsy();
   });
 
+  it("keeps a non-cyclic route edge forward", () => {
+    const edges = detectBackEdges(
+      [{ id: "router" }, { id: "design" }, { id: "join" }],
+      [
+        { id: "e-route", from: "router", to: "design", condition: "route", route: "design" },
+        { id: "e-error", from: "design", to: "join", condition: "error" },
+      ],
+    );
+    expect(edges.find((e) => e.id === "e-route")?.isBackEdge).toBeFalsy();
+    expect(edges.find((e) => e.id === "e-error")?.isBackEdge).toBeFalsy();
+  });
+
+  it("may mark a cyclic route edge as a back edge", () => {
+    const edges = detectBackEdges(
+      [{ id: "a" }, { id: "b" }],
+      [
+        { id: "fwd", from: "a", to: "b", condition: "route", route: "go" },
+        { id: "cyc", from: "b", to: "a", condition: "route", route: "back" },
+      ],
+    );
+    expect(edges.find((e) => e.id === "fwd")?.isBackEdge).toBeFalsy();
+    expect(edges.find((e) => e.id === "cyc")?.isBackEdge).toBe(true);
+  });
+
   it("keeps forward quorum edges when Test sorts first beside fail retries", () => {
     const ranks = [
       ["Start"],
@@ -218,6 +242,147 @@ describe("buildGraphTopology", () => {
     expect(topology.nodes.find((n) => n.id === "b")?.retries).toBe(2);
     expect(topology.nodes.find((n) => n.id === "b")?.lastStatus).toBe("pass");
     expect(topology.edges.find((e) => e.id === "e2")?.isBackEdge).toBe(true);
+    expect(topology.nodes.find((n) => n.id === "a")?.kind).toBe("check");
+    expect(topology.nodes.find((n) => n.id === "b")?.kind).toBe("agent");
+    expect(topology.nodes.every((n) => n.routes === undefined)).toBe(true);
+    expect(topology.edges.every((e) => e.route === undefined)).toBe(true);
+  });
+
+  it("keeps router and join topology including route labels", () => {
+    const topology = buildGraphTopology(
+      "hash",
+      {
+        id: "g-router",
+        name: "Router join",
+        status: "idle",
+        nodes: [
+          {
+            id: "router",
+            name: "Choose",
+            kind: "router",
+            position: 1,
+            config: { fanout: "one", decider: "agent" },
+            routes: [{
+              label: "design",
+              edge_id: "e-design",
+              to_node: "design",
+              fallback: false,
+              description: "Pick design",
+            }],
+          },
+          {
+            id: "design",
+            name: "Design",
+            kind: "agent",
+            position: 2,
+            config: { model: "auto", platform: "cursor" },
+          },
+          {
+            id: "join",
+            name: "Wait",
+            kind: "join",
+            position: 3,
+            config: { policy: "all", fail_fast: true, output: "collect", min_pass: 1 },
+          },
+          {
+            id: "gate",
+            name: "Gate",
+            kind: "gate",
+            position: 4,
+            config: {},
+          },
+          {
+            id: "mystery",
+            name: "Mystery",
+            kind: "widget",
+            position: 5,
+            config: {},
+          },
+          {
+            id: "ensemble",
+            name: "Design (quorum)",
+            kind: "quorum",
+            position: 6,
+            config: { policy: "all" },
+          },
+        ],
+        edges: [
+          {
+            id: "e-design",
+            from_node: "router",
+            to_node: "design",
+            condition: "route",
+            route: "design",
+          },
+          {
+            id: "e-error",
+            from_node: "design",
+            to_node: "join",
+            condition: "error",
+          },
+        ],
+      },
+      [],
+      0,
+    );
+
+    expect(topology.nodes.find((n) => n.id === "router")?.kind).toBe("router");
+    expect(topology.nodes.find((n) => n.id === "router")?.fanout).toBe("one");
+    expect(topology.nodes.find((n) => n.id === "router")?.decider).toBe("agent");
+    expect(topology.nodes.find((n) => n.id === "router")?.routes).toEqual([{
+      label: "design",
+      fallback: false,
+      edgeId: "e-design",
+      toNode: "design",
+    }]);
+    expect(topology.nodes.find((n) => n.id === "join")?.kind).toBe("join");
+    expect(topology.nodes.find((n) => n.id === "join")?.policy).toBe("all");
+    expect(topology.nodes.find((n) => n.id === "join")?.minPass).toBe(1);
+    expect(topology.nodes.find((n) => n.id === "join")?.failFast).toBe(true);
+    expect(topology.nodes.find((n) => n.id === "join")?.joinOutput).toBe("collect");
+    expect(topology.nodes.find((n) => n.id === "gate")?.kind).toBe("gate");
+    expect(topology.nodes.find((n) => n.id === "mystery")?.kind).toBe("other");
+    expect(topology.nodes.find((n) => n.id === "ensemble")?.kind).toBe("quorum");
+    expect(topology.nodes.find((n) => n.id === "ensemble")?.policy).toBeUndefined();
+    expect(topology.edges.find((e) => e.id === "e-design")?.route).toBe("design");
+    expect(topology.edges.find((e) => e.id === "e-error")?.route).toBeUndefined();
+    expect(topology.edges.find((e) => e.id === "e-error")?.isBackEdge).toBeFalsy();
+    expect(topology.nodes.find((n) => n.id === "design")?.model).toBe("auto");
+    expect(topology.nodes.find((n) => n.id === "design")?.platform).toBe("cursor");
+  });
+
+  it("leaves join and router config undefined when types do not match", () => {
+    const topology = buildGraphTopology(
+      "hash",
+      {
+        id: "g-bad",
+        name: "Bad config",
+        status: "idle",
+        nodes: [
+          {
+            id: "router",
+            name: "Choose",
+            kind: "router",
+            config: { fanout: 1, decider: true },
+          },
+          {
+            id: "join",
+            name: "Wait",
+            kind: "join",
+            config: { policy: 1, min_pass: "1", fail_fast: "true", output: false },
+          },
+        ],
+        edges: [],
+      },
+      [],
+      0,
+    );
+    expect(topology.nodes[0].fanout).toBeUndefined();
+    expect(topology.nodes[0].decider).toBeUndefined();
+    expect(topology.nodes[1].policy).toBeUndefined();
+    expect(topology.nodes[1].minPass).toBeUndefined();
+    expect(topology.nodes[1].failFast).toBeUndefined();
+    expect(topology.nodes[1].joinOutput).toBeUndefined();
   });
 });
 

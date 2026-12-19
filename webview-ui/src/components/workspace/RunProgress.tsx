@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { processorBusy, type ExtToWebviewMessage, type ProjectOverviewSpec, type ProjectOverviewGraph, type StepSnapshot } from "@shared/protocol";
+import { processorBusy, type ExtToWebviewMessage, type GraphDagNode, type ProjectOverviewSpec, type ProjectOverviewGraph, type StepSnapshot } from "@shared/protocol";
 import { postMessage } from "../../vscodeApi";
 import { AttemptDetails } from "./AttemptDetails";
 import { DagCanvas } from "./DagCanvas";
@@ -24,6 +24,40 @@ interface Props {
   specs?: ProjectOverviewSpec[];
   onOpenSpec?: (id: string) => void;
   onReturn?: () => void;
+}
+
+export function SelectedStepConfig({ node }: { node: GraphDagNode }) {
+  const rows: Array<{ label: string; value: string }> = [];
+  if (node.kind === "join") {
+    if (node.policy !== undefined) rows.push({ label: "Policy", value: node.policy });
+    if (node.minPass !== undefined) rows.push({ label: "Min pass", value: String(node.minPass) });
+    if (node.failFast !== undefined) rows.push({ label: "Fail fast", value: String(node.failFast) });
+    if (node.joinOutput !== undefined) rows.push({ label: "Output", value: node.joinOutput });
+  } else if (node.kind === "router") {
+    if (node.fanout !== undefined) rows.push({ label: "Fanout", value: node.fanout });
+    if (node.decider !== undefined) rows.push({ label: "Decider", value: node.decider });
+    if (node.routes && node.routes.length > 0) {
+      rows.push({
+        label: "Routes",
+        value: node.routes
+          .map((route) => (route.fallback ? `${route.label} (fallback)` : route.label))
+          .join(", "),
+      });
+    }
+  }
+  if (rows.length === 0) {
+    return null;
+  }
+  return (
+    <dl className="inspector-dl">
+      {rows.map((row) => (
+        <div key={row.label}>
+          <dt>{row.label}</dt>
+          <dd>{row.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 /** Next history selection: same attempt id collapses; otherwise opens/switches. */
@@ -168,12 +202,16 @@ export function RunProgress({ projectHash, graph, unavailable, focus, refresh, s
 
   const failure = unavailable || error;
   const spec = specs?.find(s => s.id === progress?.activeSpecId);
+  const selectedNode = selection
+    ? data?.topology.nodes.find(n => n.id === selection.node)
+    : undefined;
   const detailsPanel: ReactNode = selection ? (
     <section className="attempt-details" id={detailsId} aria-labelledby="attempt-title">
       <h4 id="attempt-title" tabIndex={-1} ref={detail}>
-        {data?.topology.nodes.find(n => n.id === selection.node)?.label ?? selection.node}
+        {selectedNode?.label ?? selection.node}
         {attempt && " · Attempt " + attempt.id}
       </h4>
+      {selectedNode ? <SelectedStepConfig node={selectedNode} /> : null}
       <button className="btn secondary" onClick={closeDetails}>Close details</button>
       {latest && latest.id !== attempt?.id && <button className="btn secondary"
         onClick={() => select(selection.node)}>View latest attempt</button>}

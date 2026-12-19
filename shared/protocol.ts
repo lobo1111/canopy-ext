@@ -496,7 +496,17 @@ export interface ProjectEventsSnapshot {
   updatedAt: number;
 }
 
-export type GraphNodeKind = "agent" | "check" | "quorum" | "parallel" | "other";
+export type GraphNodeKind =
+  | "agent"
+  | "check"
+  | "quorum"
+  | "parallel"
+  | "router"
+  | "join"
+  | "gate"
+  | "approval"
+  | "deliver"
+  | "other";
 
 export interface GraphDagNode {
   id: string;
@@ -510,6 +520,13 @@ export interface GraphDagNode {
   lastStatus?: string;
   lastDurationMs?: number;
   lastDurationLabel?: string;
+  routes?: Array<{ label: string; fallback?: boolean; edgeId?: string; toNode?: string }>;
+  fanout?: string;
+  decider?: string;
+  policy?: string;
+  minPass?: number;
+  failFast?: boolean;
+  joinOutput?: string;
 }
 
 export interface GraphDagEdge {
@@ -517,6 +534,7 @@ export interface GraphDagEdge {
   from: string;
   to: string;
   condition: string;
+  route?: string;
   isBackEdge?: boolean;
 }
 

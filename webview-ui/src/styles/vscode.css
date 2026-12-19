@@ -1522,6 +1522,24 @@ select optgroup {
   stroke: var(--vscode-charts-purple, #b180d7);
 }
 
+.dag-node-rect.kind-router,
+.dag-node-rect.kind-parallel {
+  stroke: var(--vscode-charts-orange, #e2a03f);
+}
+
+.dag-node-rect.kind-join {
+  stroke: var(--vscode-charts-yellow, #cca700);
+}
+
+.dag-node-rect.kind-gate,
+.dag-node-rect.kind-approval {
+  stroke: var(--vscode-charts-red, #f14c4c);
+}
+
+.dag-node-rect.kind-deliver {
+  stroke: var(--vscode-charts-foreground, var(--canopy-fg));
+}
+
 .dag-node-rect.status-fail,
 .dag-node-rect.status-error,
 .dag-node-rect.status-failed {
@@ -1529,6 +1547,12 @@ select optgroup {
 }
 
 .dag-node-label {
+  fill: var(--canopy-fg);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.dag-edge-label {
   fill: var(--canopy-fg);
   font-size: 11px;
   pointer-events: none;
@@ -1876,6 +1900,7 @@ select optgroup {
   .dag-arrow { fill: CanvasText; }
   .dag-node:focus-visible { outline-color: Highlight; }
   .dag-node-label { fill: CanvasText; }
+  .dag-edge-label { fill: CanvasText; }
   .dag-node-rect { stroke: CanvasText; fill: Canvas; }
 }
 

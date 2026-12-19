@@ -201,6 +201,144 @@ it("scopes knowledge deletion to the entry and project and propagates errors", a
   expect(call).toHaveBeenCalledTimes(2);
 });
 
+describe("CanopyClient.getGraph route wiring", () => {
+  function graphClient(payload: unknown) {
+    const client = new CanopyClient({} as ConstructorParameters<typeof CanopyClient>[0], 0);
+    const call = vi.fn().mockResolvedValue(payload);
+    Object.assign(client, { callToolJson: call });
+    return { client, call };
+  }
+
+  it("keeps 3.3 router routes, join kind, and edge route labels", async () => {
+    const { client, call } = graphClient({
+      id: "g-router",
+      name: "Router join",
+      status: "idle",
+      graph: {
+        nodes: [
+          {
+            id: "router",
+            name: "Choose",
+            kind: "router",
+            routes: [{
+              label: "design",
+              edge_id: "e-design",
+              to_node: "design",
+              fallback: false,
+            }],
+          },
+          {
+            id: "join",
+            name: "Wait",
+            kind: "join",
+            config: { policy: "all", fail_fast: true, output: "collect" },
+            routes: null,
+          },
+        ],
+        edges: [
+          {
+            id: "e-design",
+            from_node: "router",
+            to_node: "design",
+            condition: "route",
+            route: "design",
+          },
+          {
+            id: "e-error",
+            from_node: "design",
+            to_node: "join",
+            condition: "error",
+            route: null,
+          },
+        ],
+      },
+    });
+
+    const graph = await client.getGraph("g-router");
+    expect(call).toHaveBeenCalledWith("graph", { action: "get", graph_id: "g-router" });
+    expect(graph.nodes.find((n) => n.id === "router")?.kind).toBe("router");
+    expect(graph.nodes.find((n) => n.id === "router")?.routes).toEqual([{
+      label: "design",
+      edge_id: "e-design",
+      to_node: "design",
+      fallback: false,
+    }]);
+    expect(graph.nodes.find((n) => n.id === "join")?.kind).toBe("join");
+    expect(graph.nodes.find((n) => n.id === "join")?.routes).toBeUndefined();
+    expect(graph.edges.find((e) => e.id === "e-design")).toMatchObject({
+      condition: "route",
+      route: "design",
+    });
+    expect(graph.edges.find((e) => e.id === "e-error")).toMatchObject({
+      condition: "error",
+    });
+    expect(graph.edges.find((e) => e.id === "e-error")?.route).toBeUndefined();
+  });
+
+  it("treats 3.2 routes null and route null as missing without throwing", async () => {
+    const { client } = graphClient({
+      id: "g-32",
+      name: "Feature to VSIX",
+      status: "idle",
+      graph: {
+        nodes: [
+          { id: "start", name: "Start", kind: "agent", routes: null },
+          { id: "check", name: "Check", kind: "check", routes: null },
+          { id: "join", name: "Design (quorum)", kind: "quorum", routes: null },
+        ],
+        edges: [
+          { id: "e1", from_node: "start", to_node: "check", condition: "pass", route: null },
+        ],
+      },
+    });
+
+    const graph = await client.getGraph("g-32");
+    expect(graph.nodes.map((n) => n.kind)).toEqual(["agent", "check", "quorum"]);
+    expect(graph.nodes.every((n) => n.routes === undefined)).toBe(true);
+    expect(graph.edges[0].condition).toBe("pass");
+    expect(graph.edges[0].route).toBeUndefined();
+  });
+
+  it("skips invalid route rows and missing optional fields without throwing", async () => {
+    const { client } = graphClient({
+      id: "g-bad",
+      name: "Malformed",
+      status: "idle",
+      graph: {
+        nodes: [
+          {
+            id: "router",
+            name: "Choose",
+            kind: "router",
+            routes: [
+              { label: "" },
+              { description: "no label" },
+              {
+                label: "ok",
+                description: 12,
+                fallback: "yes",
+                edge_id: 9,
+                to_node: null,
+              },
+              "skip",
+            ],
+          },
+          { id: "other", name: "Other", kind: "agent", routes: "not-an-array" },
+        ],
+        edges: [
+          { id: "e1", from_node: "router", to_node: "other", condition: null, route: "" },
+        ],
+      },
+    });
+
+    const graph = await client.getGraph("g-bad");
+    expect(graph.nodes.find((n) => n.id === "router")?.routes).toEqual([{ label: "ok" }]);
+    expect(graph.nodes.find((n) => n.id === "other")?.routes).toBeUndefined();
+    expect(graph.edges[0].condition).toBe("always");
+    expect(graph.edges[0].route).toBeUndefined();
+  });
+});
+
 it("creates a named queue once and rejects missing identity", async () => {
   const client = new CanopyClient({} as ConstructorParameters<typeof CanopyClient>[0], 0);
   const call = vi.fn().mockResolvedValueOnce({ queue: { id: "b" } }).mockResolvedValueOnce({});

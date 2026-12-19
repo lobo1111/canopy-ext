@@ -8,6 +8,7 @@ export interface DagLayoutInputEdge {
   from: string;
   to: string;
   isBackEdge?: boolean;
+  route?: string;
 }
 
 export interface DagLayoutNode {
@@ -25,6 +26,7 @@ export interface DagLayoutEdge {
   from: string;
   to: string;
   isBackEdge: boolean;
+  route?: string;
   points: Array<{ x: number; y: number }>;
 }
 

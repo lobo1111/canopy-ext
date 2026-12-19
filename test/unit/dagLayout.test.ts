@@ -121,6 +121,19 @@ describe("adjacent forward segments", () => {
 });
 
 
+it("carries a non-empty route onto the layout edge without changing left-to-right order", () => {
+  const layout = computeDAGLayout(
+    [
+      { id: "router", label: "Choose" },
+      { id: "join", label: "Wait" },
+    ],
+    [{ id: "e-design", from: "router", to: "join", route: "design" }],
+  );
+  const byId = Object.fromEntries(layout.nodes.map((n) => [n.id, n]));
+  expect(byId.join.x).toBeGreaterThan(byId.router.x);
+  expect(layout.edges.find((e) => e.id === "e-design")?.route).toBe("design");
+});
+
 it("keeps Test after Implement in the expanded Feature to VSIX run", () => {
   const ranks = [["Start"], ["Design 1", "Design 2"], ["Design"], ["UX 1", "UX 2"],
     ["UX"], ["Implement 1", "Implement 2"], ["Implement"], ["Test"], ["Package"], ["Install"]];

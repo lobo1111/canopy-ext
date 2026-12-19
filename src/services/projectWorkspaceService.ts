@@ -555,7 +555,7 @@ export function mapEventLevel(kind: string, message: string): GraphEventLevel {
 
 export function detectBackEdges(
   nodes: Array<{ id: string }>,
-  edges: Array<{ id: string; from: string; to: string; condition: string }>,
+  edges: Array<{ id: string; from: string; to: string; condition: string; route?: string }>,
 ): GraphDagEdge[] {
   const forward = new Map(nodes.map(node => [node.id, [] as typeof edges]));
   const back = new Set<string>();
@@ -605,10 +605,11 @@ export function buildGraphTopology(
         : undefined;
       const retries = readRetryLimit(node.infra_config);
       const config = node.config ?? {};
+      const kind = mapNodeKind(node.kind);
       return {
         id: node.id,
         label: node.name,
-        kind: mapNodeKind(node.kind),
+        kind,
         position: node.position ?? undefined,
         model: typeof config.model === "string" ? config.model : undefined,
         platform:
@@ -620,6 +621,21 @@ export function buildGraphTopology(
         lastDurationMs: durationMs,
         lastDurationLabel:
           typeof durationMs === "number" ? formatDuration(durationMs) : undefined,
+        routes: topologyRoutes(node.routes),
+        ...(kind === "router"
+          ? {
+              fanout: typeof config.fanout === "string" ? config.fanout : undefined,
+              decider: typeof config.decider === "string" ? config.decider : undefined,
+            }
+          : {}),
+        ...(kind === "join"
+          ? {
+              policy: typeof config.policy === "string" ? config.policy : undefined,
+              minPass: typeof config.min_pass === "number" ? config.min_pass : undefined,
+              failFast: typeof config.fail_fast === "boolean" ? config.fail_fast : undefined,
+              joinOutput: typeof config.output === "string" ? config.output : undefined,
+            }
+          : {}),
       };
     });
 
@@ -630,6 +646,7 @@ export function buildGraphTopology(
       from: edge.from_node,
       to: edge.to_node,
       condition: edge.condition ?? "always",
+      route: edge.route,
     })),
   );
 
@@ -901,10 +918,29 @@ function mapNodeKind(kind: string): GraphNodeKind {
     case "check":
     case "quorum":
     case "parallel":
+    case "router":
+    case "join":
+    case "gate":
+    case "approval":
+    case "deliver":
       return kind;
     default:
       return "other";
   }
+}
+
+function topologyRoutes(
+  routes: CanopyGraphDetail["nodes"][number]["routes"],
+): GraphDagNode["routes"] {
+  if (!routes) {
+    return undefined;
+  }
+  return routes.map((route) => ({
+    label: route.label,
+    ...(typeof route.fallback === "boolean" ? { fallback: route.fallback } : {}),
+    ...(typeof route.edge_id === "string" ? { edgeId: route.edge_id } : {}),
+    ...(typeof route.to_node === "string" ? { toNode: route.to_node } : {}),
+  }));
 }
 
 function readRetryLimit(

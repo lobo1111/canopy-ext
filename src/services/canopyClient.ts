@@ -35,6 +35,14 @@ export interface CanopySpecNoteRecord {
   updated_at?: string | null;
 }
 
+export interface CanopyGraphRouteRecord {
+  label: string;
+  description?: string;
+  fallback?: boolean;
+  edge_id?: string;
+  to_node?: string;
+}
+
 export interface CanopyGraphNodeRecord {
   id: string;
   name: string;
@@ -42,6 +50,7 @@ export interface CanopyGraphNodeRecord {
   position?: number | null;
   config?: Record<string, unknown> | null;
   infra_config?: Record<string, unknown> | null;
+  routes?: CanopyGraphRouteRecord[];
 }
 
 export interface CanopyGraphEdgeRecord {
@@ -49,6 +58,7 @@ export interface CanopyGraphEdgeRecord {
   from_node: string;
   to_node: string;
   condition?: string | null;
+  route?: string;
 }
 
 /** Spec binding returned on graph.get; used for Run-progress scope. */
@@ -626,6 +636,7 @@ export class CanopyClient {
           infra_config:
             (r.infra_config as Record<string, unknown> | null | undefined) ??
             null,
+          routes: mapGraphRoutes(r.routes),
         };
       }),
       edges: edgesRaw.map((row) => {
@@ -635,6 +646,7 @@ export class CanopyClient {
           from_node: String(r.from_node ?? r.from ?? ""),
           to_node: String(r.to_node ?? r.to ?? ""),
           condition: (r.condition as string | null | undefined) ?? "always",
+          route: typeof r.route === "string" && r.route.length > 0 ? r.route : undefined,
         };
       }),
     };
@@ -963,6 +975,37 @@ export class CanopyClient {
 
     return { sessionId, body: message };
   }
+}
+
+function mapGraphRoutes(value: unknown): CanopyGraphRouteRecord[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const routes: CanopyGraphRouteRecord[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") {
+      continue;
+    }
+    const row = item as Record<string, unknown>;
+    if (typeof row.label !== "string" || row.label.length === 0) {
+      continue;
+    }
+    const route: CanopyGraphRouteRecord = { label: row.label };
+    if (typeof row.description === "string") {
+      route.description = row.description;
+    }
+    if (typeof row.fallback === "boolean") {
+      route.fallback = row.fallback;
+    }
+    if (typeof row.edge_id === "string") {
+      route.edge_id = row.edge_id;
+    }
+    if (typeof row.to_node === "string") {
+      route.to_node = row.to_node;
+    }
+    routes.push(route);
+  }
+  return routes;
 }
 
 function mapSpec(row: unknown): CanopySpecRecord {
