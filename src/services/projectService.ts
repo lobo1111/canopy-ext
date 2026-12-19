@@ -24,6 +24,7 @@ export class ProjectService {
   private filter = "";
   private connection: ConnectionState = "connecting";
   private connectionError: string | undefined;
+  private refreshError: string | undefined;
   private daemonStatus: DaemonStatus | undefined;
   private pollTimer: NodeJS.Timeout | undefined;
   private lastSuccessfulRefreshAt?: number;
@@ -67,6 +68,10 @@ export class ProjectService {
 
   getConnectionError(): string | undefined {
     return this.connectionError;
+  }
+
+  getRefreshError(): string | undefined {
+    return this.refreshError;
   }
 
   getFilter(): string {
@@ -188,9 +193,13 @@ export class ProjectService {
     this.connectionError = status.error;
 
     if (!status.connected) {
+      const hadRefreshError = this.refreshError !== undefined;
+      this.refreshError = undefined;
       this.logger.debug("Canopy daemon offline", status.error ?? "");
       if (connectionChanged) {
         this.emitter.emit("connection");
+      }
+      if (connectionChanged || hadRefreshError) {
         this.emitter.emit("changed");
       }
       return;
@@ -198,7 +207,7 @@ export class ProjectService {
 
     try {
       const [records, specs, graphs] = await Promise.all([
-        this.client.searchProjects(""),
+        this.client.listProjects(),
         this.client.listAllSpecs(),
         this.client.listGraphs(),
       ]);
@@ -207,6 +216,7 @@ export class ProjectService {
         ...record,
         counts: countsForProject(record, specs, graphs),
       }));
+      this.refreshError = undefined;
       this.lastSuccessfulRefreshAt = Date.now();
 
       if (connectionChanged) {
@@ -214,11 +224,11 @@ export class ProjectService {
       }
       this.emitter.emit("changed");
     } catch (err) {
-      this.connection = "disconnected";
-      this.connectionError = err instanceof Error ? err.message : String(err);
-      this.logger.warn("Failed to refresh Canopy projects", this.connectionError);
-      this.client.resetSession();
-      this.emitter.emit("connection");
+      this.refreshError = err instanceof Error ? err.message : String(err);
+      this.logger.warn("Failed to refresh Canopy projects", this.refreshError);
+      if (connectionChanged) {
+        this.emitter.emit("connection");
+      }
       this.emitter.emit("changed");
     }
   }

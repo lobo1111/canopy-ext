@@ -26,7 +26,7 @@ describe("ProjectService", () => {
         version: "3.2.3",
         port: 7755,
       })),
-      searchProjects: vi.fn(async () => [
+      listProjects: vi.fn(async () => [
         {
           name: "alpha",
           path: "/tmp/alpha",
@@ -42,6 +42,9 @@ describe("ProjectService", () => {
           tags: null,
         },
       ]),
+      searchProjects: vi.fn(async () => {
+        throw new Error("searchProjects must not list the registry");
+      }),
       listAllSpecs: vi.fn(async () => [
         { id: "1", name: "a", status: "running", workdir: "/tmp/alpha" },
         { id: "2", name: "b", status: "pending", workdir: "/tmp/alpha" },
@@ -147,6 +150,35 @@ describe("ProjectService", () => {
   it("filters by name", () => {
     service.setFilter("csc");
     expect(service.getProjects().map((p) => p.name)).toEqual(["bravo-csc"]);
+  });
+
+  it("refresh uses listProjects, not searchProjects", async () => {
+    expect(client.listProjects).toHaveBeenCalled();
+    expect(client.searchProjects).not.toHaveBeenCalled();
+    expect(service.getConnection()).toBe("connected");
+    expect(service.getProject("aaa")).toBeDefined();
+  });
+
+  it("keeps the daemon connected when listProjects fails after a successful status", async () => {
+    const lastAt = service.getLastSuccessfulRefreshAt();
+    expect(lastAt).toEqual(expect.any(Number));
+    expect(service.getProject("aaa")?.name).toBe("alpha");
+
+    vi.mocked(client.listProjects).mockRejectedValueOnce(new Error("query missing"));
+    await service.refresh();
+
+    expect(service.getConnection()).toBe("connected");
+    expect(service.getRefreshError()).toBe("query missing");
+    expect(service.getConnectionError()).toBeUndefined();
+    expect(service.getProject("aaa")?.name).toBe("alpha");
+    expect(client.resetSession).not.toHaveBeenCalled();
+    expect(service.getLastSuccessfulRefreshAt()).toBe(lastAt);
+
+    await service.refresh();
+    expect(service.getConnection()).toBe("connected");
+    expect(service.getRefreshError()).toBeUndefined();
+    expect(service.getProject("aaa")?.name).toBe("alpha");
+    expect(service.getLastSuccessfulRefreshAt()).toEqual(expect.any(Number));
   });
 });
 

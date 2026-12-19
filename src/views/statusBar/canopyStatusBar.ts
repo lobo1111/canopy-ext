@@ -36,7 +36,7 @@ export function createCanopyStatusBar(
     const refreshing = projects.isRefreshing();
     const connection = projects.getConnection();
     const state = connection === "disconnected" ? "offline" : connection;
-    const error = projects.getConnectionError();
+    const error = projects.getRefreshError() ?? projects.getConnectionError();
     const { version, port } = projects.getDaemonStatus() ?? {};
     const active = panels.getActiveProject();
     const path = active && projects.getProject(active.hash)?.path;
@@ -61,7 +61,7 @@ export function createCanopyStatusBar(
     ].filter(Boolean).join("\n");
     item.accessibilityInformation = {
       role: "button",
-      label: `Refresh Canopy projects, ${refreshing ? "refreshing, " : ""}${state}, last successful refresh: ${timestamp}`,
+      label: `Refresh Canopy projects, ${refreshing ? "refreshing, " : ""}${state}, last successful refresh: ${timestamp}${error ? `, Last error: ${error}` : ""}`,
     };
   }
 

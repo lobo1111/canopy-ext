@@ -1,6 +1,6 @@
 # Projects and Dashboard
 
-Open **Canopy → Projects** in the Activity Bar. The tree shows active, queued and done counts. Filter by name to find a project. Clear the filter and refresh if a project seems missing. For connection errors see [daemon troubleshooting](architecture.md).
+Open **Canopy → Projects** in the Activity Bar. The tree shows active, queued and done counts. Filter by name to find a project. Clear the filter and refresh if a project seems missing. Projects stays connected when the daemon answers `agent status`; a later list/spec/graph refresh error is shown in the tree and status-bar tooltip, and `Daemon offline` means the daemon status call failed. For connection errors see [daemon troubleshooting](architecture.md).
 
 Use **Canopy: Add Project** to register a directory accessible to the daemon. Select its entry to open the project panel. To unregister a project, choose **Remove Project** and confirm the target. The daemon removes the registration and keeps the folder on disk.
 

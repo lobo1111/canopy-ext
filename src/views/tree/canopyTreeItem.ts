@@ -58,6 +58,7 @@ export class CanopyStatusTreeItem extends vscode.TreeItem {
     super(message, vscode.TreeItemCollapsibleState.None);
     this.id = "__canopy_status__";
     this.contextValue = "canopyStatus";
+    this.tooltip = message;
     this.iconPath = new vscode.ThemeIcon(
       offline ? "debug-disconnect" : "info",
     );

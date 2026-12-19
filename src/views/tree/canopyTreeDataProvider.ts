@@ -59,6 +59,15 @@ export class CanopyTreeDataProvider
     }
 
     const projects = this.projects.getProjects();
+    const refreshError = this.projects.getRefreshError();
+    if (refreshError) {
+      rows.push(new CanopyStatusTreeItem(refreshError, false));
+      if (projects.length > 0) {
+        rows.push(...projects.map((project) => new CanopyTreeItem(project)));
+      }
+      return Promise.resolve(rows);
+    }
+
     if (projects.length === 0) {
       rows.push(
         new CanopyStatusTreeItem(

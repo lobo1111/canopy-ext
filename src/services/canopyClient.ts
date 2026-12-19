@@ -259,6 +259,14 @@ export class CanopyClient {
     });
   }
 
+  /**
+   * Canopy 3.3.0 has no project list action, and empty search cannot enumerate
+   * the registry. Read the same sqlite table unregisterProject already uses.
+   */
+  async listProjects(): Promise<CanopyProjectRecord[]> {
+    return readProjectRegistry(path.join(this.home, ".canopy", "background_agents.db"));
+  }
+
   async registerProject(projectPath: string): Promise<CanopyProjectRecord> {
     const raw = (await this.callToolJson("project", {
       action: "register",
@@ -997,6 +1005,92 @@ export class CanopyClient {
 
     return { sessionId, body: message };
   }
+}
+
+export interface ProjectRegistryRow {
+  hash?: unknown;
+  path?: unknown;
+  name?: unknown;
+  description?: unknown;
+  tags?: unknown;
+}
+
+export function mapProjectRegistryRow(row: ProjectRegistryRow): CanopyProjectRecord {
+  const projectPath = String(row.path ?? "");
+  const rawName = row.name == null ? "" : String(row.name);
+  return {
+    workdir_hash: String(row.hash ?? ""),
+    path: projectPath,
+    name: rawName.length > 0 ? rawName : path.basename(projectPath),
+    description: row.description == null ? null : String(row.description),
+    tags: mapProjectRegistryTags(row.tags),
+  };
+}
+
+function mapProjectRegistryTags(tags: unknown): string[] | null {
+  if (tags == null) {
+    return null;
+  }
+  if (Array.isArray(tags)) {
+    return tags.every((tag) => typeof tag === "string") ? tags : null;
+  }
+  if (typeof tags !== "string" || tags.length === 0) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(tags) as unknown;
+    if (!Array.isArray(parsed) || parsed.some((tag) => typeof tag !== "string")) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function readProjectRegistry(dbPath: string): Promise<CanopyProjectRecord[]> {
+  if (!fs.existsSync(dbPath)) {
+    throw new Error(`Canopy database not found at ${dbPath}`);
+  }
+
+  const stdout = await new Promise<string>((resolve, reject) => {
+    const child = spawn(
+      "python3",
+      [
+        "-c",
+        "import json,sqlite3,sys; conn=sqlite3.connect(sys.argv[1]); conn.row_factory=sqlite3.Row; rows=conn.execute('SELECT hash, path, name, description, tags FROM projects').fetchall(); print(json.dumps([dict(row) for row in rows]))",
+        dbPath,
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d: Buffer) => {
+      out += d.toString();
+    });
+    child.stderr.on("data", (d: Buffer) => {
+      err += d.toString();
+    });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code !== 0) {
+        reject(new Error(err || `listProjects exited ${code}`));
+        return;
+      }
+      resolve(out);
+    });
+  });
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout) as unknown;
+  } catch {
+    throw new Error("Invalid project registry listing");
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error("Invalid project registry listing");
+  }
+  return parsed.map((row) => mapProjectRegistryRow(row as ProjectRegistryRow));
 }
 
 function mapPendingApproval(value: unknown): GraphPendingApproval | undefined {

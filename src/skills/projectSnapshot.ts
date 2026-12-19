@@ -9,9 +9,14 @@ export async function buildProjectSnapshotText(
   const connection = projects.getConnection();
   const filter = projects.getFilter();
   const list = projects.getProjects();
+  const refreshError = projects.getRefreshError();
+  const daemonLine =
+    connection === "connected" && refreshError
+      ? `connected (refresh: ${refreshError})`
+      : `${connection}${projects.getConnectionError() ? ` (${projects.getConnectionError()})` : ""}`;
   const lines: string[] = [
     "Live Canopy project snapshot:",
-    `- Daemon: ${connection}${projects.getConnectionError() ? ` (${projects.getConnectionError()})` : ""}`,
+    `- Daemon: ${daemonLine}`,
     filter ? `- Active filter: ${filter}` : "- Active filter: none",
     `- Registered projects: ${list.length}`,
   ];

@@ -15,11 +15,18 @@ afterEach(() => { vi.useRealTimers(); });
 
 it("tracks pulls and focus while ticking locally until disposal", async () => {
   vi.useFakeTimers();
-  const item = { text: "", tooltip: "", command: "", show: vi.fn(), dispose: vi.fn() };
+  const item = {
+    text: "",
+    tooltip: "",
+    command: "",
+    accessibilityInformation: undefined as { role?: string; label?: string } | undefined,
+    show: vi.fn(),
+    dispose: vi.fn(),
+  };
   create.mockReturnValue(item);
   const client = {
     status: vi.fn().mockResolvedValue({ connected: true, version: "3.2.3", port: 7755 }),
-    searchProjects: vi.fn().mockResolvedValue([
+    listProjects: vi.fn().mockResolvedValue([
       { workdir_hash: "a", path: "/tmp/alpha", name: "Alpha" },
       { workdir_hash: "b", path: "/tmp/bravo", name: "Bravo" },
     ]),
@@ -72,8 +79,12 @@ it("tracks pulls and focus while ticking locally until disposal", async () => {
 
   client.listGraphs.mockRejectedValueOnce(new Error("read failed"));
   await projects.refresh();
-  expect(item.text).toContain("1h ago · offline");
+  expect(item.text).toContain("connected");
+  expect(item.text).not.toContain("offline");
+  expect(item.text).toContain("1h ago · connected");
   expect(item.tooltip).toContain("Last error: read failed");
+  expect(item.tooltip).toContain("Connection: connected");
+  expect(String(item.accessibilityInformation?.label ?? "")).toContain("Last error: read failed");
   await projects.refresh();
   expect(item.text).toContain("just now · connected");
   expect(item.tooltip).not.toContain("read failed");
@@ -84,4 +95,47 @@ it("tracks pulls and focus while ticking locally until disposal", async () => {
   client.listGraphs.mockRejectedValueOnce(new Error("after disposal"));
   await projects.refresh();
   expect(item.text).toContain("just now · connected");
+});
+
+it("status-bar connected-on-refresh-failure keeps connected and Last error", async () => {
+  const item = {
+    text: "",
+    tooltip: "",
+    command: "",
+    accessibilityInformation: undefined as { role?: string; label?: string } | undefined,
+    show: vi.fn(),
+    dispose: vi.fn(),
+  };
+  create.mockReturnValue(item);
+  const client = {
+    status: vi.fn().mockResolvedValue({ connected: true, version: "3.3.0", port: 7755 }),
+    listProjects: vi.fn().mockResolvedValue([
+      { workdir_hash: "a", path: "/tmp/alpha", name: "Alpha" },
+    ]),
+    listGraphs: vi.fn().mockResolvedValue([]),
+    listAllSpecs: vi.fn().mockResolvedValue([]),
+    resetSession: vi.fn(),
+  };
+  const projects = new ProjectService({ warn: vi.fn() } as unknown as Logger,
+    client as unknown as CanopyClient, 60000);
+  const bar = createCanopyStatusBar(projects, {
+    getActiveProject: () => undefined,
+    onActiveProjectChanged: () => ({ dispose: vi.fn() }),
+  });
+
+  await projects.refresh();
+  expect(item.text).toContain("connected · 3.3.0 · :7755");
+
+  client.listGraphs.mockRejectedValueOnce(new Error("read failed"));
+  await projects.refresh();
+  expect(item.text).toContain("connected");
+  expect(item.text).not.toContain("offline");
+  expect(item.tooltip).toContain("Last error: read failed");
+  expect(projects.getConnection()).toBe("connected");
+  expect(client.resetSession).not.toHaveBeenCalled();
+
+  await projects.refresh();
+  expect(item.text).toContain("connected");
+  expect(item.tooltip).not.toContain("read failed");
+  bar.dispose();
 });
