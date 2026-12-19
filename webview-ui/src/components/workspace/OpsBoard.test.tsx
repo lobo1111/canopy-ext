@@ -555,14 +555,17 @@ it("keeps six views and reports missing execution graphs without falling back to
   expect(render()).toContain("Other · Pinned · old");
   expect(render()).toContain("Return to live processor");
   focus.executionId = "";
-  expect(render()).toContain("Other · Execution unknown");
+  expect(render()).toContain("Other · Pinned");
   expect(render()).not.toContain("Pinned · old");
+  expect(render()).not.toContain("Execution unknown");
   focus.projectHash = "different";
   expect(render()).toMatch(/aria-selected="true"[^>]*>Build<\/button>/);
   expect(render()).not.toContain("Return to live processor");
   focus.projectHash = "hash";
   overview.graphs.pop();
   expect(render()).toContain("Graph unavailable · other");
+  expect(render()).toContain("other · Pinned");
+  expect(render()).not.toContain("Execution unknown");
   expect(render()).not.toContain("Build · Pinned");
   expect(render()).toMatch(/Return to live processor.*Retry.*role="alert"/);
   overview.status = "offline";

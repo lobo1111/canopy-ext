@@ -264,15 +264,25 @@ it("keeps Retry affordance without duplicate outcome alert/status chrome", () =>
   expect(src).not.toMatch(/statusRef/);
 });
 
-it("renders sections, commit and notes instead of the fallback, preserving unknown execution identity", () => {
+it("renders sections, commit and notes instead of the fallback, omitting a missing linked execution id", () => {
   const html = renderToStaticMarkup(<SpecReader overview={overview} specId={detail.id} detail={{
     ...detail, commitMessage: "commit text", description: "unused fallback",
     sections: [{ id: "s", title: "Objective", body: "~~old~~" }],
     notes: [{ id: "n", author: "A", kind: "note", when: "now", summary: "", body: "**note body**" }],
     linkedExecutions: [{ ...detail.linkedExecutions![0], id: undefined }],
   }} />);
-  for (const text of ["commit text", "Objective", "<del>old</del>", "Notes (1)", "<strong>note body</strong>", "execution unknown"]) {
+  for (const text of ["commit text", "Objective", "<del>old</del>", "Notes (1)", "<strong>note body</strong>", "FEAT-4", "Feature to VSIX"]) {
     expect(html).toContain(text);
   }
   expect(html).not.toContain("unused fallback");
+  expect(html).not.toContain("execution unknown");
+  expect(html).not.toContain("Execution unknown");
+});
+
+it("keeps the unlabeled legacy empty-state sentence when no linked executions exist", () => {
+  const html = renderToStaticMarkup(<SpecReader overview={overview} specId={detail.id} detail={{
+    ...detail, linkedExecutions: [],
+  }} />);
+  expect(html).toContain("No linked executions. Legacy attempts without an execution id stay unlabeled until the daemon provides one.");
+  expect(html).not.toContain("execution unknown");
 });

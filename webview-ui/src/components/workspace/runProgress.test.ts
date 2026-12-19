@@ -371,10 +371,29 @@ it("pages past other executions for a pin without borrowing live state", () => {
 it("limits unknown links to unidentified linked attempts, even on an active graph", () => {
   const snapshot = { ...data, attempts: [...data.attempts, { ...data.attempts[0], id: "foreign" }] };
   const unknown = runProgress(graph, snapshot, { executionId: "", attemptIds: ["4", "1"] });
-  expect(unknown.summary).toBe("Build · Execution unknown");
+  expect(unknown.summary).toBe("Build · Pinned");
   expect(unknown.execution).toBeUndefined();
   expect(unknown.historyRows.map(row => row.id)).toEqual(["4"]);
   expect(runProgress(graph, snapshot, { executionId: "", attemptIds: [] }).scoped).toEqual([]);
+});
+
+it("completed unscoped run with attempts and no execution ID omits unknown wording", () => {
+  const finished = { ...graph, name: "Feature to VSIX", status: "completed" };
+  const progress = runProgress(finished, {
+    ...data,
+    activeExecutionId: undefined,
+    activeSpecId: "spec-b",
+    attempts: [
+      { id: "2", node_id: "n", node_name: "Test", status: "passed", spec_id: "spec-b" },
+      { id: "1", node_id: "n", node_name: "Test", status: "failed", spec_id: "spec-b" },
+    ],
+  });
+  expect(progress.execution).toBeUndefined();
+  expect(progress.historyRows.map(row => row.id)).toEqual(["2", "1"]);
+  expect(progress.summary).toContain("Completed");
+  expect(progress.summary).not.toMatch(/execution unknown/i);
+  expect(progress.summary).not.toContain("Execution unknown");
+  expect(progress.summary).not.toContain("Latest known");
 });
 
 it("selects newer legacy work ahead of an older execution without mixing their attempts", () => {

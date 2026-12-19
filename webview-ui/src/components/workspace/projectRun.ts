@@ -115,15 +115,9 @@ export function runProgress(
     .map(id => nodes.find(n => n.id === id)?.label)
     .filter((value): value is string => !!value);
   const currentLabel = liveLabels.length > 1 ? liveLabels.join(" · ") : (node?.label ?? current);
-  const label = busy
-    ? "Active"
-    : !execution && attempts.length
-      ? "Latest known · execution unknown"
-      : status === "completed"
-        ? "Completed"
-        : "Latest";
+  const label = busy ? "Active" : status === "completed" ? "Completed" : "Latest";
   const summary = override !== undefined
-    ? [graph.name, override ? "Pinned · " + override : "Execution unknown", currentLabel || node?.label].filter(Boolean).join(" · ")
+    ? [graph.name, override ? "Pinned · " + override : "Pinned", currentLabel || node?.label].filter(Boolean).join(" · ")
     : [graph.name, status, currentLabel, label].filter(Boolean).join(" · ");
   const takenRoutes = takenRoutesFrom(nodes, latestByNode);
 

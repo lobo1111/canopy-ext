@@ -203,9 +203,7 @@ export function SpecReader({
                   <ul className="linked-execution-list">
                     {linked.map((exec) => {
                       const key = `${exec.graphId}:${exec.id ?? "unknown"}:${exec.startedAt ?? ""}:${exec.attemptIds[0] ?? ""}`;
-                      const shortId = exec.id
-                        ? exec.id.slice(0, 8)
-                        : "execution unknown";
+                      const shortId = exec.id ? exec.id.slice(0, 8) : undefined;
                       return (
                         <li key={key}>
                           <button
@@ -226,7 +224,7 @@ export function SpecReader({
                             <span className="muted">
                               {formatWhen(exec.startedAt)}
                             </span>
-                            <span className="mono muted">{shortId}</span>
+                            {shortId ? <span className="mono muted">{shortId}</span> : null}
                             <span className="muted">{exec.graphName ?? exec.graphId.slice(0, 8)}</span>
                           </button>
                         </li>

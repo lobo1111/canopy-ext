@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { isAwaitingApprovalGraphStatus, processorBusy, type ExtToWebviewMessage, type GraphDagNode, type GraphPendingApproval, type GraphTopology, type ProjectOverviewSpec, type ProjectOverviewGraph, type StepAttempt, type StepSnapshot } from "@shared/protocol";
 import { postMessage } from "../../vscodeApi";
 import { Markdown } from "../Markdown";
@@ -199,6 +199,39 @@ export function SelectedGraphViews({
         onSelect={selectHistory}
       />
     </div>
+  </>;
+}
+
+export function RunProgressHeader({
+  headingRef, unavailable, focus, progress, loaded, spec, busy, onOpenSpec,
+}: {
+  headingRef?: Ref<HTMLHeadingElement>;
+  unavailable?: string;
+  focus?: RunFocus;
+  progress?: ReturnType<typeof runProgress>;
+  loaded?: boolean;
+  spec?: ProjectOverviewSpec;
+  busy?: boolean;
+  onOpenSpec?: (id: string) => void;
+}) {
+  const execution = progress?.execution;
+  return <>
+    <h3 id="run-title" ref={headingRef} tabIndex={-1}>Run progress{" "}
+      <span aria-live="polite">
+        {unavailable && focus
+          ? `· ${focus.graphId} · Pinned${focus.executionId ? ` · ${focus.executionId}` : ""}`
+          : progress && !unavailable && `· ${progress.summary}`}
+      </span>
+    </h3>
+    {loaded && progress?.hasScope && <p>
+      {focus ? "Pinned run" : busy ? "Processing" : "Latest run"} ·{" "}
+      {spec ? <a className="spec-link" href={`#spec-${spec.id}`} onClick={event => {
+        event.preventDefault();
+        onOpenSpec?.(spec.id);
+      }}>{spec.name}</a>
+        : "Spec unavailable"}
+    </p>}
+    {!focus && loaded && execution ? <span className="muted">{"Execution · " + execution}</span> : null}
   </>;
 }
 
@@ -445,23 +478,16 @@ export function RunProgress({
   ) : null;
 
   return <section className="ws-section run-progress" aria-labelledby="run-title">
-    <h3 id="run-title" ref={heading} tabIndex={-1}>Run progress{" "}
-      <span aria-live="polite">
-        {unavailable && focus ? `· ${focus.graphId} · Pinned · ${focus.executionId || "Execution unknown"}`
-          : progress && !unavailable && `· ${progress.summary}`}
-      </span>
-    </h3>
-    {data && !unavailable && progress?.hasScope && <p>
-      {focus ? "Pinned run" : busy ? "Processing" : "Latest run"} ·{" "}
-      {spec ? <a className="spec-link" href={`#spec-${spec.id}`} onClick={event => {
-        event.preventDefault();
-        onOpenSpec?.(spec.id);
-      }}>{spec.name}</a>
-        : "Spec unavailable"}
-    </p>}
-    {!focus && data && !unavailable && <span className="muted">
-      {progress?.execution ? "Execution · " + progress.execution : "Execution unknown"}
-    </span>}
+    <RunProgressHeader
+      headingRef={heading}
+      unavailable={unavailable}
+      focus={focus}
+      progress={progress || undefined}
+      loaded={!!data && !unavailable}
+      spec={spec}
+      busy={busy}
+      onOpenSpec={onOpenSpec}
+    />
     {focus && <button className="btn secondary" onClick={onReturn}>Return to live processor</button>}
     {failure && <button className="btn secondary" onClick={retry}>Retry</button>}
     {failure && <div role="alert">{failure}</div>}

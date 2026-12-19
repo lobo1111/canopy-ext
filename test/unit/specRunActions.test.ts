@@ -268,7 +268,7 @@ describe("runOrQueueSpec", () => {
     expect(graphControlRun).not.toHaveBeenCalled();
   });
 
-  it("returns execution unknown wording when daemon omits execution_id", async () => {
+  it("returns Started on graph when daemon omits execution_id", async () => {
     const { service } = setup({ runResult: {} });
     const result = await service.runOrQueueSpec("hash", {
       action: "run",
@@ -278,7 +278,8 @@ describe("runOrQueueSpec", () => {
     });
     expect(result.ok).toBe(true);
     expect(result.executionId).toBeUndefined();
-    expect(result.message).toContain("execution unknown");
+    expect(result.message).toBe("Started on Feature to VSIX");
+    expect(result.message).not.toContain("execution unknown");
   });
 
   it("T8: rejects a stale graph that left the project", async () => {

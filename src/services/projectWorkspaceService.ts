@@ -351,10 +351,11 @@ export class ProjectWorkspaceService {
             queueId,
             workdir: project.path,
           });
-          const executionLabel = launched.executionId ?? "unknown";
           return {
             ok: true,
-            message: `Started on ${graph.name} · execution ${executionLabel}`,
+            message: launched.executionId
+              ? `Started on ${graph.name} · execution ${launched.executionId}`
+              : `Started on ${graph.name}`,
             graphId: input.graphId,
             queueId,
             executionId: launched.executionId,

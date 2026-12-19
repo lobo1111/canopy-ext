@@ -6,6 +6,7 @@ import { GraphTab } from "./GraphTab";
 import { runProgress } from "./projectRun";
 import {
   GraphApprovalPanel,
+  RunProgressHeader,
   SelectedGraphViews,
   graphViewTabStop,
   historyExpandId,
@@ -213,6 +214,55 @@ it("documents Visualization and Node runs inspect paths", () => {
   expect(doc).toMatch(/Reject/);
   expect(doc).toMatch(/Queue Start and Stop stay disabled/);
   expect(doc).toMatch(/Canopy 3.2 this panel stays hidden/);
+  expect(doc).toContain("Graph shows an execution ID only when the daemon provides one. Legacy runs without an ID stay grouped by spec.");
+  expect(doc).not.toMatch(/labeled unknown/);
+});
+
+describe("FIX-41 Run progress header markup", () => {
+  const spec = { id: "s", name: "Projects view lists the registry", status: "completed" };
+
+  it("omits Execution unknown when an unscoped snapshot has attempts and no execution ID", () => {
+    const unnamed: StepSnapshot = {
+      ...data,
+      activeExecutionId: undefined,
+      attempts: [
+        { id: "a2", node_id: "b", node_name: "Package", status: "passed", spec_id: "s" },
+        { id: "a1", node_id: "a", node_name: "Start", status: "passed", spec_id: "s" },
+      ],
+    };
+    const finished = { ...graph, status: "completed", currentNode: undefined };
+    const unnamedProgress = runProgress(finished, unnamed);
+    const html = renderToStaticMarkup(
+      <RunProgressHeader progress={unnamedProgress} loaded spec={spec} busy={false} />,
+    );
+    expect(unnamedProgress.execution).toBeUndefined();
+    expect(html).toContain("Latest run");
+    expect(html).toContain("Projects view lists the registry");
+    expect(html).not.toContain("Execution unknown");
+    expect(html).not.toContain("execution unknown");
+    expect(html).not.toContain("Execution ·");
+  });
+
+  it("keeps Execution · id when the daemon provides an execution ID", () => {
+    const html = renderToStaticMarkup(
+      <RunProgressHeader progress={progress} loaded spec={spec} busy />,
+    );
+    expect(html).toContain("Execution · run");
+    expect(html).toContain("Processing");
+    expect(html).not.toContain("Execution unknown");
+  });
+
+  it("pins an unavailable empty execution as Pinned without an unknown suffix", () => {
+    const html = renderToStaticMarkup(
+      <RunProgressHeader
+        unavailable="Graph unavailable · other"
+        focus={{ projectHash: "hash", graphId: "other", executionId: "", attemptIds: ["a"] }}
+      />,
+    );
+    expect(html).toContain("· other · Pinned");
+    expect(html).not.toContain("Execution unknown");
+    expect(html).not.toContain("Pinned ·");
+  });
 });
 
 describe("FIX-38 GraphApprovalPanel markup", () => {
