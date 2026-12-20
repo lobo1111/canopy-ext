@@ -28,6 +28,7 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
         import { flushSync } from "react-dom";
         import { App } from "./App";
         import { PanelView } from "./components/PanelView";
+        import { isDashboardHiddenSpec } from "@shared/protocol";
         import "./styles/vscode.css";
 
         const root = createRoot(document.querySelector("main"));
@@ -383,7 +384,7 @@ it.skipIf(!chromium)("preserves Dashboard sort, disclosure focus and queue move 
               const overview = { ...snapshot, queues:[{id:"a", name:"Same"}, {id:"b", name:"Same"}],
                 graphs:[{id:"same", name:"Same", status:"idle", blocked:false, queueId:"a"}],
                 selectedQueueId:"a", otherQueueMemberIds:{b:[]}, members:[],
-                specs: (snapshot.specs || []).filter(s => s.status !== "completed") };
+                specs: (snapshot.specs || []).filter(s => !isDashboardHiddenSpec(s.status)) };
               const refresh = () => message({type:"projectOverview", overview:{...overview}});
               refresh();
               check(!find(".backlog-name select"), "no select after App overview");

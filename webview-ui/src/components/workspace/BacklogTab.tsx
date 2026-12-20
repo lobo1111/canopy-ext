@@ -3,7 +3,7 @@ import { backlogRows, columns, type BacklogSort } from "./backlogSort";
 import { dashboardQueue, useSpecActions, type SpecActions } from "./specActions";
 import { SpecReader } from "./SpecReader";
 import { Icon } from "./OpsIcon";
-import type { GraphExecution, SpecDetail, QueueRequest, QueueUpdate, ProjectOverviewSnapshot } from "@shared/protocol";
+import { isDashboardHiddenSpec, type GraphExecution, type SpecDetail, type QueueRequest, type QueueUpdate, type ProjectOverviewSnapshot } from "@shared/protocol";
 import { Tooltip } from "../Tooltip";
 import {
   EmptyState,
@@ -71,7 +71,7 @@ function BacklogTable({
 
   const headers = embedded ? columns.slice(0, 2) : columns;
   const filtered = embedded
-    ? backlogRows(overview.specs.filter(spec => spec.status !== "completed"),
+    ? backlogRows(overview.specs.filter(spec => !isDashboardHiddenSpec(spec.status)),
       { query: "", statusFilter: "all", scopeFilter: "all" },
       sort && headers.some(([key]) => key === sort.column) ? sort : null)
     : backlogRows(overview.specs, { query, statusFilter, scopeFilter }, sort);
@@ -109,7 +109,7 @@ function BacklogTable({
   }, []);
 
   const table = filtered.length === 0 ? (
-    <EmptyState>{embedded ? "No non-completed specs." : "No specs match the current filters."}</EmptyState>
+    <EmptyState>{embedded ? "No pending, running, or failed specs." : "No specs match the current filters."}</EmptyState>
   ) : (
     <div className="table-wrap">
       <table className="data-table">

@@ -85,15 +85,16 @@ describe.each([false, true])("Backlog disclosure embedded=%s", embedded => {
     const headers = [...html.matchAll(/aria-label="Sort by (\w+)"/g)].map(m => m[1]);
     if (embedded) {
       expect(headers).toEqual(["Code", "Name"]);
-      expect(html).not.toMatch(/matching specs|type="search"|All statuses|All scopes|completed/);
+      expect(html).not.toMatch(/matching specs|type="search"|All statuses|All scopes|completed|skipped/);
       expect(html).not.toContain("queue-summary");
       expect(html).toMatch(/class="ws-section"[^>]*>[\s\S]*<h2 tabindex="-1">Backlog<\/h2>[\s\S]*class="data-table"/);
-      expect(html).toMatch(/<tbody>.*Expand failed.*Expand running.*Expand pending.*Expand skipped/);
-      expect(html.match(/<td>/g)).toHaveLength(8);
+      expect(html).toMatch(/<tbody>.*Expand failed.*Expand running.*Expand pending/);
+      expect(html).not.toMatch(/Expand skipped|Expand completed/);
+      expect(html.match(/<td>/g)).toHaveLength(6);
       expect(html).not.toMatch(/<select|Graph for /);
       expect(html).toContain("No visible queues. Create a queue to add specs.");
-      expect(html.match(/class="ops-icon"/g)).toHaveLength(4);
-      expect(html.match(/aria-label="No visible queues\. Create a queue to add specs\."/g)).toHaveLength(4);
+      expect(html.match(/class="ops-icon"/g)).toHaveLength(3);
+      expect(html.match(/aria-label="No visible queues\. Create a queue to add specs\."/g)).toHaveLength(3);
       // FIX-31: Tooltip-wrapped enqueue must not also emit native title chrome.
       expect(html).not.toMatch(/class="ops-icon"[^>]*\stitle=/);
     } else {
@@ -119,7 +120,7 @@ describe.each([false, true])("Backlog disclosure embedded=%s", embedded => {
         sort={null} onSort={() => {}} onOpenSpec={() => {}} />,
     );
     expect(empty).not.toContain("queue-summary");
-    expect(empty).toMatch(/class="ws-section"[^>]*>[\s\S]*<h2 tabindex="-1">Backlog<\/h2>[\s\S]*No non-completed specs\./);
+    expect(empty).toMatch(/class="ws-section"[^>]*>[\s\S]*<h2 tabindex="-1">Backlog<\/h2>[\s\S]*No pending, running, or failed specs\./);
     const expanded = render("b");
     expect(expanded).toMatch(/class="ws-section"[^>]*>[\s\S]*<h2 tabindex="-1">Backlog<\/h2>[\s\S]*role="region"/);
     expect(expanded).toContain("full description");

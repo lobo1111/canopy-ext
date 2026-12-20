@@ -6,7 +6,7 @@ Use **Canopy: Add Project** to register a directory accessible to the daemon. Se
 
 ## Read a spec
 
-**Dashboard** combines Backlog and Queue. Use the separate **Backlog** tab for a wider view. Search, filter by status or scope and select a sortable column heading to change the order. Expand Done for completed work. Open a spec to read its details and notes. An execution link switches to [Graph](graph.md) for that run.
+**Dashboard** combines Backlog and Queue. Dashboard Backlog hides completed and skipped specs. Find skipped work on the separate **Backlog** tab, which still lists every status including skipped. Search, filter by status or scope and select a sortable column heading to change the order. Expand Done for completed work. Open a spec to read its details and notes. An execution link switches to [Graph](graph.md) for that run.
 
 ## Process work
 

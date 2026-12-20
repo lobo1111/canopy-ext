@@ -6,6 +6,7 @@ import {
   enqueueRefuseReason,
   isAwaitingApprovalGraphStatus,
   isBusyGraphStatus,
+  isDashboardHiddenSpec,
   isDoneSpec,
   isFailedSpec,
   isExtToWebviewMessage,
@@ -100,6 +101,17 @@ describe("protocol", () => {
     expect(isTerminalSpec("completed")).toBe(true);
     expect(isTerminalSpec("skipped")).toBe(true);
     expect(isTerminalSpec("pending")).toBe(false);
+  });
+
+  it("FIX-50: Dashboard Backlog hides completed and skipped, not failed", () => {
+    expect(isDashboardHiddenSpec("completed")).toBe(true);
+    expect(isDashboardHiddenSpec("skipped")).toBe(true);
+    expect(isDashboardHiddenSpec("failed")).toBe(false);
+    expect(isDashboardHiddenSpec("pending")).toBe(false);
+    expect(isDashboardHiddenSpec("queued")).toBe(false);
+    expect(isDashboardHiddenSpec("running")).toBe(false);
+    expect(isDoneSpec("skipped")).toBe(false);
+    expect(isTerminalSpec("skipped")).toBe(true);
   });
 
   it("detects status-based add_spec refusals narrowly", () => {

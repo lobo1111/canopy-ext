@@ -191,7 +191,12 @@ export function isDoneSpec(status: string): boolean {
   return status === "completed";
 }
 
-// Skipping ends queue membership but leaves the work in the Backlog.
+/** Dashboard Backlog hides completed and skipped. Failed stays visible. */
+export function isDashboardHiddenSpec(status: string): boolean {
+  return isDoneSpec(status) || status === "skipped";
+}
+
+// Skipping ends queue membership but leaves the work on the Backlog tab.
 // Failed also leaves the Queue and lands in Failed, not Done.
 export function isTerminalSpec(status: string): boolean {
   return isDoneSpec(status) || isFailedSpec(status) || status === "skipped";

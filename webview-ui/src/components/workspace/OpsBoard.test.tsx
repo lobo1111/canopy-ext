@@ -171,13 +171,13 @@ it("opens Dashboard with Backlog and Queue and inline graph choices", () => {
   const backlog = html.split('<h2 tabindex="-1">Backlog</h2>')[1];
   expect(html).toMatch(/queue-strip.*class="ws-section"[^>]*>[\s\S]*<h2 tabindex="-1">Backlog<\/h2>[\s\S]*<table/);
   expect(html).not.toMatch(/backlog-tab[\s\S]*queue-summary/);
-  expect(backlog).toMatch(/<tbody>.*Spec0.*Spec1.*Spec3.*Spec4.*Spec5.*Spec6/);
-  expect(backlog).not.toMatch(/Spec2|matching specs|type="search"|All statuses|All scopes/);
-  expect(backlog.match(/aria-label="Enqueue Same to Build"/g)).toHaveLength(5);
+  expect(backlog).toMatch(/<tbody>.*Spec1.*Spec3.*Spec4.*Spec5.*Spec6/);
+  expect(backlog).not.toMatch(/Spec0|Spec2|matching specs|type="search"|All statuses|All scopes/);
+  expect(backlog.match(/aria-label="Enqueue Same to Build"/g)).toHaveLength(4);
   expect(backlog).toContain('aria-label="Already queued in Build"');
   expect(backlog.match(/aria-label="Sort by /g)).toHaveLength(2);
   expect(backlog).not.toMatch(/<select|Graph for /);
-  expect(backlog.match(/class="ops-icon"/g)).toHaveLength(6);
+  expect(backlog.match(/class="ops-icon"/g)).toHaveLength(5);
   expect(backlog).not.toMatch(/<h3|<details|Re-queue|Queued \/ pending|<strong>Queue/);
   expect(html).toContain("Compile");
   expect(html).not.toContain("Run progress");
@@ -271,7 +271,7 @@ it("distinguishes empty, unavailable, offline and unbound states", () => {
   overview.graphs = [];
   overview.queues = [];
   const render = () => renderToStaticMarkup(<Board overview={overview} />);
-  expect(render()).toContain("No non-completed specs.");
+  expect(render()).toContain("No pending, running, or failed specs.");
   expect(render()).not.toContain('aria-label="Create queue"');
   expect(render()).not.toContain('aria-label="Hide queue"');
   overview.specsUnavailable = true;
@@ -339,7 +339,7 @@ it("hides completed specs without mutating the snapshot", () => {
   expect(html).not.toContain("Finished");
   expect(overview.specs).toHaveLength(2);
   const empty = renderToStaticMarkup(<Board overview={{ ...overview, specs: overview.specs.slice(1) }} />);
-  expect(empty).toContain("No non-completed specs.");
+  expect(empty).toContain("No pending, running, or failed specs.");
   expect(empty).not.toMatch(/filter|<table/);
   expect(html).not.toContain("Add Finished");
   expect(html).not.toContain("<details");
@@ -574,7 +574,7 @@ describe("OpsBoard queue reordering", () => {
   });
 });
 
-it("lists skipped and failed specs without completed specs and excludes failures from queue cards", () => {
+it("lists failed specs without skipped or completed specs and excludes failures from queue cards", () => {
   const overview = overviewWithGraph({ id: "g", name: "Build", status: "idle", blocked: false });
   overview.specs = [
     { id: "s", name: "Deferred", code: "FIX-4", status: "skipped" },
@@ -584,7 +584,8 @@ it("lists skipped and failed specs without completed specs and excludes failures
   const render = () => renderToStaticMarkup(<Board overview={overview} onChange={() => {}} />);
   overview.members = [...overview.specs];
   const html = render();
-  expect(html).toMatch(/<tbody>.*Deferred.*Broken/);
+  expect(html).toMatch(/<tbody>.*Broken/);
+  expect(html).not.toContain("Deferred");
   expect(html).not.toContain("Complete");
   expect(html).toMatch(/aria-label="Already queued in Build"[^>]*aria-disabled="true"/);
   expect(queueList(html)).not.toContain("Broken");
