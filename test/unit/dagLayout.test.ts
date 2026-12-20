@@ -305,60 +305,102 @@ it("carries a non-empty route onto the layout edge in top-to-bottom order", () =
   expect(layout.edges.find((e) => e.id === "e-design")?.route).toBe("design");
 });
 
-it("keeps Test after Implement in the expanded Feature to VSIX run", () => {
-  const graph = featureToVsixGraph();
-  const layout = computeDAGLayout(graph.nodes, graph.edges);
-  const ranks = [
-    ["Start", "Fix Package 1", "Fix Package 2"],
-    ["Design 1", "Design 2", "Fix Package"],
-    ["Design"],
-    ["UX 1", "UX 2"],
-    ["UX"],
-    ["Implement 1", "Implement 2"],
-    ["Implement"],
-    ["Test"],
-    ["Land"],
-    ["Package"],
-    ["Install"],
-  ];
-  expect(layout.edges.filter(e => !e.isBackEdge)).toHaveLength(19);
-  expect(layout.edges.filter(e => e.isBackEdge)).toHaveLength(4);
-  expect(layout.nodes.map(n => n.layer)).toEqual(ranks.flatMap((row, i) => row.map(() => i)));
-  const byId = Object.fromEntries(layout.nodes.map(n => [n.id, n]));
-  expect(byId.Test.y).toBeGreaterThan(byId.Implement.y);
-  expect(byId.Land.y).toBeGreaterThan(byId.Test.y);
-  expectOrthogonal(layout);
-  expectClear(layout, { allowExpandedFeatureCrossings: true });
-  expect(layout.edges.every(edge => edge.points.every((point, i, points) =>
-    i === 0 || point.x === points[i - 1].x || point.y === points[i - 1].y))).toBe(true);
-  const skip = layout.edges.find(edge => edge.from === "Fix Package" && edge.to === "Package")!;
-  expect(skip.points.length).toBeLessThanOrEqual(6);
-  expect(ninetyDegreeTurns(skip.points)).toBeLessThanOrEqual(4);
-  expect(computeDAGLayout(graph.nodes.reverse(), graph.edges.reverse())).toEqual(layout);
+type Layout = ReturnType<typeof computeDAGLayout>;
 
-  const live = featureToVsixGraph("n-");
-  const liveLayout = computeDAGLayout(live.nodes, live.edges);
-  expectOrthogonal(liveLayout);
-  expectClear(liveLayout, { allowExpandedFeatureCrossings: true });
-  expect(computeDAGLayout(live.nodes.reverse(), live.edges.reverse())).toEqual(liveLayout);
-});
+function lengthOf({ points }: Layout["edges"][number]) {
+  return points.slice(1).reduce((sum, p, i) =>
+    sum + Math.abs(p.x - points[i].x) + Math.abs(p.y - points[i].y), 0);
+}
 
-it("places Feature to VSIX rank-0 retry targets on the exteriors", () => {
+function expectConnected(layout: Layout) {
+  const nodes = new Map(layout.nodes.map(n => [n.id, n]));
+  const faces = new Map<string, number[]>();
+  for (const edge of layout.edges) {
+    for (const end of ["from", "to"] as const) {
+      const node = nodes.get(edge[end])!;
+      const point = edge.points[end === "from" ? 0 : edge.points.length - 1];
+      expect(insideBox(node, point), edge.id + end).toBe(true);
+      const key = node.id + ":" + (edge.isBackEdge ? point.x : end);
+      const offsets = faces.get(key) ?? [];
+      offsets.push(edge.isBackEdge ? point.y - node.y - node.height / 2 : point.x - node.x - node.width / 2);
+      faces.set(key, offsets);
+      expect(edge.isBackEdge ? onSideFace(node, point)
+        : point.y === node.y + (end === "from" ? node.height : 0), edge.id + end).toBe(true);
+    }
+  }
+  for (const [face, offsets] of faces) {
+    if (offsets.length === 1) expect(offsets[0], face).toBe(0);
+    else expectFacePitch(offsets.sort((a, b) => a - b), face);
+  }
+}
+
+function expectShortArrows(layout: Layout, limit: number, prefix = "") {
+  const nodes = Object.fromEntries(layout.nodes.map(n => [n.id, n]));
+  expect(layout.nodes.filter(n => n.layer === 0).map(n => n.id)).toEqual([prefix + "Start"]);
+  expect(layout.edges.reduce((sum, edge) => sum + lengthOf(edge), 0)).toBeLessThan(limit);
+  for (const edge of layout.edges) {
+    const source = nodes[edge.from], target = nodes[edge.to];
+    if (!edge.isBackEdge) {
+      expect(source.layer, edge.id).toBeLessThan(target.layer);
+      continue;
+    }
+    for (const point of edge.points) {
+      expect(point.y, edge.id).toBeGreaterThanOrEqual(Math.min(source.y, target.y) - 32);
+      expect(point.y, edge.id).toBeLessThanOrEqual(Math.max(source.y + source.height, target.y + target.height) + 32);
+    }
+  }
+  return {
+    rank: (id: string) => nodes[prefix + id].layer,
+    length: (from: string, to: string) => lengthOf(layout.edges.find(e =>
+      e.from === prefix + from && e.to === prefix + to)!),
+  };
+}
+
+it("Feature to VSIX short arrows keep Package and Test retries local with either prefix", () => {
   for (const prefix of ["", "n-"]) {
     const graph = featureToVsixGraph(prefix);
     const layout = computeDAGLayout(graph.nodes, graph.edges);
-    const rank = (layer: number) => layout.nodes
-      .filter(node => node.layer === layer)
-      .sort((a, b) => a.x - b.x)
-      .map(node => node.label);
-    expect(rank(0), prefix + "rank 0").toEqual([
-      prefix + "Fix Package 1", prefix + "Start", prefix + "Fix Package 2",
-    ]);
-    expect(rank(1), prefix + "rank 1").toEqual([
-      prefix + "Fix Package", prefix + "Design 1", prefix + "Design 2",
-    ]);
+    expect(layout.edges.filter(e => !e.isBackEdge)).toHaveLength(19);
+    expect(layout.edges.filter(e => e.isBackEdge)).toHaveLength(4);
+    expectConnected(layout);
+    expect(ninetyDegreeTurns(layout.edges.find(e => e.from === prefix + "Fix Package")!.points)).toBeLessThanOrEqual(4);
+    const { rank, length } = expectShortArrows(layout, 5300, prefix);
+    expect(rank("Fix Package")).toBe(rank("Package") - 1);
+    expect(length("Fix Package", "Package")).toBeLessThanOrEqual(320);
+    for (const i of [1, 2]) {
+      const fix = "Fix Package " + i;
+      expect(rank(fix)).toBe(rank("Package") - 2);
+      expect(length("Package", fix)).toBeLessThanOrEqual(320);
+      expect(length(fix, "Fix Package")).toBeLessThanOrEqual(200);
+      expect(length("Test", "Implement " + i)).toBeLessThanOrEqual(320);
+    }
+    for (const edge of layout.edges.filter(e => e.isBackEdge)) {
+      expect(ninetyDegreeTurns(edge.points)).toBeLessThanOrEqual(4);
+    }
     expect(computeDAGLayout(graph.nodes.reverse(), graph.edges.reverse())).toEqual(layout);
   }
+});
+
+it("Homelab Spec Loop short arrows keep resilience and relay feeds adjacent", () => {
+  const graph = homelabSpecLoopGraph();
+  const layout = computeDAGLayout(graph.nodes, graph.edges);
+  const { rank, length } = expectShortArrows(layout, 8650);
+  for (const i of [1, 2]) {
+    expect(rank("Designer resilience")).toBe(rank("Designer [" + i + "]") - 1);
+    for (const from of ["Implementer resilience", "Review relay"]) {
+      const target = "Implementer [" + i + "]";
+      expect(rank(from)).toBe(rank(target) - 1);
+      expect(length(from, target)).toBeLessThanOrEqual(200);
+    }
+  }
+  expect(length("Reviewer (quorum)", "Review relay")).toBeLessThan(700);
+});
+
+it("Homelab Spec Loop connected endpoints include all four formerly truncated retries", () => {
+  const graph = homelabSpecLoopGraph();
+  const layout = computeDAGLayout(graph.nodes, graph.edges);
+  expect(layout.edges.map(e => e.id).sort()).toEqual(graph.edges.map(e => e.id).sort());
+  expectConnected(layout);
 });
 
 it("keeps Test to Implement 1 inside the Implement-to-Test span", () => {
@@ -381,57 +423,6 @@ it("keeps Test to Implement 1 inside the Implement-to-Test span", () => {
   }
 });
 
-it("keeps Package to Fix Package 2 on the top rank with at most 4 turns", () => {
-  for (const prefix of ["", "n-"]) {
-    const graph = featureToVsixGraph(prefix);
-    const layout = computeDAGLayout(graph.nodes, graph.edges);
-    const minY = Math.min(...layout.nodes.map(node => node.y));
-    for (const target of ["Fix Package 1", "Fix Package 2"]) {
-      const retry = layout.edges.find(edge => edge.from === prefix + "Package" && edge.to === prefix + target)!;
-      expect(ninetyDegreeTurns(retry.points), prefix + "Package->" + target + " turns").toBeLessThanOrEqual(4);
-      expect(retry.points.every(point => point.y >= minY), prefix + "Package->" + target + " top rank").toBe(true);
-    }
-    const retry2 = layout.edges.find(edge => edge.from === prefix + "Package" && edge.to === prefix + "Fix Package 2")!;
-    const target = layout.nodes.find(node => node.id === prefix + "Fix Package 2")!;
-    expect(retry2.points).toHaveLength(4);
-    expect(retry2.points[0].y).toBe(retry2.points[1].y);
-    expect(retry2.points[2].y).toBe(retry2.points[3].y);
-    expect(retry2.points[3].x).toBe(target.x + target.width);
-    expect(retry2.points[1].x).toBeGreaterThan(target.x + target.width);
-  }
-});
-
-it("allows only the named Feature to VSIX rank-0/1 gutter crossings", () => {
-  for (const prefix of ["", "n-"]) {
-    const graph = featureToVsixGraph(prefix);
-    const layout = computeDAGLayout(graph.nodes, graph.edges);
-    expectClear(layout, { allowExpandedFeatureCrossings: true });
-    const crossings: string[] = [];
-    const segments: [Point, Point, string][] = [];
-    for (const { id, points } of layout.edges) {
-      for (const [i, a] of points.slice(0, -1).entries()) {
-        const b = points[i + 1];
-        for (const [c, d, other] of segments) {
-          if (other === id || !intersects(a, b, c, d)) continue;
-          const y = crossingY(a, b, c, d);
-          expect(isNamedGutterPair(layout, id, other), prefix + id + " vs " + other).toBe(true);
-          expect(y !== undefined && inRank01Gutter(layout, y), prefix + id + " vs " + other + " gutter").toBe(true);
-          const ends = [edgeEnds(layout, id), edgeEnds(layout, other)]
-            .map(edge => edge.from + "->" + edge.to)
-            .sort()
-            .join(" | ");
-          if (!crossings.includes(ends)) crossings.push(ends);
-        }
-        segments.push([a, b, id]);
-      }
-    }
-    expect(crossings.sort(), prefix + "crossings").toEqual([
-      "Fix Package 2->Fix Package | Start->Design 1",
-      "Fix Package 2->Fix Package | Start->Design 2",
-    ]);
-  }
-});
-
 it("removes 4px forward stubs on Start to Design 1 and Fix Package 1 to Fix Package", () => {
   for (const prefix of ["", "n-"]) {
     const graph = featureToVsixGraph(prefix);
@@ -449,25 +440,6 @@ it("removes 4px forward stubs on Start to Design 1 and Fix Package 1 to Fix Pack
         expect(edge.points.length, prefix + from + "->" + to).toBeGreaterThanOrEqual(2);
         expectOrthogonal({ ...layout, edges: [edge] });
       }
-    }
-  }
-});
-
-it("keeps the current Feature to VSIX return and skip-rank polylines", () => {
-  const expected = {
-    "Package->Fix Package 1": [{ x: 340, y: 721 }, { x: 88, y: 721 }, { x: 88, y: 75 }, { x: 152, y: 75 }],
-    "Package->Fix Package 2": [{ x: 472, y: 721 }, { x: 724, y: 721 }, { x: 724, y: 75 }, { x: 660, y: 75 }],
-    "Test->Implement 1": [{ x: 434, y: 581 }, { x: 324, y: 581 }, { x: 324, y: 441 }, { x: 340, y: 441 }],
-    "Test->Implement 2": [{ x: 566, y: 581 }, { x: 676, y: 581 }, { x: 676, y: 441 }, { x: 660, y: 441 }],
-    "Fix Package->Package": [{ x: 218, y: 180 }, { x: 218, y: 686 }, { x: 398, y: 686 }, { x: 398, y: 702 }],
-  };
-  for (const prefix of ["", "n-"]) {
-    const graph = featureToVsixGraph(prefix);
-    const layout = computeDAGLayout(graph.nodes, graph.edges);
-    for (const [key, points] of Object.entries(expected)) {
-      const [from, to] = key.split("->");
-      const edge = layout.edges.find(item => item.from === prefix + from && item.to === prefix + to);
-      expect(edge?.points, prefix + key).toEqual(points);
     }
   }
 });
@@ -524,26 +496,62 @@ it("keeps Package to Fix Package 1 endpoints inside both node boxes", () => {
   expect(onSideFace(byId["Fix Package 1"], end)).toBe(true);
 });
 
-it("caps skip-rank turns on Fix Package to Package", () => {
-  const graph = featureToVsixGraph();
+it("caps skip-rank turns through the Designer resilience rank", () => {
+  const graph = homelabSpecLoopGraph();
   const layout = computeDAGLayout(graph.nodes, graph.edges);
-  const byId = Object.fromEntries(layout.nodes.map(n => [n.id, n]));
-  const skip = layout.edges.find(edge => edge.from === "Fix Package" && edge.to === "Package")!;
-  expect(skip.points.length).toBeLessThanOrEqual(6);
-  expect(ninetyDegreeTurns(skip.points)).toBeLessThanOrEqual(4);
-  expectOrthogonal({ ...layout, edges: [skip] });
-  const source = byId["Fix Package"];
-  const target = byId.Package;
-  const skipped = layout.nodes.filter(node => node.layer > source.layer && node.layer < target.layer);
-  const yMin = Math.min(...skipped.map(node => node.y));
-  const yMax = Math.max(...skipped.map(node => node.y + node.height));
-  const corridorXs = new Set<number>();
-  for (const [i, a] of skip.points.slice(0, -1).entries()) {
-    const b = skip.points[i + 1];
-    if (a.x === b.x && Math.min(a.y, b.y) < yMax && Math.max(a.y, b.y) > yMin) corridorXs.add(a.x);
+  const skipped = layout.nodes.find(n => n.id === "Designer resilience")!;
+  const skips = layout.edges.filter(e => e.from === "Start");
+  expect(skips).toHaveLength(2);
+  for (const edge of skips) {
+    expect(edge.points.length).toBeLessThanOrEqual(6);
+    expect(ninetyDegreeTurns(edge.points)).toBeLessThanOrEqual(4);
+    const corridors = edge.points.slice(1).filter((p, i) =>
+      p.x === edge.points[i].x && edge.points[i].y < skipped.y && p.y > skipped.y + skipped.height);
+    expect(corridors).toHaveLength(1);
   }
-  expect(corridorXs.size).toBe(1);
-  expectClear(layout, { allowExpandedFeatureCrossings: true });
+});
+
+it("connects a retry-only sink directly across the gap beside its source", () => {
+  const nodes = ["Start", "Check", "Repair"].map(id => ({ id, label: id }));
+  const edges = [
+    { id: "run", from: "Start", to: "Check" },
+    { id: "retry", from: "Check", to: "Repair", isBackEdge: true },
+  ];
+  const layout = computeDAGLayout(nodes, edges);
+  expect(layout.nodes.filter(n => n.layer === 1)).toHaveLength(2);
+  expect(layout.edges.find(e => e.id === "retry")!.points).toHaveLength(2);
+  expectConnected(layout);
+  expectOrthogonal(layout);
+  expectClear(layout);
+});
+
+it("propagates a late retry rank through a recovery chain without a forward join", () => {
+  const nodes = ["Start", "Build", "Check", "Repair", "Exit"].map(id => ({ id, label: id }));
+  const edges = [
+    { id: "build", from: "Start", to: "Build" },
+    { id: "check", from: "Build", to: "Check" },
+    { id: "retry", from: "Check", to: "Repair", isBackEdge: true },
+    { id: "exit", from: "Repair", to: "Exit" },
+  ];
+  const layout = computeDAGLayout(nodes, edges);
+  expect(layout.nodes.find(n => n.id === "Repair")!.layer).toBe(2);
+  expect(layout.nodes.find(n => n.id === "Exit")!.layer).toBe(3);
+  expectConnected(layout);
+  expectOrthogonal(layout);
+  expectClear(layout);
+});
+
+it("keeps a rootless retry component ranked alongside an unrelated true root", () => {
+  const nodes = ["Start", "Work", "Check"].map(id => ({ id, label: id }));
+  const layout = computeDAGLayout(nodes, [
+    { id: "run", from: "Work", to: "Check" },
+    { id: "retry", from: "Check", to: "Work", isBackEdge: true },
+  ]);
+  expect(layout.nodes.find(n => n.id === "Work")!.layer).toBe(0);
+  expect(layout.nodes.find(n => n.id === "Check")!.layer).toBe(1);
+  expectConnected(layout);
+  expectOrthogonal(layout);
+  expectClear(layout);
 });
 
 it("drops dangling back-edges whose nodes are missing", () => {
@@ -577,34 +585,23 @@ function edgeEnds(layout: ReturnType<typeof computeDAGLayout>, id: string) {
   return { from: nodeKey(edge.from), to: nodeKey(edge.to) };
 }
 
-function isNamedGutterPair(layout: ReturnType<typeof computeDAGLayout>, idA: string, idB: string) {
-  const a = edgeEnds(layout, idA);
-  const b = edgeEnds(layout, idB);
-  const startDesign1 = (edge: { from: string; to: string }) => edge.from === "Start" && edge.to === "Design 1";
-  const startDesign2 = (edge: { from: string; to: string }) => edge.from === "Start" && edge.to === "Design 2";
-  const fixPackage = (edge: { from: string; to: string }) => edge.from === "Fix Package 2" && edge.to === "Fix Package";
-  return (fixPackage(a) && (startDesign1(b) || startDesign2(b)))
-    || (fixPackage(b) && (startDesign1(a) || startDesign2(a)));
-}
-
-function crossingY(a: Point, b: Point, c: Point, d: Point) {
-  if (a.x === b.x && c.y === d.y) return c.y;
-  if (a.y === b.y && c.x === d.x) return a.y;
-  return undefined;
-}
-
-function inRank01Gutter(layout: ReturnType<typeof computeDAGLayout>, y: number) {
-  const rank0 = layout.nodes.filter(node => node.layer === 0);
-  const rank1 = layout.nodes.filter(node => node.layer === 1);
-  if (!rank0.length || !rank1.length) return false;
-  const bottom = Math.max(...rank0.map(node => node.y + node.height));
-  const top = Math.min(...rank1.map(node => node.y));
-  return y > bottom && y < top;
-}
+// Interleaved loop endpoints and the complete three-parent/two-child
+// fan-out require perpendicular crossings on separate pitched tracks.
+const pitchedPairs = new Set([
+  "Land->Package | Package->Fix Package 1",
+  "Designer (quorum)->Designer resilience | Plan check->Designer [1]",
+  "Designer (quorum)->Designer resilience | Start->Designer [1]",
+  "Homelab gates->Implementer [1] | Implementer (quorum)->Implementer resilience",
+  "Implementer (quorum)->Implementer resilience | Operator approval->Implementer [1]",
+  "Implementer resilience->Implementer [2] | Plan check->Implementer [1]",
+  "Implementer resilience->Implementer [2] | Review relay->Implementer [1]",
+  "Operator approval->Implementer [2] | Reviewer (quorum)->Review relay",
+  "Plan check->Implementer [2] | Review relay->Implementer [1]",
+]);
 
 function expectClear(
   layout: ReturnType<typeof computeDAGLayout>,
-  options?: { allowExpandedFeatureCrossings?: boolean; allowCrossings?: boolean },
+  options?: { pitched?: boolean },
 ) {
   const segments: [Point, Point, string][] = [];
   for (const { id, points } of layout.edges) {
@@ -616,25 +613,18 @@ function expectClear(
       for (const [c, d, other] of segments) {
         if (other === id) continue;
         if (!intersects(a, b, c, d)) continue;
-        if (options?.allowCrossings) continue;
-        const y = crossingY(a, b, c, d);
-        const allowed = options?.allowExpandedFeatureCrossings
-          && isNamedGutterPair(layout, id, other)
-          && y !== undefined
-          && inRank01Gutter(layout, y);
-        expect(allowed, id + " vs " + other).toBe(true);
+        expect(a.x === b.x, id + " vs " + other).not.toBe(c.x === d.x);
+        const pair = [edgeEnds(layout, id), edgeEnds(layout, other)]
+          .map(e => e.from + "->" + e.to).sort().join(" | ");
+        expect(options?.pitched && pitchedPairs.has(pair), pair).toBe(true);
       }
       segments.push([a, b, id]);
       for (const node of layout.nodes) {
         const { x, y, width, height } = node;
-        const mx = (a.x + b.x) / 2;
-        const my = (a.y + b.y) / 2;
-        expect(mx > x && mx < x + width && my > y && my < y + height, id).toBe(false);
-        const alongTop = a.y === b.y && a.y === y && Math.min(Math.max(a.x, b.x), x + width) > Math.max(Math.min(a.x, b.x), x);
-        const alongBottom = a.y === b.y && a.y === y + height && Math.min(Math.max(a.x, b.x), x + width) > Math.max(Math.min(a.x, b.x), x);
-        const alongLeft = a.x === b.x && a.x === x && Math.min(Math.max(a.y, b.y), y + height) > Math.max(Math.min(a.y, b.y), y);
-        const alongRight = a.x === b.x && a.x === x + width && Math.min(Math.max(a.y, b.y), y + height) > Math.max(Math.min(a.y, b.y), y);
-        expect(alongTop || alongBottom || alongLeft || alongRight, id).toBe(false);
+        const through = a.x === b.x
+          ? a.x >= x && a.x <= x + width && projectionOverlap(a.y, b.y, y, y + height) > 0
+          : a.y >= y && a.y <= y + height && projectionOverlap(a.x, b.x, x, x + width) > 0;
+        expect(through, id + " crosses or follows " + node.id).toBe(false);
       }
     }
   }
@@ -665,12 +655,14 @@ it("returns an empty layout for empty nodes and edges", () => {
   expect(layout.height).toBeGreaterThan(0);
 });
 
-it("documents local retry arrows under Inspect a step", () => {
+it("documents the short-arrow sentence and local retry arrows under Inspect a step", () => {
   const docs = readFileSync("doc/graph.md", "utf8");
   const inspect = docs.split("## Inspect a step")[1]?.split("## ")[0] ?? "";
   expect(inspect).toContain("Graph DAG connectors leave and enter nodes at the face center");
   expect(inspect).toContain("Retry arrows stay beside the steps they connect");
-  expect(inspect).toContain("retry targets sit on the outside of a multi-step rank");
+  expect(inspect).toContain("Visualization always scales the DAG to fit the canvas");
+  expect(inspect).toContain("Visualization places nodes to keep arrows short");
+  expect(inspect).not.toContain("retry targets sit on the outside of a multi-step rank");
   expect(inspect).toContain("retries do not wrap around unrelated ranks");
   expect(inspect).toContain("Distinct arrows stay visually separate");
   expect(inspect).toContain("neighboring connectors keep a 16px pitch");
@@ -796,10 +788,11 @@ it("Homelab Spec Loop no-overlap/16px-gap", () => {
   const started = performance.now();
   const layout = computeDAGLayout(graph.nodes, graph.edges);
   const ms = performance.now() - started;
+  console.info("Homelab Spec Loop layout ms", ms);
   expect(ms).toBeLessThan(1000);
   expect(layout.nodes.every(node => node.width === 132)).toBe(true);
   expectOrthogonal(layout);
-  expectClear(layout, { allowCrossings: true });
+  expectClear(layout, { pitched: true });
   expectSeparatedConnectors(layout);
   expect(computeDAGLayout(graph.nodes.slice().reverse(), graph.edges.slice().reverse())).toEqual(layout);
 
@@ -829,7 +822,7 @@ it("Feature to VSIX no-overlap/16px-gap", () => {
     const graph = featureToVsixGraph(prefix);
     const layout = computeDAGLayout(graph.nodes, graph.edges);
     expectOrthogonal(layout);
-    expectClear(layout, { allowExpandedFeatureCrossings: true });
+    expectClear(layout, { pitched: true });
     expectSeparatedConnectors(layout);
     const startDesign = layout.edges.find(edge => edge.from === prefix + "Start" && edge.to === prefix + "Design 2")!;
     const fixPackage = layout.edges.find(edge => edge.from === prefix + "Fix Package 2" && edge.to === prefix + "Fix Package")!;

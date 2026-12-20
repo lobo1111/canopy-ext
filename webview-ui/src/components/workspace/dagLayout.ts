@@ -219,7 +219,7 @@ function assignChannels(jobs: ChannelJob[]) {
 }
 
 function clampPort(nodeX: number, x: number) {
-  const inset = Math.max(APPROACH, NODE_WIDTH / 4);
+  const inset = APPROACH;
   return Math.min(nodeX + NODE_WIDTH - inset, Math.max(nodeX + inset, x));
 }
 
@@ -243,10 +243,10 @@ function hitsNode(a: Point, b: Point, node: DagLayoutNode) {
   const top = node.y;
   const bottom = node.y + node.height;
   if (a.x === b.x) {
-    return a.x > left && a.x < right && overlap(a.y, b.y, top + 0.01, bottom - 0.01);
+    return a.x >= left && a.x <= right && overlap(a.y, b.y, top + 0.01, bottom - 0.01);
   }
   if (a.y === b.y) {
-    return a.y > top && a.y < bottom && overlap(a.x, b.x, left + 0.01, right - 0.01);
+    return a.y >= top && a.y <= bottom && overlap(a.x, b.x, left + 0.01, right - 0.01);
   }
   return true;
 }
@@ -332,8 +332,6 @@ type Occupancy = {
   southClear: Uint8Array;
   staticEast: Uint8Array;
   staticSouth: Uint8Array;
-  snapEast?: Uint8Array;
-  snapSouth?: Uint8Array;
 };
 
 type SearchPool = {
@@ -554,23 +552,6 @@ function ensureOccupancyIndex(occupancy: Occupancy) {
   occupancy.eastClear.set(occupancy.staticEast);
   occupancy.southClear.set(occupancy.staticSouth);
   for (const segment of occupancy.blocked) markBlockedSegment(occupancy, segment);
-  occupancy.indexGeneration = occupancy.generation;
-}
-
-function snapshotOccupancy(occupancy: Occupancy) {
-  ensureOccupancyIndex(occupancy);
-  occupancy.snapEast = occupancy.eastClear.slice();
-  occupancy.snapSouth = occupancy.southClear.slice();
-}
-
-function restoreOccupancySnapshot(occupancy: Occupancy) {
-  if (!occupancy.snapEast || !occupancy.snapSouth) {
-    occupancy.generation++;
-    return;
-  }
-  occupancy.eastClear.set(occupancy.snapEast);
-  occupancy.southClear.set(occupancy.snapSouth);
-  occupancy.generation++;
   occupancy.indexGeneration = occupancy.generation;
 }
 
@@ -866,7 +847,7 @@ export function dagLayoutMemoKey(topology: {
 
 /**
  * Deterministic layered DAG layout (Sugiyama-lite):
- * - topological layers ignoring back-edges, drawn top to bottom
+ * - topological layers with retry branches pulled toward their joins, drawn top to bottom
  * - left-to-right rows within a layer
  * - centered face ports and exterior left/right return lanes
  * - skip-rank forwards drop through one vertical corridor
@@ -875,6 +856,38 @@ export function computeDAGLayout(
   nodes: DagLayoutInputNode[],
   edges: DagLayoutInputEdge[],
 ): DagLayoutResult {
+  const first = placeGraph(nodes, edges, false);
+  if (!first.alternative) return first.layout;
+  const second = placeGraph(nodes, edges, true);
+  const a = drawingScore(first.layout);
+  const b = drawingScore(second.layout);
+  return b.conflicts < a.conflicts || (a.conflicts === b.conflicts &&
+    (b.length < a.length || (a.length === b.length && b.crossings < a.crossings)))
+    ? second.layout : first.layout;
+}
+
+function drawingScore(layout: DagLayoutResult) {
+  let length = 0;
+  let crossings = 0;
+  let conflicts = 0;
+  const segments: Segment[] = [];
+  for (const { id, points } of layout.edges) {
+    if (!approachOk(points) || polylineHitsNodes(points, layout.nodes)) conflicts++;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      length += Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+      for (const other of segments) {
+        if (other.id === id) continue;
+        if (segmentsConflict(a, b, other.a, other.b)) conflicts++;
+        else if (intersects(a, b, other.a, other.b)) crossings++;
+      }
+      segments.push({ id, a, b });
+    }
+  }
+  return { length, crossings, conflicts };
+}
+
+function placeGraph(nodes: DagLayoutInputNode[], edges: DagLayoutInputEdge[], mirror: boolean) {
   const nodeIds = new Set(nodes.map((n) => n.id));
   const forwardEdges = edges.filter(
     (e) => nodeIds.has(e.from) && nodeIds.has(e.to) && !e.isBackEdge,
@@ -892,33 +905,46 @@ export function computeDAGLayout(
     outgoing.get(edge.from)?.push(edge.to);
   }
 
-  const layer = new Map<string, number>();
-  const queue = nodes
-    .filter((n) => (indegree.get(n.id) ?? 0) === 0)
-    .map((n) => n.id);
-  for (const id of queue) {
-    layer.set(id, 0);
-  }
-
+  // Mark the forward backbone first. A component with no true root
+  // (a retry into its first step) still needs its forward seed.
+  const retries = new Set(allEdges.filter(e => e.isBackEdge).map(e => e.to));
+  const roots = nodes.filter(n => !indegree.get(n.id));
+  const backbone = new Set(roots.filter(n => !retries.has(n.id) || n.label === "Start").map(n => n.id));
+  for (const id of backbone) for (const to of outgoing.get(id)!) backbone.add(to);
+  const queue = roots.map(n => n.id);
   const remaining = new Map(indegree);
-  let head = 0;
-  while (head < queue.length) {
-    const id = queue[head++];
-    const nextLayer = (layer.get(id) ?? 0) + 1;
-    for (const to of outgoing.get(id) ?? []) {
-      const next = (remaining.get(to) ?? 1) - 1;
+  const layer = new Map<string, number>();
+  for (const id of queue) layer.set(id, 0);
+  for (const id of queue) {
+    for (const to of outgoing.get(id)!) {
+      layer.set(to, Math.max(layer.get(to) ?? 0, layer.get(id)! + 1));
+      const next = remaining.get(to)! - 1;
       remaining.set(to, next);
-      layer.set(to, Math.max(layer.get(to) ?? 0, nextLayer));
-      if (next === 0) {
-        queue.push(to);
-      }
+      if (!next) queue.push(to);
     }
   }
+  for (const node of nodes) if (!layer.has(node.id)) layer.set(node.id, 0);
+  // Reverse topological slack moves the whole retry branch together.
+  const movable = new Set<string>();
+  for (const id of queue.slice().reverse()) {
+    if (backbone.has(id)) continue;
+    const children = outgoing.get(id)!;
+    const sources = allEdges.filter(e => e.isBackEdge && e.to === id && backbone.has(e.from));
+    if (!children.some(to => backbone.has(to) || movable.has(to)) && !sources.length) continue;
+    movable.add(id);
+    const fixed = children.filter(to => backbone.has(to) || movable.has(to));
+    const latest = fixed.length ? Math.min(...fixed.map(to => layer.get(to)! - 1))
+      : Math.min(...sources.map(e => layer.get(e.from)!));
+    layer.set(id, Math.max(layer.get(id)!, latest));
+  }
+  if ([...movable].some(id => layer.get(id) === 0)) {
+    for (const [id, rank] of layer) if (rank || movable.has(id)) layer.set(id, rank + 1);
+  }
 
-  for (const node of nodes) {
-    if (!layer.has(node.id)) {
-      layer.set(node.id, 0);
-    }
+  // A retry can also open a new chain with no join on the backbone.
+  // Propagate its new lower bound to those otherwise unconstrained nodes.
+  for (const id of queue) {
+    for (const to of outgoing.get(id)!) layer.set(to, Math.max(layer.get(to)!, layer.get(id)! + 1));
   }
 
   const byLayer = new Map<number, string[]>();
@@ -963,78 +989,27 @@ export function computeDAGLayout(
   }
   orderLayers(rows, layer, links);
 
-  function realsOf(row: string[]) {
-    return row.filter(id => metadata.has(id));
-  }
-  function writeReals(row: string[], reals: string[]) {
-    let next = 0;
-    for (let i = 0; i < row.length; i++) {
-      if (metadata.has(row[i])) row[i] = reals[next++];
+  // Keep independent retry chains in their own columns until they merge.
+  // Direct feeds into a shared fan-out straddle its other parents.
+  const branches = new Set<string>();
+  for (const edge of forwardEdges) {
+    if (movable.has(edge.from) && movable.has(edge.to)) {
+      branches.add(edge.from);
+      branches.add(edge.to);
     }
   }
-  function previewReturnSides() {
-    const previewLanes = [0, 0];
-    const preview = new Map<string, number>();
-    for (const edge of returns) {
-      const costs = previewLanes.map((_, side) => [edge.from, edge.to].reduce((cost, id) => {
-        const row = rows[layer.get(id)!];
-        const index = row.indexOf(id);
-        return cost + (side ? row.length - index - 1 : index);
-      }, 0));
-      const side = costs[0] === costs[1] ? Number(previewLanes[0] > previewLanes[1]) : Number(costs[0] > costs[1]);
-      preview.set(edge.id, side);
-      previewLanes[side]++;
-    }
-    return preview;
-  }
-
-  const provisionalSides = previewReturnSides();
+  const compact = movable.size > 0;
+  let alternative = false;
   for (const row of rows) {
-    const reals = realsOf(row);
-    if (reals.length < 2) continue;
-    const incomingReturns = returns.filter(edge => reals.includes(edge.to));
-    const targets = reals.filter(id => incomingReturns.some(edge => edge.to === id));
-    if (!targets.length) continue;
-    const skipOf = (id: string) => Math.max(0, ...incomingReturns
-      .filter(edge => edge.to === id)
-      .map(edge => Math.abs(layer.get(edge.from)! - layer.get(edge.to)!)));
-    const edgeIdOf = (id: string) => incomingReturns
-      .filter(edge => edge.to === id)
-      .map(edge => edge.id)
-      .sort()[0] ?? id;
-    const preferredOf = (id: string) => {
-      const ranked = incomingReturns.filter(edge => edge.to === id).slice().sort((a, b) =>
-        Math.abs(layer.get(b.from)! - layer.get(b.to)!) - Math.abs(layer.get(a.from)! - layer.get(a.to)!)
-        || a.id.localeCompare(b.id));
-      return provisionalSides.get(ranked[0].id) ?? 0;
-    };
-    let exteriorTargets = targets;
-    if (targets.length > 2) {
-      exteriorTargets = targets.slice()
-        .sort((a, b) => skipOf(b) - skipOf(a) || edgeIdOf(a).localeCompare(edgeIdOf(b)))
-        .slice(0, 2);
-    }
-    let leftId: string | undefined;
-    let rightId: string | undefined;
-    if (exteriorTargets.length === 1) {
-      if (preferredOf(exteriorTargets[0]) === 0) leftId = exteriorTargets[0];
-      else rightId = exteriorTargets[0];
-    } else {
-      const ordered = exteriorTargets.slice().sort((a, b) => reals.indexOf(a) - reals.indexOf(b));
-      const first = ordered[0];
-      const second = ordered[ordered.length - 1];
-      const sideFirst = preferredOf(first);
-      const sideSecond = preferredOf(second);
-      if (sideFirst !== sideSecond) {
-        leftId = sideFirst === 0 ? first : second;
-        rightId = sideFirst === 0 ? second : first;
-      } else {
-        leftId = first;
-        rightId = second;
-      }
-    }
-    const middle = reals.filter(id => id !== leftId && id !== rightId);
-    writeReals(row, [...(leftId ? [leftId] : []), ...middle, ...(rightId ? [rightId] : [])]);
+    if (row.some(id => !metadata.has(id))) continue;
+    const direct = row.filter(id => movable.has(id) && !branches.has(id));
+    const middle = row.filter(id => !movable.has(id));
+    const branch = row.filter(id => branches.has(id));
+    if (!direct.length && !branch.length) continue;
+    if (row.length > 1) alternative = true;
+    const split = Math.floor(direct.length / 2);
+    const order = [...direct.slice(0, split), ...middle, ...direct.slice(split), ...branch];
+    row.splice(0, row.length, ...(mirror ? order.reverse() : order));
   }
 
   for (const link of links) {
@@ -1045,33 +1020,43 @@ export function computeDAGLayout(
   }
 
   const height = Math.max(NODE_HEIGHT, ...[...incoming.values(), ...leaving.values()].map(list => 14 * list.length + 10));
-  const colPitch = NODE_WIDTH + H_GAP;
-  const count = Math.max(1, ...rows.map(row => row.length));
-  const body = count * colPitch - H_GAP;
-  const lanes = [0, 0];
-  const sides = new Map<string, number>();
-  for (const edge of returns) {
-    const costs = lanes.map((_, side) => [edge.from, edge.to].reduce((cost, id) => {
-      const row = rows[layer.get(id)!];
-      const index = row.indexOf(id);
-      return cost + (side ? row.length - index - 1 : index);
-    }, 0));
-    const side = costs[0] === costs[1] ? Number(lanes[0] > lanes[1]) : Number(costs[0] > costs[1]);
-    sides.set(edge.id, side);
-    lanes[side]++;
-  }
-
+  const colPitch = NODE_WIDTH + (compact ? APPROACH + CLEAR : H_GAP);
+  const width = (n: number) => NODE_WIDTH + (n - 1) * colPitch;
+  const branchCount = Math.max(0, ...rows.map(row => row.filter(id => branches.has(id)).length));
+  const mainCount = Math.max(1, ...rows.map(row => row.filter(id => !branches.has(id)).length));
+  const sharedCount = Math.max(1, ...rows.map(row =>
+    row.some(id => branches.has(id)) ? row.filter(id => !branches.has(id)).length : 0));
+  const laneGap = 2 * APPROACH + CHANNEL_PITCH - (colPitch - NODE_WIDTH);
+  const separation = (sharedCount + branchCount) * colPitch / 2 + laneGap;
+  const body = width(mainCount) + (branchCount ? branchCount * colPitch + laneGap : 0);
   const laneCount = Math.max(1, returns.length);
   const left = PAD + LANE_PITCH * laneCount;
   const positioned = new Map<string, DagLayoutNode>();
-  rows.forEach((row, l) => row.forEach((id, i) => {
-    positioned.set(id, {
-      id, label: metadata.get(id)?.label ?? id, layer: l,
-      x: left + ((count - row.length) / 2 + i) * colPitch,
-      y: 0,
-      width: NODE_WIDTH, height,
-    });
-  }));
+  const mainCenter = left + (mainCount - 1) * colPitch / 2
+    + (mirror && branchCount ? branchCount * colPitch + laneGap : 0);
+  const branchCenter = mainCenter + (mirror ? -separation : separation);
+  const lastBranch = Math.max(-1, ...[...branches].map(id => layer.get(id)!));
+  const spread = Math.floor((NODE_WIDTH / 2 - APPROACH) / PORT_PITCH) * PORT_PITCH;
+  rows.forEach((row, l) => {
+    const main = row.filter(id => !branches.has(id));
+    const branch = row.filter(id => branches.has(id));
+    // Align the merge port with the retry chain and leave a pitched
+    // corridor between the two facing side ports on the preceding ranks.
+    let center = l > lastBranch && branchCount && main.length === 1
+      ? branchCenter + (mirror ? spread : -spread) : mainCenter;
+    if (compact && !l && main.length === 1 && rows[1]?.length === 2 && outgoing.get(main[0])?.length === 2) {
+      center -= colPitch / 2 - spread;
+    }
+    for (const id of row) {
+      const group = branches.has(id) ? branch : main;
+      const origin = group === branch ? branchCenter : center;
+      positioned.set(id, {
+        id, label: metadata.get(id)?.label ?? id, layer: l,
+        x: origin + (group.indexOf(id) - (group.length - 1) / 2) * colPitch,
+        y: 0, width: NODE_WIDTH, height,
+      });
+    }
+  });
 
   function ports(groups: Map<string, DagLayoutInputEdge[]>, opposite: "from" | "to") {
     const result = new Map<string, number>();
@@ -1081,10 +1066,17 @@ export function computeDAGLayout(
         || a.id.localeCompare(b.id));
       const nodeX = positioned.get(id)!.x;
       const n = group.length;
+      // When all peers lie on one side, pack the ports toward that
+      // side. Otherwise spread the outside ports toward their peers.
+      const center = nodeX + NODE_WIDTH / 2;
+      const adjustable = compact && n > 1 && n <= 3;
+      const right = adjustable && positioned.get(group[0][opposite])!.x > nodeX;
+      const left = adjustable && positioned.get(group[n - 1][opposite])!.x < nodeX;
+      const pitch = adjustable ? 2 * spread / (n - 1) : PORT_PITCH;
       group.forEach((edge, i) => {
-        const x = n === 1
-          ? nodeX + NODE_WIDTH / 2
-          : nodeX + NODE_WIDTH / 2 + PORT_PITCH * (i - (n - 1) / 2);
+        const x = right ? center + spread - PORT_PITCH * (n - 1 - i)
+          : left ? center - spread + PORT_PITCH * i
+          : center + pitch * (i - (n - 1) / 2);
         result.set(edge.id, clampPort(nodeX, x));
       });
     }
@@ -1119,7 +1111,10 @@ export function computeDAGLayout(
     if (Math.abs(sx - tx) > PORT_PITCH) continue;
     const source = positioned.get(edge.from)!;
     const target = positioned.get(edge.to)!;
-    const shared = portInRange(target.x, sx) ? sx
+    if (leaving.get(edge.from)?.length === 1 && incoming.get(edge.to)?.length === 1) continue;
+    const shared = leaving.get(edge.from)?.length === 1 ? sx
+      : incoming.get(edge.to)?.length === 1 ? tx
+      : portInRange(target.x, sx) ? sx
       : portInRange(source.x, tx) ? tx
       : (sx + tx) / 2;
     if (!portInRange(source.x, shared) || !portInRange(target.x, shared)) continue;
@@ -1134,7 +1129,7 @@ export function computeDAGLayout(
       for (const id of rows[l] ?? []) {
         if (!metadata.has(id)) continue;
         const node = positioned.get(id)!;
-        if (x > node.x + 0.01 && x < node.x + node.width - 0.01) return true;
+        if (x >= node.x && x <= node.x + node.width) return true;
       }
     }
     return false;
@@ -1494,14 +1489,27 @@ export function computeDAGLayout(
     ys.add(segment.b.y + CHANNEL_PITCH);
   }
   const returnById = new Map(returns.map(edge => [edge.id, edge]));
-  const chosenSides = new Map(sides);
+  const chosenSides = new Map<string, number>();
+  const facing = new Set<string>();
+  const lanes = [0, 0];
+  for (const edge of returns) {
+    const source = positioned.get(edge.from)!;
+    const target = positioned.get(edge.to)!;
+    const dx = target.x - source.x;
+    const adjacent = source.layer === target.layer && Math.abs(dx) === colPitch;
+    if (adjacent) facing.add(edge.id);
+    const side = dx === 0 ? Number(lanes[0] > lanes[1]) : Number(dx > 0);
+    chosenSides.set(edge.id, side);
+    lanes[side]++;
+  }
   function assignSidePorts(sideOf: Map<string, number>) {
     const groups = new Map<string, Array<{ edgeId: string; end: "from" | "to"; nodeId: string }>>();
     for (const edge of returns) {
       const side = sideOf.get(edge.id) ?? 0;
       for (const end of ["from", "to"] as const) {
         const nodeId = edge[end];
-        const key = nodeId + "\0" + side;
+        const face = end === "to" && facing.has(edge.id) ? 1 - side : side;
+        const key = nodeId + "\0" + face;
         const list = groups.get(key) ?? [];
         list.push({ edgeId: edge.id, end, nodeId });
         groups.set(key, list);
@@ -1515,7 +1523,7 @@ export function computeDAGLayout(
         const edgeB = returnById.get(b.edgeId)!;
         const oppA = positioned.get(a.end === "from" ? edgeA.to : edgeA.from)!;
         const oppB = positioned.get(b.end === "from" ? edgeB.to : edgeB.from)!;
-        return oppA.y - oppB.y || a.edgeId.localeCompare(b.edgeId);
+        return oppB.y - oppA.y || a.edgeId.localeCompare(b.edgeId);
       });
       const n = group.length;
       const center = node.y + node.height / 2;
@@ -1550,12 +1558,13 @@ export function computeDAGLayout(
   for (const y of sidePorts.values()) ys.add(y);
   const gridX = [...xs].filter(x => x >= CLEAR && x <= layoutWidth - CLEAR).sort((a, b) => a - b);
   const gridY = [...ys].filter(v => v >= CLEAR && v <= layoutHeight - CLEAR).sort((a, b) => a - b);
-  occupancy = createOccupancy(gridX, gridY, layoutNodes, blocked);
-  const routingOccupancy = occupancy;
+  function routingOccupancy() {
+    return occupancy ??= createOccupancy(gridX, gridY, layoutNodes, blocked);
+  }
 
   function finishReturn(points: Point[], edge: DagLayoutInputEdge) {
     const compact = compress(points);
-    if (compact.length < 2) return undefined;
+    if (!polylineSeparated(compact, blocked, edge.id) || compact.length < 2) return undefined;
     for (let i = 0; i < compact.length - 1; i++) {
       if (!segmentClear(compact[i], compact[i + 1], layoutNodes, blocked, edge.id)) return undefined;
     }
@@ -1590,31 +1599,32 @@ export function computeDAGLayout(
     return compact && polylineInBand(compact, band) ? compact : undefined;
   }
 
-  function tryFourPointC(edge: DagLayoutInputEdge, side: number, track: number, band: YBand) {
+  function localReturn(edge: DagLayoutInputEdge, side: number, band: YBand) {
     const startY = sidePorts.get(edge.id + "\0" + "from")!;
     const endY = sidePorts.get(edge.id + "\0" + "to")!;
     const start = { x: faceX(edge.from, side), y: startY };
+    if (facing.has(edge.id)) {
+      const direct = [start, { x: faceX(edge.to, 1 - side), y: endY }];
+      if (startY === endY && polylineSeparated(direct, blocked, edge.id)) return direct;
+      return undefined;
+    }
     const end = { x: faceX(edge.to, side), y: endY };
-    const bothExterior = exterior(edge.from, side) && exterior(edge.to, side);
-    const local = [
-      faceX(edge.to, side) + (side ? APPROACH : -APPROACH),
-      gapX(edge.to, side),
-      faceX(edge.from, side) + (side ? APPROACH : -APPROACH),
-      gapX(edge.from, side),
-    ];
-    const rail = laneX(side, track);
-    const span = Math.abs(layer.get(edge.from)! - layer.get(edge.to)!);
-    const candidates = bothExterior
-      ? (span > 2 ? [rail, ...local] : [...local, rail])
-      : [gapX(edge.from, side), gapX(edge.to, side), rail];
-    const seen = new Set<number>();
-    for (const x of candidates) {
-      if (seen.has(x)) continue;
-      seen.add(x);
-      const candidate = compress([start, { x, y: startY }, { x, y: endY }, end]);
-      if (!polylineInBand(candidate, band)) continue;
-      const done = finishReturn(candidate, edge);
-      if (done) return done;
+    if (startY === endY) return undefined;
+    const dir = side ? 1 : -1;
+    const near = side ? Math.max(start.x, end.x) : Math.min(start.x, end.x);
+    for (let i = 1; i <= returns.length + 2; i++) {
+      const x = near + dir * i * CHANNEL_PITCH;
+      const candidate = [start, { x, y: startY }, { x, y: endY }, end];
+      if (x < CLEAR || x > layoutWidth - CLEAR) break;
+      const source = positioned.get(edge.from)!;
+      const bend = startY > endY ? source.y - APPROACH : source.y + height + APPROACH;
+      const exit = start.x + dir * APPROACH;
+      const dogleg = [start, { x: exit, y: startY }, { x: exit, y: bend },
+        { x, y: bend }, { x, y: endY }, end];
+      for (const path of [candidate, dogleg]) {
+        if (polylineInBand(path, band) && !polylineHitsNodes(path, layoutNodes)
+          && polylineSeparated(path, blocked, edge.id)) return path;
+      }
     }
     return undefined;
   }
@@ -1642,7 +1652,7 @@ export function computeDAGLayout(
       const straight = (from.x === to.x || from.y === to.y)
         && inYBand(from.y, band) && inYBand(to.y, band)
         && segmentClear(from, to, layoutNodes, blocked, edge.id);
-      const routed = straight ? [from, to] : routeGrid(from, to, routingOccupancy, band);
+      const routed = straight ? [from, to] : routeGrid(from, to, routingOccupancy(), band);
       if (!routed) return undefined;
       for (const point of routed) pushPoint(points, point);
     }
@@ -1652,8 +1662,7 @@ export function computeDAGLayout(
     return acceptReturn(points, edge, band);
   }
 
-  const afterForwards = blocked.slice();
-  if (occupancy) snapshotOccupancy(occupancy);
+  const forwardSegments = blocked.length;
 
   function fallbackReturn(edge: DagLayoutInputEdge, side: number, band: YBand) {
     const direction = side ? 1 : -1;
@@ -1665,75 +1674,65 @@ export function computeDAGLayout(
     const end = { x: faceX(edge.to, side), y: endY };
     const startOut = { x: start.x + direction * APPROACH, y: start.y };
     const endOut = { x: end.x + direction * APPROACH, y: end.y };
-    const mid = routeGrid(startOut, endOut, routingOccupancy, band);
+    const mid = routeGrid(startOut, endOut, routingOccupancy(), band);
     return mid ? acceptReturn([start, ...mid, end], edge, band) : undefined;
   }
 
-  function routeReturns(lockSides: boolean) {
-    const attemptSides = new Map(lockSides ? chosenSides : sides);
-    for (let attempt = 0; attempt <= returns.length; attempt++) {
-      blocked.length = 0;
-      blocked.push(...afterForwards);
-      if (occupancy) restoreOccupancySnapshot(occupancy);
-      sidePorts = assignSidePorts(attemptSides);
-      const usedFlip = [0, 0];
-      const routedReturns: Array<{ edge: DagLayoutInputEdge; points: Point[]; side: number }> = [];
-      let flipped: string | undefined;
-      for (const edge of orderedReturns) {
-        const side = attemptSides.get(edge.id) ?? 0;
-        const track = usedFlip[side];
-        const band = returnBand(edge);
-        const routed = tryFourPointC(edge, side, track, band)
-          ?? routeReturn(edge, side, track, band)
-          ?? fallbackReturn(edge, side, band);
-        if (!routed && !lockSides) {
-          flipped = edge.id;
-          break;
-        }
-        const compact = routed ?? [
-          { x: faceX(edge.from, side), y: sidePorts.get(edge.id + "\0" + "from") ?? positioned.get(edge.from)!.y + height / 2 },
-          { x: faceX(edge.from, side) + (side ? APPROACH : -APPROACH), y: sidePorts.get(edge.id + "\0" + "from") ?? positioned.get(edge.from)!.y + height / 2 },
-        ];
-        occupy(edge.id, compact);
-        usedFlip[side]++;
-        routedReturns.push({ edge, points: compact, side });
+  // Flipping a side changes the centering of every port on that face.
+  // Rebuild from the forward snapshot before retrying with the new ports.
+  const flipped = new Set<string>();
+  for (;;) {
+    blocked.length = forwardSegments;
+    if (occupancy) occupancy.generation++;
+    sidePorts = assignSidePorts(chosenSides);
+    const routed: DagLayoutEdge[] = [];
+    for (const edge of orderedReturns) {
+      const side = chosenSides.get(edge.id)!;
+      const band = returnBand(edge);
+      let points = localReturn(edge, side, band);
+      if (!points && facing.delete(edge.id)) break;
+      points ??= fallbackReturn(edge, side, band)
+        ?? routeReturn(edge, side, routed.length, band);
+      if (!points && !flipped.has(edge.id)) {
+        flipped.add(edge.id);
+        chosenSides.set(edge.id, 1 - side);
+        break;
       }
-      if (!flipped) {
-        for (const [id, side] of attemptSides) chosenSides.set(id, side);
-        return routedReturns;
+      if (!points) {
+        const rail = laneX(side, routed.length);
+        const start = { x: faceX(edge.from, side), y: sidePorts.get(edge.id + "\0from")! };
+        const end = { x: faceX(edge.to, side), y: sidePorts.get(edge.id + "\0to")! };
+        // Escape interior faces through the adjacent gutters. A direct
+        // horizontal run to an exterior rail would cut through siblings.
+        const exit = start.x + (side ? APPROACH : -APPROACH);
+        const entry = end.x + (side ? APPROACH : -APPROACH);
+        const source = positioned.get(edge.from)!;
+        const target = positioned.get(edge.to)!;
+        const top = Math.min(source.y, target.y) - APPROACH;
+        const bottom = Math.max(source.y, target.y) + height + APPROACH;
+        const y1 = source.y <= target.y && top >= band.yMin ? top : bottom;
+        const y2 = target.y <= source.y && top >= band.yMin ? top : bottom;
+        points = compress([start, { x: exit, y: start.y }, { x: exit, y: y1 },
+          { x: rail, y: y1 }, { x: rail, y: y2 }, { x: entry, y: y2 },
+          { x: entry, y: end.y }, end]);
       }
-      attemptSides.set(flipped, 1 - (attemptSides.get(flipped) ?? 0));
+      occupy(edge.id, points);
+      routed.push({ ...edge, isBackEdge: true, points });
     }
-    sidePorts = assignSidePorts(attemptSides);
-    return orderedReturns.map(edge => {
-      const side = attemptSides.get(edge.id) ?? 0;
-      const yFrom = sidePorts.get(edge.id + "\0" + "from") ?? positioned.get(edge.from)!.y + height / 2;
-      return {
-        edge,
-        side,
-        points: [
-          { x: faceX(edge.from, side), y: yFrom },
-          { x: faceX(edge.from, side) + (side ? APPROACH : -APPROACH), y: yFrom },
-        ],
-      };
-    });
-  }
-
-  routeReturns(false);
-  for (const [id, side] of chosenSides) sides.set(id, side);
-  sidePorts = assignSidePorts(chosenSides);
-  const finalReturns = routeReturns(true);
-  for (const item of finalReturns) {
-    layoutEdges.push({ ...item.edge, isBackEdge: true, points: item.points });
+    if (routed.length === orderedReturns.length) {
+      layoutEdges.push(...routed);
+      break;
+    }
   }
 
   const byId = new Map(layoutEdges.map(edge => [edge.id, edge]));
-  return {
+  const layout = {
     nodes: layoutNodes,
     edges: allEdges.map(edge => byId.get(edge.id)!).filter(Boolean),
     width: layoutWidth,
     height: layoutHeight,
   };
+  return { alternative, layout };
 }
 
 export function pointsToPath(points: Array<{ x: number; y: number }>): string {
