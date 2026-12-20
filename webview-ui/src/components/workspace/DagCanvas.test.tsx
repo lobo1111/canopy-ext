@@ -210,6 +210,15 @@ it("marks a taken route edge and leaves the sibling untaken", () => {
   expect(html).toContain(">skip<");
 });
 
+it("sets markerUnits userSpaceOnUse on the DAG arrow marker", () => {
+  const html = renderToStaticMarkup(
+    <DagCanvas topology={topology} select={() => {}} />,
+  );
+  expect(html).toContain("id=\"dag-arrow\"");
+  expect(html).toContain("markerUnits=\"userSpaceOnUse\"");
+  expect(html).toMatch(/id="dag-arrow"[^>]*markerWidth="8"[^>]*markerHeight="8"/);
+});
+
 it("renders Graph Visualization stage and viewport label without zoom toolbar chrome", () => {
   const html = renderToStaticMarkup(
     <DagCanvas topology={topology} select={() => {}} />,

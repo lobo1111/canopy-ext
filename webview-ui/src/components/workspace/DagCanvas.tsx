@@ -104,6 +104,7 @@ export function DagCanvas({
               id="dag-arrow"
               markerWidth="8"
               markerHeight="8"
+              markerUnits="userSpaceOnUse"
               refX="6"
               refY="3"
               orient="auto"

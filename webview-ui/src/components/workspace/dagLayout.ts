@@ -43,8 +43,8 @@ const H_GAP = 56;
 const V_GAP = 32;
 const PAD = 24;
 const APPROACH = 16;
-const PORT_PITCH = 8;
-const CHANNEL_PITCH = 8;
+const PORT_PITCH = 16;
+const CHANNEL_PITCH = 16;
 const LANE_PITCH = 32;
 const INTERIOR_GAP = 32;
 const CLEAR = 8;
@@ -255,6 +255,59 @@ function segmentClear(a: Point, b: Point, nodes: DagLayoutNode[], blocked: Segme
   if (a.x !== b.x && a.y !== b.y) return false;
   if (nodes.some(node => hitsNode(a, b, node))) return false;
   return !blocked.some(segment => segment.id !== self && intersects(a, b, segment.a, segment.b));
+}
+
+function projectionOverlap(a1: number, a2: number, b1: number, b2: number) {
+  return Math.min(Math.max(a1, a2), Math.max(b1, b2)) - Math.max(Math.min(a1, a2), Math.min(b1, b2));
+}
+
+function collinearOverlapSpan(a: Point, b: Point, c: Point, d: Point) {
+  if (a.x === b.x && c.x === d.x && a.x === c.x) return Math.max(0, projectionOverlap(a.y, b.y, c.y, d.y));
+  if (a.y === b.y && c.y === d.y && a.y === c.y) return Math.max(0, projectionOverlap(a.x, b.x, c.x, d.x));
+  return 0;
+}
+
+function parallelTooClose(a: Point, b: Point, c: Point, d: Point) {
+  if (a.x === b.x && c.x === d.x && a.x !== c.x) {
+    return projectionOverlap(a.y, b.y, c.y, d.y) > 0.5 && Math.abs(a.x - c.x) < CHANNEL_PITCH;
+  }
+  if (a.y === b.y && c.y === d.y && a.y !== c.y) {
+    return projectionOverlap(a.x, b.x, c.x, d.x) > 0.5 && Math.abs(a.y - c.y) < CHANNEL_PITCH;
+  }
+  return false;
+}
+
+function segmentsConflict(a: Point, b: Point, c: Point, d: Point) {
+  return collinearOverlapSpan(a, b, c, d) > 0.5 || parallelTooClose(a, b, c, d);
+}
+
+function polylineSeparated(points: Point[], blocked: Segment[], self: string) {
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (a.x !== b.x && a.y !== b.y) return false;
+    for (const segment of blocked) {
+      if (segment.id === self) continue;
+      if (segmentsConflict(a, b, segment.a, segment.b)) return false;
+    }
+  }
+  return true;
+}
+
+function polylineHitsNodes(points: Point[], nodes: DagLayoutNode[]) {
+  for (let i = 0; i < points.length - 1; i++) {
+    if (nodes.some(node => hitsNode(points[i], points[i + 1], node))) return true;
+  }
+  return false;
+}
+
+function approachOk(points: Point[]) {
+  if (points.length < 2) return false;
+  const first = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+  const lastA = points[points.length - 2];
+  const lastB = points[points.length - 1];
+  const last = Math.hypot(lastB.x - lastA.x, lastB.y - lastA.y);
+  return first >= APPROACH && last >= APPROACH;
 }
 
 function compress(points: Point[]) {
@@ -1042,6 +1095,21 @@ export function computeDAGLayout(
   function portInRange(nodeX: number, x: number) {
     return clampPort(nodeX, x) === x;
   }
+  function siblingsStayPitched(
+    groups: Map<string, DagLayoutInputEdge[]>,
+    assigned: Map<string, number>,
+    nodeId: string,
+    edgeId: string,
+    next: number,
+  ) {
+    const group = groups.get(nodeId) ?? [];
+    for (const other of group) {
+      if (other.id === edgeId) continue;
+      const ox = assigned.get(other.id);
+      if (ox !== undefined && Math.abs(ox - next) < PORT_PITCH) return false;
+    }
+    return true;
+  }
   for (const edge of allEdges) {
     const path = paths.get(edge.id);
     if (!path || path.length !== 2) continue;
@@ -1054,6 +1122,9 @@ export function computeDAGLayout(
     const shared = portInRange(target.x, sx) ? sx
       : portInRange(source.x, tx) ? tx
       : (sx + tx) / 2;
+    if (!portInRange(source.x, shared) || !portInRange(target.x, shared)) continue;
+    if (!siblingsStayPitched(leaving, starts, edge.from, edge.id, shared)) continue;
+    if (!siblingsStayPitched(incoming, ends, edge.to, edge.id, shared)) continue;
     starts.set(edge.id, shared);
     ends.set(edge.id, shared);
   }
@@ -1193,11 +1264,102 @@ export function computeDAGLayout(
     for (let i = 0; i < points.length - 1; i++) {
       if (!segmentClear(points[i], points[i + 1], layoutNodes, blocked, edge.id)) return false;
     }
-    const first = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
-    const lastA = points[points.length - 2];
-    const lastB = points[points.length - 1];
-    const last = Math.hypot(lastB.x - lastA.x, lastB.y - lastA.y);
-    return first >= APPROACH && last >= APPROACH;
+    return approachOk(points) && polylineSeparated(points, blocked, edge.id);
+  }
+
+  function gutterChannels(gutter: number) {
+    const top = positioned.get(rows[gutter][0])!.y + height;
+    const bottom = top + gutters[gutter];
+    const ys: number[] = [];
+    for (let cy = top + APPROACH; cy <= bottom - APPROACH; cy += CHANNEL_PITCH) ys.push(cy);
+    return ys;
+  }
+
+  function adjacentOk(edge: DagLayoutInputEdge, points: Point[]) {
+    return approachOk(points)
+      && !polylineHitsNodes(points, layoutNodes)
+      && polylineSeparated(points, blocked, edge.id);
+  }
+
+  function buildAdjacent(edge: DagLayoutInputEdge, cy: number | undefined) {
+    const source = positioned.get(edge.from)!;
+    const target = positioned.get(edge.to)!;
+    const sx = starts.get(edge.id)!;
+    const tx = ends.get(edge.id)!;
+    const points: Point[] = [];
+    pushPoint(points, { x: sx, y: source.y + height });
+    if (cy === undefined || aligned(sx, tx)) {
+      pushPoint(points, { x: tx, y: target.y });
+      return compress(points);
+    }
+    pushPoint(points, { x: sx, y: cy });
+    pushPoint(points, { x: tx, y: cy });
+    pushPoint(points, { x: tx, y: target.y });
+    return compress(points);
+  }
+
+  function buildDetour(edge: DagLayoutInputEdge, vx: number, cy1: number, cy2: number) {
+    const source = positioned.get(edge.from)!;
+    const target = positioned.get(edge.to)!;
+    const sx = starts.get(edge.id)!;
+    const tx = ends.get(edge.id)!;
+    const points: Point[] = [];
+    pushPoint(points, { x: sx, y: source.y + height });
+    pushPoint(points, { x: sx, y: cy1 });
+    pushPoint(points, { x: vx, y: cy1 });
+    pushPoint(points, { x: vx, y: cy2 });
+    pushPoint(points, { x: tx, y: cy2 });
+    pushPoint(points, { x: tx, y: target.y });
+    return compress(points);
+  }
+
+  function routeAdjacent(edge: DagLayoutInputEdge) {
+    const source = positioned.get(edge.from)!;
+    const sx = starts.get(edge.id)!;
+    const tx = ends.get(edge.id)!;
+    if (aligned(sx, tx)) {
+      const straight = buildAdjacent(edge, undefined);
+      if (adjacentOk(edge, straight)) return straight;
+    }
+    const preferred = channelY(source.layer, edge.id);
+    const preferredPoints = buildAdjacent(edge, preferred);
+    if (adjacentOk(edge, preferredPoints)) return preferredPoints;
+    const channels = gutterChannels(source.layer);
+    for (const cy of channels) {
+      const points = buildAdjacent(edge, cy);
+      if (adjacentOk(edge, points)) return points;
+    }
+    const candidates = new Set<number>([
+      sx - CHANNEL_PITCH, sx + CHANNEL_PITCH, tx - CHANNEL_PITCH, tx + CHANNEL_PITCH,
+    ]);
+    for (const node of layoutNodes) {
+      candidates.add(node.x - CLEAR);
+      candidates.add(node.x + NODE_WIDTH + CLEAR);
+      candidates.add(node.x - INTERIOR_GAP);
+      candidates.add(node.x + NODE_WIDTH + INTERIOR_GAP);
+    }
+    for (const segment of blocked) {
+      candidates.add(segment.a.x - CHANNEL_PITCH);
+      candidates.add(segment.a.x + CHANNEL_PITCH);
+      candidates.add(segment.b.x - CHANNEL_PITCH);
+      candidates.add(segment.b.x + CHANNEL_PITCH);
+    }
+    const reserved = new Set<number>();
+    for (const [id, x] of starts) if (id !== edge.id) reserved.add(x);
+    for (const [id, x] of ends) if (id !== edge.id) reserved.add(x);
+    const ordered = [...candidates].sort((a, b) =>
+      Math.abs(a - sx) + Math.abs(a - tx) - (Math.abs(b - sx) + Math.abs(b - tx)) || a - b);
+    for (const cy1 of channels) {
+      for (const cy2 of channels) {
+        if (cy1 === cy2) continue;
+        for (const vx of ordered) {
+          if (vx === sx || vx === tx || reserved.has(vx)) continue;
+          const points = buildDetour(edge, vx, cy1, cy2);
+          if (adjacentOk(edge, points)) return points;
+        }
+      }
+    }
+    return preferredPoints;
   }
 
   function pickClearSkipCorridor(edge: DagLayoutInputEdge, sx: number, tx: number) {
@@ -1238,34 +1400,20 @@ export function computeDAGLayout(
 
   function routeForward(edge: DagLayoutInputEdge) {
     const path = paths.get(edge.id)!;
-    const source = positioned.get(edge.from)!;
-    const target = positioned.get(edge.to)!;
+    if (path.length === 2) return routeAdjacent(edge);
     const sx = starts.get(edge.id)!;
     const tx = ends.get(edge.id)!;
-    const points: Point[] = [];
-    pushPoint(points, { x: sx, y: source.y + height });
-    if (path.length === 2 && aligned(sx, tx)) {
-      pushPoint(points, { x: tx, y: target.y });
-      return points;
-    }
-    if (path.length === 2) {
-      const cy = aligned(sx, tx) ? undefined : channelY(source.layer, edge.id);
-      if (cy === undefined) {
-        pushPoint(points, { x: tx, y: target.y });
-      } else {
-        pushPoint(points, { x: sx, y: cy });
-        pushPoint(points, { x: tx, y: cy });
-        pushPoint(points, { x: tx, y: target.y });
-      }
-      return compress(points);
-    }
     const corridor = pickClearSkipCorridor(edge, sx, tx);
     skipCorridor.set(edge.id, corridor);
     return buildSkipPoints(edge, corridor);
   }
 
-  for (const edge of allEdges) {
-    if (!paths.get(edge.id)) continue;
+  const forwardOrder = allEdges.filter(edge => paths.get(edge.id)).slice().sort((a, b) => {
+    const aStraight = (paths.get(a.id)?.length === 2 && aligned(starts.get(a.id)!, ends.get(a.id)!)) ? 0 : 1;
+    const bStraight = (paths.get(b.id)?.length === 2 && aligned(starts.get(b.id)!, ends.get(b.id)!)) ? 0 : 1;
+    return aStraight - bStraight || a.id.localeCompare(b.id);
+  });
+  for (const edge of forwardOrder) {
     const points = routeForward(edge);
     occupy(edge.id, points);
     layoutEdges.push({ ...edge, isBackEdge: false, points });

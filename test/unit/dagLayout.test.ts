@@ -442,19 +442,24 @@ it("removes 4px forward stubs on Start to Design 1 and Fix Package 1 to Fix Pack
         const b = edge.points[i + 1];
         if (a.y === b.y) expect(Math.abs(a.x - b.x), prefix + from + "->" + to).not.toBe(4);
       }
-      expect(edge.points, prefix + from + "->" + to).toHaveLength(2);
-      expect(edge.points[0].x).toBe(edge.points[1].x);
+      if (from === "Start") {
+        expect(edge.points, prefix + from + "->" + to).toHaveLength(2);
+        expect(edge.points[0].x).toBe(edge.points[1].x);
+      } else {
+        expect(edge.points.length, prefix + from + "->" + to).toBeGreaterThanOrEqual(2);
+        expectOrthogonal({ ...layout, edges: [edge] });
+      }
     }
   }
 });
 
 it("keeps the current Feature to VSIX return and skip-rank polylines", () => {
   const expected = {
-    "Package->Fix Package 1": [{ x: 340, y: 713 }, { x: 88, y: 713 }, { x: 88, y: 75 }, { x: 152, y: 75 }],
-    "Package->Fix Package 2": [{ x: 472, y: 713 }, { x: 724, y: 713 }, { x: 724, y: 75 }, { x: 660, y: 75 }],
-    "Test->Implement 1": [{ x: 434, y: 573 }, { x: 324, y: 573 }, { x: 324, y: 433 }, { x: 340, y: 433 }],
-    "Test->Implement 2": [{ x: 566, y: 573 }, { x: 676, y: 573 }, { x: 676, y: 433 }, { x: 660, y: 433 }],
-    "Fix Package->Package": [{ x: 218, y: 172 }, { x: 218, y: 678 }, { x: 402, y: 678 }, { x: 402, y: 694 }],
+    "Package->Fix Package 1": [{ x: 340, y: 721 }, { x: 88, y: 721 }, { x: 88, y: 75 }, { x: 152, y: 75 }],
+    "Package->Fix Package 2": [{ x: 472, y: 721 }, { x: 724, y: 721 }, { x: 724, y: 75 }, { x: 660, y: 75 }],
+    "Test->Implement 1": [{ x: 434, y: 581 }, { x: 324, y: 581 }, { x: 324, y: 441 }, { x: 340, y: 441 }],
+    "Test->Implement 2": [{ x: 566, y: 581 }, { x: 676, y: 581 }, { x: 676, y: 441 }, { x: 660, y: 441 }],
+    "Fix Package->Package": [{ x: 218, y: 180 }, { x: 218, y: 686 }, { x: 398, y: 686 }, { x: 398, y: 702 }],
   };
   for (const prefix of ["", "n-"]) {
     const graph = featureToVsixGraph(prefix);
@@ -599,7 +604,7 @@ function inRank01Gutter(layout: ReturnType<typeof computeDAGLayout>, y: number) 
 
 function expectClear(
   layout: ReturnType<typeof computeDAGLayout>,
-  options?: { allowExpandedFeatureCrossings?: boolean },
+  options?: { allowExpandedFeatureCrossings?: boolean; allowCrossings?: boolean },
 ) {
   const segments: [Point, Point, string][] = [];
   for (const { id, points } of layout.edges) {
@@ -611,6 +616,7 @@ function expectClear(
       for (const [c, d, other] of segments) {
         if (other === id) continue;
         if (!intersects(a, b, c, d)) continue;
+        if (options?.allowCrossings) continue;
         const y = crossingY(a, b, c, d);
         const allowed = options?.allowExpandedFeatureCrossings
           && isNamedGutterPair(layout, id, other)
@@ -666,4 +672,188 @@ it("documents local retry arrows under Inspect a step", () => {
   expect(inspect).toContain("Retry arrows stay beside the steps they connect");
   expect(inspect).toContain("retry targets sit on the outside of a multi-step rank");
   expect(inspect).toContain("retries do not wrap around unrelated ranks");
+  expect(inspect).toContain("Distinct arrows stay visually separate");
+  expect(inspect).toContain("neighboring connectors keep a 16px pitch");
+  expect(inspect).toContain("arrowheads on the same face do not overlap");
+});
+
+function projectionOverlap(a1: number, a2: number, b1: number, b2: number) {
+  return Math.min(Math.max(a1, a2), Math.max(b1, b2)) - Math.max(Math.min(a1, a2), Math.min(b1, b2));
+}
+
+function collinearOverlapSpan(a: Point, b: Point, c: Point, d: Point) {
+  if (a.x === b.x && c.x === d.x && a.x === c.x) return Math.max(0, projectionOverlap(a.y, b.y, c.y, d.y));
+  if (a.y === b.y && c.y === d.y && a.y === c.y) return Math.max(0, projectionOverlap(a.x, b.x, c.x, d.x));
+  return 0;
+}
+
+function parallelGap(a: Point, b: Point, c: Point, d: Point) {
+  if (a.x === b.x && c.x === d.x) {
+    const overlap = projectionOverlap(a.y, b.y, c.y, d.y);
+    if (overlap > 0.5) return Math.abs(a.x - c.x);
+  }
+  if (a.y === b.y && c.y === d.y) {
+    const overlap = projectionOverlap(a.x, b.x, c.x, d.x);
+    if (overlap > 0.5) return Math.abs(a.y - c.y);
+  }
+  return undefined;
+}
+
+function expectSeparatedConnectors(layout: ReturnType<typeof computeDAGLayout>) {
+  for (let i = 0; i < layout.edges.length; i += 1) {
+    for (let j = i + 1; j < layout.edges.length; j += 1) {
+      const left = layout.edges[i];
+      const right = layout.edges[j];
+      for (const [li, a] of left.points.slice(0, -1).entries()) {
+        const b = left.points[li + 1];
+        for (const [ri, c] of right.points.slice(0, -1).entries()) {
+          const d = right.points[ri + 1];
+          expect(collinearOverlapSpan(a, b, c, d), left.id + " vs " + right.id).toBeLessThanOrEqual(0.5);
+          const gap = parallelGap(a, b, c, d);
+          if (gap !== undefined) expect(gap, left.id + " vs " + right.id).toBeGreaterThanOrEqual(16);
+        }
+      }
+    }
+  }
+}
+
+function forwardFacePorts(
+  layout: ReturnType<typeof computeDAGLayout>,
+  nodeId: string,
+  face: "in" | "out",
+) {
+  return layout.edges
+    .filter(edge => !edge.isBackEdge && (face === "in" ? edge.to === nodeId : edge.from === nodeId))
+    .map(edge => face === "in" ? edge.points[edge.points.length - 1].x : edge.points[0].x)
+    .sort((a, b) => a - b);
+}
+
+function expectFacePitch(ports: number[], label: string) {
+  for (let i = 1; i < ports.length; i += 1) {
+    expect(ports[i] - ports[i - 1], label).toBeGreaterThanOrEqual(16);
+  }
+}
+
+function homelabSpecLoopGraph() {
+  const names = [
+    "Start", "Designer resilience", "Designer [1]", "Designer [2]", "Designer (quorum)",
+    "Plan check", "Implementer resilience", "Implementer [1]", "Implementer [2]", "Implementer (quorum)",
+    "Homelab gates", "Reviewer [1]", "Reviewer [2]", "Reviewer (quorum)", "Review relay",
+    "Auditor [1]", "Auditor [2]", "Auditor (quorum)", "Homelab gates after auditor", "Operator approval",
+  ];
+  const pairs: [string, string, string][] = [
+    ["Homelab gates after auditor", "Operator approval", "pass"],
+    ["Designer (quorum)", "Plan check", "pass"],
+    ["Designer (quorum)", "Designer resilience", "fail"],
+    ["Implementer (quorum)", "Homelab gates", "pass"],
+    ["Implementer (quorum)", "Implementer resilience", "fail"],
+    ["Reviewer (quorum)", "Review relay", "fail"],
+    ["Auditor (quorum)", "Homelab gates after auditor", "pass"],
+    ["Designer [1]", "Designer (quorum)", "always"],
+    ["Designer [2]", "Designer (quorum)", "always"],
+    ["Designer resilience", "Designer [1]", "pass"],
+    ["Designer resilience", "Designer [2]", "pass"],
+    ["Start", "Designer [1]", "pass"],
+    ["Start", "Designer [2]", "pass"],
+    ["Plan check", "Designer [1]", "fail"],
+    ["Plan check", "Designer [2]", "fail"],
+    ["Implementer [1]", "Implementer (quorum)", "always"],
+    ["Implementer [2]", "Implementer (quorum)", "always"],
+    ["Implementer resilience", "Implementer [1]", "pass"],
+    ["Implementer resilience", "Implementer [2]", "pass"],
+    ["Operator approval", "Implementer [1]", "fail"],
+    ["Operator approval", "Implementer [2]", "fail"],
+    ["Plan check", "Implementer [1]", "pass"],
+    ["Plan check", "Implementer [2]", "pass"],
+    ["Review relay", "Implementer [1]", "pass"],
+    ["Review relay", "Implementer [2]", "pass"],
+    ["Homelab gates", "Implementer [1]", "fail"],
+    ["Homelab gates", "Implementer [2]", "fail"],
+    ["Reviewer [1]", "Reviewer (quorum)", "always"],
+    ["Reviewer [2]", "Reviewer (quorum)", "always"],
+    ["Homelab gates", "Reviewer [1]", "pass"],
+    ["Homelab gates", "Reviewer [2]", "pass"],
+    ["Auditor [1]", "Auditor (quorum)", "always"],
+    ["Auditor [2]", "Auditor (quorum)", "always"],
+    ["Homelab gates after auditor", "Auditor [1]", "fail"],
+    ["Homelab gates after auditor", "Auditor [2]", "fail"],
+    ["Reviewer (quorum)", "Auditor [1]", "pass"],
+    ["Reviewer (quorum)", "Auditor [2]", "pass"],
+  ];
+  return {
+    nodes: names.map(id => ({ id, label: id })),
+    edges: pairs.map(([from, to, condition]) => ({
+      id: from + "->" + to,
+      from,
+      to,
+      isBackEdge: condition === "fail",
+    })),
+  };
+}
+
+it("Homelab Spec Loop no-overlap/16px-gap", () => {
+  const graph = homelabSpecLoopGraph();
+  const started = performance.now();
+  const layout = computeDAGLayout(graph.nodes, graph.edges);
+  const ms = performance.now() - started;
+  expect(ms).toBeLessThan(1000);
+  expect(layout.nodes.every(node => node.width === 132)).toBe(true);
+  expectOrthogonal(layout);
+  expectClear(layout, { allowCrossings: true });
+  expectSeparatedConnectors(layout);
+  expect(computeDAGLayout(graph.nodes.slice().reverse(), graph.edges.slice().reverse())).toEqual(layout);
+
+  const designerResilience = layout.edges.find(edge => edge.from === "Designer resilience" && edge.to === "Designer [2]")!;
+  const startDesigner = layout.edges.find(edge => edge.from === "Start" && edge.to === "Designer [1]")!;
+  for (const [li, a] of designerResilience.points.slice(0, -1).entries()) {
+    const b = designerResilience.points[li + 1];
+    for (const [ri, c] of startDesigner.points.slice(0, -1).entries()) {
+      const d = startDesigner.points[ri + 1];
+      if (a.x === b.x && c.x === d.x && a.x === c.x) {
+        expect(collinearOverlapSpan(a, b, c, d), "Designer resilience->Designer [2] vs Start->Designer [1]").toBeLessThanOrEqual(0.5);
+      }
+    }
+  }
+
+  for (const name of [
+    "Designer (quorum)", "Implementer (quorum)", "Reviewer (quorum)", "Auditor (quorum)",
+    "Start", "Plan check", "Homelab gates", "Implementer [1]", "Implementer [2]",
+  ]) {
+    expectFacePitch(forwardFacePorts(layout, name, "in"), name + " incoming");
+    expectFacePitch(forwardFacePorts(layout, name, "out"), name + " outgoing");
+  }
+});
+
+it("Feature to VSIX no-overlap/16px-gap", () => {
+  for (const prefix of ["", "n-"]) {
+    const graph = featureToVsixGraph(prefix);
+    const layout = computeDAGLayout(graph.nodes, graph.edges);
+    expectOrthogonal(layout);
+    expectClear(layout, { allowExpandedFeatureCrossings: true });
+    expectSeparatedConnectors(layout);
+    const startDesign = layout.edges.find(edge => edge.from === prefix + "Start" && edge.to === prefix + "Design 2")!;
+    const fixPackage = layout.edges.find(edge => edge.from === prefix + "Fix Package 2" && edge.to === prefix + "Fix Package")!;
+    for (const [si, a] of startDesign.points.slice(0, -1).entries()) {
+      const b = startDesign.points[si + 1];
+      for (const [fi, c] of fixPackage.points.slice(0, -1).entries()) {
+        const d = fixPackage.points[fi + 1];
+        expect(collinearOverlapSpan(a, b, c, d), prefix + "Start->Design 2 vs Fix Package 2->Fix Package").toBeLessThanOrEqual(0.5);
+      }
+    }
+  }
+});
+
+it("Fix Package quorum port-gap", () => {
+  for (const prefix of ["", "n-"]) {
+    const graph = featureToVsixGraph(prefix);
+    const layout = computeDAGLayout(graph.nodes, graph.edges);
+    const quorum = forwardFacePorts(layout, prefix + "Fix Package", "in");
+    expect(quorum, prefix + "Fix Package quorum incoming").toHaveLength(2);
+    expectFacePitch(quorum, prefix + "Fix Package quorum incoming");
+  }
+});
+
+it("keeps a shared endpoint from counting as a collinear overlap", () => {
+  expect(collinearOverlapSpan({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 8 })).toBe(0);
+  expect(collinearOverlapSpan({ x: 4, y: 0 }, { x: 4, y: 10 }, { x: 4, y: 6 }, { x: 4, y: 20 })).toBe(4);
 });
