@@ -501,6 +501,101 @@ it("resolves running queue steps without losing membership on detail failure", a
   expect(client.getGraph).not.toHaveBeenCalled();
 });
 
+it("FEAT-76: awaiting_approval copies pendingApproval and currentNodeName even when list omitted the object", async () => {
+  const queue = { id: "q", name: "Primary" };
+  const nodeId = "44444444-4444-4444-8444-444444444444";
+  const graph = {
+    id: "g", name: "Build", queue, current_node: nodeId, status: "awaiting_approval",
+  };
+  const members = [{ id: "s", status: "running" }];
+  const client = {
+    listAllSpecs: async () => [],
+    listGraphs: async () => [graph],
+    listQueues: async () => [queue],
+    listQueueMembers: async () => members,
+    getProjectContext: async () => ({ activity: [], project_knowledge: [] }),
+    getGraph: vi.fn().mockResolvedValue({
+      id: "g",
+      workdir: "/p",
+      nodes: [{ id: nodeId, name: "Ship gate" }],
+      pendingApproval: { nodeName: "Ship gate", prompt: "Ship it", runId: "r1", nodeId: "n1" },
+    }),
+  };
+  const projects = {
+    getProject: () => ({ workdir_hash: "p", path: "/p" }),
+    getConnection: () => "connected", getDaemonStatus: vi.fn(),
+    trackedProjects: () => [{ workdir_hash: "p", path: "/p" }],
+  };
+  const service = new ProjectOverviewService(client as never, projects as never, mockLogger());
+  const snapshot = await service.getOverview("p");
+  expect(snapshot?.graphs[0].pendingApproval).toEqual({
+    nodeName: "Ship gate", prompt: "Ship it", runId: "r1", nodeId: "n1",
+  });
+  expect(snapshot?.graphs[0].currentNodeName).toBe("Ship gate");
+  expect(client.getGraph).toHaveBeenCalledTimes(1);
+
+  client.getGraph.mockClear();
+  const listed = {
+    ...graph,
+    pendingApproval: { nodeName: "Ship gate", prompt: "Ship it" },
+  };
+  client.listGraphs = async () => [listed];
+  client.getGraph.mockResolvedValue({
+    id: "g",
+    workdir: "/p",
+    nodes: [{ id: nodeId, name: "Ship gate" }],
+  });
+  const fromList = await service.getOverview("p");
+  expect(fromList?.graphs[0].pendingApproval).toEqual({ nodeName: "Ship gate", prompt: "Ship it" });
+  expect(fromList?.graphs[0].currentNodeName).toBe("Ship gate");
+});
+
+it("FEAT-76: omitted pendingApproval on a 3.2 park still returns the overview", async () => {
+  const queue = { id: "q", name: "Primary" };
+  const graph = { id: "g", name: "Build", queue, status: "awaiting_approval" };
+  const client = {
+    listAllSpecs: async () => [],
+    listGraphs: async () => [graph],
+    listQueues: async () => [queue],
+    listQueueMembers: async () => [{ id: "s", status: "running" }],
+    getProjectContext: async () => ({ activity: [], project_knowledge: [] }),
+    getGraph: vi.fn().mockResolvedValue({ id: "g", workdir: "/p", nodes: [] }),
+  };
+  const projects = {
+    getProject: () => ({ workdir_hash: "p", path: "/p" }),
+    getConnection: () => "connected", getDaemonStatus: vi.fn(),
+    trackedProjects: () => [{ workdir_hash: "p", path: "/p" }],
+  };
+  const service = new ProjectOverviewService(client as never, projects as never, mockLogger());
+  const snapshot = await service.getOverview("p");
+  expect(snapshot?.graphs[0].status).toBe("awaiting_approval");
+  expect(snapshot?.graphs[0].pendingApproval).toBeUndefined();
+  expect(snapshot?.queueError).toBeUndefined();
+});
+
+it("FEAT-76: failed getGraph fallback leaves pendingApproval undefined and still returns the overview", async () => {
+  const queue = { id: "q", name: "Primary" };
+  const graph = { id: "g", name: "Build", queue, status: "awaiting_approval" };
+  const client = {
+    listAllSpecs: async () => [],
+    listGraphs: async () => [graph],
+    listQueues: async () => [queue],
+    listQueueMembers: async () => [{ id: "s", status: "pending" }],
+    getProjectContext: async () => ({ activity: [], project_knowledge: [] }),
+    getGraph: vi.fn().mockRejectedValue(new Error("detail unavailable")),
+  };
+  const projects = {
+    getProject: () => ({ workdir_hash: "p", path: "/p" }),
+    getConnection: () => "connected", getDaemonStatus: vi.fn(),
+    trackedProjects: () => [{ workdir_hash: "p", path: "/p" }],
+  };
+  const service = new ProjectOverviewService(client as never, projects as never, mockLogger());
+  const snapshot = await service.getOverview("p");
+  expect(snapshot?.graphs[0].pendingApproval).toBeUndefined();
+  expect(snapshot?.members).toEqual([{ id: "s", status: "pending" }]);
+  expect(snapshot?.queueError).toBeUndefined();
+});
+
 it("joins concurrent live queue steps and falls back when node_runs fails", async () => {
   const queue = { id: "q", name: "Primary" };
   const joinId = "33333333-3333-4333-8333-333333333333";

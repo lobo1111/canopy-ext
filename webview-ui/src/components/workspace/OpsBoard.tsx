@@ -3,10 +3,12 @@ import { canMoveToGap, dropIntent, queueDragFingerprint } from "@shared/queueDro
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { queueDestination, type SpecActions } from "./specActions";
 import { QueueTabs } from "./QueueTabs";
-import { selectedQueue, queueProcessor, queueRemovalBlockReason, processorBusy, queueStopDisabled, effectiveGraphStatus, isTerminalSpec, type CleanupRetry, type ProjectOverviewSnapshot,
-  type ProjectQueueRequest, type QueueRequest, type QueueUpdate } from "@shared/protocol";
+import { selectedQueue, queueProcessor, queueRemovalBlockReason, processorBusy, queueStopDisabled, effectiveGraphStatus, isAwaitingApprovalGraphStatus, isTerminalSpec, type CleanupRetry, type ProjectOverviewSnapshot,
+  type ExtToWebviewMessage, type ProjectQueueRequest, type QueueRequest, type QueueUpdate } from "@shared/protocol";
 import { Tooltip } from "../Tooltip";
 import { SectionCard, StatusPill } from "./primitives";
+import { GraphApprovalPanel } from "./RunProgress";
+import { postMessage } from "../../vscodeApi";
 
 type MoveSource = { action: "move" | "add"; specId: string };
 type DragState = { source: MoveSource; fingerprint: string };
@@ -52,6 +54,18 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
     : processor.currentNodeName?.trim();
   const step = label && !/^(?:[a-f\d-]{32,}|(?=.*\d)[a-f\d-]{8,})$/i.test(label)
     ? label : undefined;
+  const processorParked = !!processor && isAwaitingApprovalGraphStatus(processor.status) && processor.blocked !== true;
+  const parkedNode = processorParked ? processor?.pendingApproval?.nodeName?.trim() : undefined;
+  const snapshotReady = !switching && !offline && !queueError && !overview.graphsUnavailable;
+  const showApproval = processorParked && snapshotReady && !!processor?.pendingApproval;
+  const [approvalComment, setApprovalComment] = useState("");
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const approvalRequest = useRef<string>();
+  const approvalShown = useRef(false);
+  const parkKey = processor?.pendingApproval
+    ? JSON.stringify([processor.pendingApproval.runId, processor.pendingApproval.nodeId, processor.id])
+    : undefined;
+  const previousPark = useRef(parkKey);
   const writable = Boolean(queue && members && !queueError && !busy && !offline && onChange);
   const ids = active?.map(m => m.id) ?? [];
   const controlOrigin = useRef(false);
@@ -65,6 +79,56 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
 
   const pane = useRef<HTMLDivElement>(null);
   const focused = useRef<{ button: HTMLButtonElement; order: string[]; id: string }>();
+  useEffect(() => {
+    if (previousPark.current !== parkKey) {
+      setApprovalComment("");
+      previousPark.current = parkKey;
+    }
+  }, [parkKey]);
+  useEffect(() => {
+    const receive = (event: MessageEvent<ExtToWebviewMessage>) => {
+      const message = event.data;
+      if (!message || message.type !== "graphApprovalResult" ||
+          message.projectHash !== projectHash || message.graphId !== processor?.id ||
+          message.requestId !== approvalRequest.current) return;
+      approvalRequest.current = undefined;
+      setApprovalBusy(false);
+      if (!message.error) {
+        setApprovalComment("");
+        postMessage({ type: "refreshOverview", projectHash });
+      }
+    };
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, [projectHash, processor?.id]);
+  useEffect(() => {
+    if (approvalShown.current && !showApproval) {
+      const active = document.activeElement;
+      if (!active || active === document.body || active.closest?.(".graph-approval")) {
+        const heading = pane.current?.querySelector("h2");
+        if (heading) {
+          heading.tabIndex = -1;
+          heading.focus();
+        }
+      }
+    }
+    approvalShown.current = showApproval;
+  }, [showApproval]);
+  function decideApproval(decision: "approve" | "reject") {
+    if (!processor || approvalBusy || approvalRequest.current) return;
+    const requestId = crypto.randomUUID();
+    approvalRequest.current = requestId;
+    setApprovalBusy(true);
+    const trimmed = approvalComment.trim();
+    postMessage({
+      type: "graphApproval",
+      projectHash,
+      graphId: processor.id,
+      decision,
+      requestId,
+      ...(trimmed ? { comment: trimmed } : {}),
+    });
+  }
   useEffect(() => {
     const previous = focused.current;
     if (!previous || previous.button.isConnected) return;
@@ -242,7 +306,7 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
           <ol aria-label="Queue" aria-busy={busy}>
             {active.map((member, i) => {
               const source = { action: "move", specId: member.id } as const;
-              const node = i === 0 && member.status === "running" && step;
+              const node = i === 0 && member.status === "running" && (parkedNode || step);
               const removeLabel = `Remove ${member.name} from queue`;
               const reason = queueRemovalBlockReason(overview, member.id);
               const removeDisabled = !writable || !!reason;
@@ -257,8 +321,10 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
               const isActiveHead = i === 0 && member.status === "running";
               const problem = (processorProblem && isActiveHead) || member.status === "failed";
               const problemHead = problem && processorProblem && isActiveHead && effective;
-              const pillStatus = problemHead ? effective : member.status;
+              const parkedHead = processorParked && isActiveHead && !problemHead;
+              const pillStatus = problemHead ? effective : parkedHead ? "awaiting_approval" : member.status;
               const pillLabel = problemHead ? effective
+                : parkedHead ? "awaiting_approval"
                 : member.status === "running"
                   ? (processor?.status === "paused" && !processorProblem ? "Paused" : "Working")
                   : member.status === "pending" ? "Waiting" : member.status;
@@ -272,6 +338,13 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
                 {node && <Tooltip content={node}>
                   <span className="ops-name queue-node">{node}</span>
                 </Tooltip>}
+                {showApproval && isActiveHead && processor?.pendingApproval ? <GraphApprovalPanel
+                  pending={processor.pendingApproval}
+                  comment={approvalComment}
+                  busy={approvalBusy}
+                  onComment={setApprovalComment}
+                  onDecide={decideApproval}
+                /> : null}
                 <div className="queue-actions">
                   {["Left", "Right"].map((direction, d) => {
                     const gap = d ? i + 2 : i - 1;

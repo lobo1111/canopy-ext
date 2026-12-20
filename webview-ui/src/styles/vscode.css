@@ -1779,6 +1779,7 @@ select optgroup {
   pointer-events: none;
 }
 .queue-meta, .queue-actions { display: flex; align-items: center; gap: 4px; }
+.ops-target .queue-strip .queue-meta { flex-wrap: wrap; }
 .queue-meta, .queue-node { color: var(--canopy-description); }
 .ops-target .queue-strip li > .ops-name { flex: none; }
 .queue-actions { margin-top: auto; }
@@ -2051,6 +2052,8 @@ select optgroup {
 }
 .graph-approval textarea:focus { outline: 1px solid var(--vscode-focusBorder); }
 .graph-approval-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ops-target .queue-strip li .graph-approval { margin: 4px 0 0; padding: 6px; min-width: 0; }
+.ops-target .queue-strip li .graph-approval-actions .btn { padding: 4px 8px; }
 
 .backlog-tab th button {
   width: 100%;
@@ -2211,6 +2214,9 @@ select optgroup {
 }
 .project-queues [role=tab] .queue-tab-status.status-running {
   color: var(--vscode-charts-blue, #3794ff);
+}
+.project-queues [role=tab] .queue-tab-status.status-awaiting_approval {
+  color: var(--vscode-charts-orange, #e2a03f);
 }
 .project-queues [role=tab][aria-selected=false][aria-disabled=false]:hover,
 .graph-tabs > [role=tab][aria-selected=false][aria-disabled=false]:hover {

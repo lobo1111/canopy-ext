@@ -13,6 +13,7 @@ import {
 } from "@shared/protocol";
 import { applyQueueChange } from "./queueMembershipService";
 import type {
+  GraphPendingApproval,
   ProjectOverviewActivity,
   ProjectOverviewGraph,
   ProjectOverviewQueue,
@@ -21,7 +22,8 @@ import type {
   ProjectOverviewSpec,
   ProjectOverviewStatus,
 } from "@shared/protocol";
-import type { CanopyClient } from "./canopyClient";
+import type { CanopyClient, CanopyGraphDetail } from "./canopyClient";
+import { clean } from "./conversation/sanitize";
 import type { Logger } from "../output/logger";
 import type { ProjectService } from "./projectService";
 import { accumulateSpecCounts, emptyCounts } from "./specCounts";
@@ -47,6 +49,14 @@ interface QueuePrefs {
 
 const DUPLICATE_QUEUE_NAME_REASON = (name: string) =>
   `Multiple queues named "${name}". Rename or remove duplicates before adding.`;
+
+function mappedPendingApproval(pending?: GraphPendingApproval): GraphPendingApproval | undefined {
+  if (!pending) return undefined;
+  return {
+    ...pending,
+    prompt: typeof pending.prompt === "string" ? clean(pending.prompt) : undefined,
+  };
+}
 
 export class ProjectOverviewService {
   private readonly preferences = new Map<string, QueuePrefs>();
@@ -504,6 +514,7 @@ export class ProjectOverviewService {
         blocked: Boolean(g.blocked),
         blocker: g.blocker ?? undefined,
         createdAt: formatCreatedAt(g.created_at),
+        pendingApproval: mappedPendingApproval(g.pendingApproval),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -626,6 +637,28 @@ export class ProjectOverviewService {
       }
     }));
 
+    const graphDetails = new Map<string, Promise<CanopyGraphDetail | undefined>>();
+    const loadGraphDetail = (graphId: string) => {
+      const cached = graphDetails.get(graphId);
+      if (cached) return cached;
+      const pending = Promise.resolve()
+        .then(() => this.client.getGraph(graphId))
+        .then(
+          detail => detail,
+          error => {
+            this.logger.debug("Queue step unavailable", String(error));
+            return undefined;
+          },
+        );
+      graphDetails.set(graphId, pending);
+      return pending;
+    };
+    const copyPendingApproval = (graph: ProjectOverviewGraph, detail?: CanopyGraphDetail) => {
+      if (graph.pendingApproval || !isAwaitingApprovalGraphStatus(graph.status) || !detail) return;
+      if (detail.id !== graph.id || (detail.workdir && detail.workdir !== project.path)) return;
+      graph.pendingApproval = mappedPendingApproval(detail.pendingApproval);
+    };
+
     const runningMember = members?.find(member => !isTerminalSpec(member.status));
     if (runningMember?.status === "running") {
       // The preferred processor is selected locally in the webview.
@@ -633,39 +666,42 @@ export class ProjectOverviewService {
         const current = graph.currentNode?.trim();
         if (!current || graph.queueId !== selectedQueueId) return;
         graph.currentNodeName = null;
+        const detail = await loadGraphDetail(graph.id);
+        if (!detail || detail.id !== graph.id || (detail.workdir && detail.workdir !== project.path)) return;
+        copyPendingApproval(graph, detail);
+        const byId = detail.nodes.find(node => node.id === current);
+        const matches = byId ? [byId] : detail.nodes.filter(node => node.name.trim() === current);
+        const name = matches.length === 1 ? matches[0].name.trim() : "";
+        if (name && !detail.nodes.some(node => node.id === name)) graph.currentNodeName = name;
+        const specId = graph.currentSpec?.trim() || runningMember.id;
+        // Live-set joining stays running-only. Name resolution above still runs for awaiting_approval.
+        if (graph.status !== "running" || !specId) return;
         try {
-          const detail = await this.client.getGraph(graph.id);
-          if (detail.id !== graph.id || (detail.workdir && detail.workdir !== project.path)) return;
-          const byId = detail.nodes.find(node => node.id === current);
-          const matches = byId ? [byId] : detail.nodes.filter(node => node.name.trim() === current);
-          const name = matches.length === 1 ? matches[0].name.trim() : "";
-          if (name && !detail.nodes.some(node => node.id === name)) graph.currentNodeName = name;
-          const specId = graph.currentSpec?.trim() || runningMember.id;
-          if (graph.status !== "running" || !specId) return;
-          try {
-            const page = await this.client.listGraphNodeRuns(graph.id, { specId, limit: 50 });
-            const latest = new Map<string, string>();
-            for (const run of page.runs) {
-              if (!latest.has(run.node_id)) latest.set(run.node_id, run.status);
+          const page = await this.client.listGraphNodeRuns(graph.id, { specId, limit: 50 });
+          const latest = new Map<string, string>();
+          for (const run of page.runs) {
+            if (!latest.has(run.node_id)) latest.set(run.node_id, run.status);
+          }
+          const live = detail.nodes
+            .slice()
+            .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+            .filter(node => liveStep(latest.get(node.id) ?? ""));
+          if (live.length > 1) {
+            const names = live.map(node => node.name.trim()).filter(Boolean);
+            if (names.length > 1 && names.every(label => !detail.nodes.some(node => node.id === label))) {
+              graph.currentNodeName = names.join(" · ");
             }
-            const live = detail.nodes
-              .slice()
-              .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
-              .filter(node => liveStep(latest.get(node.id) ?? ""));
-            if (live.length > 1) {
-              const names = live.map(node => node.name.trim()).filter(Boolean);
-              if (names.length > 1 && names.every(label => !detail.nodes.some(node => node.id === label))) {
-                graph.currentNodeName = names.join(" · ");
-              }
-            }
-          } catch (error) {
-            this.logger.debug("Queue live steps unavailable", String(error));
           }
         } catch (error) {
-          this.logger.debug("Queue step unavailable", String(error));
+          this.logger.debug("Queue live steps unavailable", String(error));
         }
       }));
     }
+
+    await Promise.all(overviewGraphs.map(async graph => {
+      if (!isAwaitingApprovalGraphStatus(graph.status) || graph.pendingApproval) return;
+      copyPendingApproval(graph, await loadGraphDetail(graph.id));
+    }));
 
     const activity: ProjectOverviewActivity[] = [...context.activity]
       .sort((a, b) => activityTime(b.created_at) - activityTime(a.created_at))

@@ -145,6 +145,8 @@ export interface ProjectOverviewGraph {
   blocked: boolean;
   blocker?: string;
   createdAt?: string;
+  /** Present when list/get returned a mapped 3.3 `pending_approval` object. */
+  pendingApproval?: GraphPendingApproval;
 }
 
 export interface ProjectOverviewQueue {
@@ -291,9 +293,9 @@ export function queueBoundProcessor(snapshot: ProjectOverviewSnapshot, queueId: 
   return orderedGraphs(snapshot.graphs.filter(g => g.queueId === queueId))[0];
 }
 
-export type QueueTabProcessorStatus = "blocked" | "paused" | "running";
+export type QueueTabProcessorStatus = "blocked" | "paused" | "running" | "awaiting_approval";
 
-/** Tab status icon family: blocked → paused → running; idle/completed/failed → none. */
+/** Tab status icon family: blocked → paused → awaiting_approval → running; idle/completed/failed → none. */
 export function queueTabProcessorStatus(
   graph: Pick<ProjectOverviewGraph, "status" | "blocked">,
 ): QueueTabProcessorStatus | undefined {
@@ -301,6 +303,7 @@ export function queueTabProcessorStatus(
     return "blocked";
   }
   if (/^(paused|pausing|pause[_ -]pending)$/i.test(graph.status)) return "paused";
+  if (isAwaitingApprovalGraphStatus(graph.status)) return "awaiting_approval";
   if (isBusyGraphStatus(graph.status, graph.blocked)) return "running";
 }
 

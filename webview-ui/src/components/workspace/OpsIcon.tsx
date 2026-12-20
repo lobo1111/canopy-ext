@@ -11,6 +11,7 @@ const paths = {
   stop: "M8 5v14M16 5v14",
   blocked: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M5 5l14 14",
   paused: "M8 5v14M16 5v14",
+  awaiting_approval: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M8 12l3 3 5-6",
 };
 
 export function Icon({ name }: { name: keyof typeof paths }) {

@@ -396,6 +396,79 @@ it("FIX-38: awaiting_approval disables Start and Stop and shows the park StatusP
   expect(html).toContain('aria-label="Stop queue"');
 });
 
+it("FEAT-76: parked Queue head shows approval details and disables Start and Stop", () => {
+  const overview = overviewWithGraph({
+    id: "g", name: "Build", status: "awaiting_approval", blocked: false,
+    currentNodeName: "Ship gate",
+    pendingApproval: { nodeName: "Ship gate", prompt: "Ship it" },
+  });
+  overview.members = [
+    { id: "head", name: "First", status: "running" },
+    { id: "next", name: "Second", status: "pending" },
+  ];
+  const html = renderToStaticMarkup(<Board overview={overview} onChange={() => {}} />);
+  const list = html.split("<ol ")[1].split("</ol>")[0];
+  const head = list.split('data-member="head"')[1].split("</li>")[0];
+  const next = list.split('data-member="next"')[1].split("</li>")[0];
+  expect(head).toMatch(/status-awaiting_approval[^>]*>awaiting_approval</);
+  expect(head).toContain("Approval required");
+  expect(head).toContain("Approve");
+  expect(head).toContain("Reject");
+  expect(head).toContain("Ship it");
+  expect(head).toContain("Ship gate");
+  expect(head).not.toContain("Working");
+  expect(next).toMatch(/status-pending[^>]*>Waiting</);
+  expect(next).not.toContain("Approval required");
+  expect(html).toMatch(/aria-label="Start queue" aria-disabled="true"/);
+  expect(html).toMatch(/aria-label="Stop queue" aria-disabled="true"/);
+});
+
+it("FEAT-76: running processor without park does not contain Approval required", () => {
+  const overview = overviewWithGraph({ id: "g", name: "Build", status: "running", blocked: false });
+  overview.members = [{ id: "head", name: "First", status: "running" }];
+  const html = renderToStaticMarkup(<Board overview={overview} onChange={() => {}} />);
+  expect(html).toMatch(/status-running[^>]*>Working</);
+  expect(html).not.toContain("Approval required");
+});
+
+it("FEAT-76: parked processor with missing pendingApproval shows awaiting_approval without Approval required", () => {
+  const overview = overviewWithGraph({
+    id: "g", name: "Build", status: "awaiting_approval", blocked: false, currentNodeName: "Ship gate",
+  });
+  overview.members = [{ id: "head", name: "First", status: "running" }];
+  const html = renderToStaticMarkup(<Board overview={overview} onChange={() => {}} />);
+  const head = html.split('data-member="head"')[1].split("</li>")[0];
+  expect(head).toMatch(/status-awaiting_approval[^>]*>awaiting_approval</);
+  expect(head).toContain("Ship gate");
+  expect(head).not.toContain("Approval required");
+  expect(head).not.toContain("Working");
+});
+
+it("FEAT-76: offline parked snapshot hides Approval required", () => {
+  const overview = overviewWithGraph({
+    id: "g", name: "Build", status: "awaiting_approval", blocked: false,
+    pendingApproval: { nodeName: "Ship gate", prompt: "Ship it" },
+  });
+  overview.status = "offline";
+  overview.members = [{ id: "head", name: "First", status: "running" }];
+  const html = renderToStaticMarkup(<Board overview={overview} onChange={() => {}} />);
+  expect(html).not.toContain("Approval required");
+  expect(html).toContain("Canopy daemon unreachable");
+});
+
+it("FEAT-76: blocked parked processor shows blocked and does not contain Approval required", () => {
+  const overview = overviewWithGraph({
+    id: "g", name: "Build", status: "awaiting_approval", blocked: true, blocker: "need human",
+    pendingApproval: { nodeName: "Ship gate", prompt: "Ship it" },
+  });
+  overview.members = [{ id: "head", name: "First", status: "running" }];
+  const html = renderToStaticMarkup(<Board overview={overview} onChange={() => {}} />);
+  const head = html.split('data-member="head"')[1].split("</li>")[0];
+  expect(head).toMatch(/status-blocked[^>]*>blocked</);
+  expect(head).not.toContain("Approval required");
+  expect(head).not.toContain("Ship it");
+});
+
 it("FIX-18: Queue StatusPill keeps completed/paused/blocked labels (never coerce to failed)", () => {
   const overview = overviewWithGraph({ id: "g", name: "Build", status: "completed", blocked: false });
   overview.members = [{ id: "w", name: "Waiter", status: "pending" }];
@@ -839,6 +912,26 @@ describe("FEAT-61 QueueTabs activeCount + processor status", () => {
     expect(blocked).toMatch(/aria-label="BlockedQ, 1 in queue, blocked"/);
     // Unselected Beta uses orderedGraphs[0] (running), not preferredId idle.
     expect(beta).not.toMatch(/status-paused|status-blocked/);
+  });
+
+  it("FEAT-76: parked tab uses awaiting_approval icon, orange class, and a11y label", () => {
+    const overview = overviewWithGraph({ id: "g", name: "Build", status: "awaiting_approval", blocked: false });
+    overview.queues = [
+      { id: "q", name: "Build", activeCount: 1 },
+      { id: "p", name: "Homelab specs", activeCount: 1 },
+    ];
+    overview.selectedQueueId = "q";
+    overview.graphs = [
+      { id: "g", name: "Build", status: "idle", blocked: false, queueId: "q" },
+      { id: "gp", name: "Homelab Spec Loop", status: "awaiting_approval", blocked: false, queueId: "p" },
+    ];
+    const html = renderToStaticMarkup(<Board overview={overview} />);
+    const parked = tabMarkup(html, "p");
+    expect(parked).toContain('class="queue-tab-status status-awaiting_approval"');
+    expect(parked).toMatch(/aria-label="Homelab specs, 1 in queue, awaiting_approval"/);
+    expect(parked).toContain('d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M8 12l3 3 5-6"');
+    expect(parked).not.toContain('d="M6 4v16l13-8Z"');
+    expect(html).not.toContain("Approval required");
   });
 });
 

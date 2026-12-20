@@ -68,7 +68,8 @@ describe("protocol", () => {
     expect(queueStopDisabled({ status: "idle", blocked: false })).toBe(true);
     expect(queueStopDisabled({ status: "running", blocked: false })).toBe(false);
     expect(processorBusy({ status: "awaiting_approval", blocked: false })).toBe(true);
-    expect(queueTabProcessorStatus({ status: "awaiting_approval", blocked: false })).toBe("running");
+    expect(queueTabProcessorStatus({ status: "awaiting_approval", blocked: false })).toBe("awaiting_approval");
+    expect(queueTabProcessorStatus({ status: "awaiting_approval", blocked: true })).toBe("blocked");
   });
 
   it("FIX-38: orderedGraphs prefers a parked processor over an idle sibling", () => {

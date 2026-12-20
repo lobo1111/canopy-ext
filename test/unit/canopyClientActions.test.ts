@@ -201,6 +201,58 @@ it("scopes knowledge deletion to the entry and project and propagates errors", a
   expect(call).toHaveBeenCalledTimes(2);
 });
 
+describe("CanopyClient.listGraphs pending_approval", () => {
+  function listClient(payload: unknown) {
+    const client = new CanopyClient({} as ConstructorParameters<typeof CanopyClient>[0], 0);
+    const call = vi.fn().mockResolvedValue(payload);
+    Object.assign(client, { callToolJson: call });
+    return { client, call };
+  }
+
+  it("FEAT-76: omitted or null pending_approval succeed and a 3.3 object is kept", async () => {
+    const { client: omitted } = listClient([{
+      id: "g-omit", name: "Feature to VSIX", status: "completed",
+    }]);
+    expect((await omitted.listGraphs())[0].pendingApproval).toBeUndefined();
+
+    const { client: nulled } = listClient([{
+      id: "g-null", name: "Feature to VSIX", status: "completed",
+      pending_approval: null,
+    }]);
+    expect((await nulled.listGraphs())[0].pendingApproval).toBeUndefined();
+
+    const { client: parked } = listClient([{
+      id: "g-park", name: "Review", status: "awaiting_approval",
+      pending_approval: {
+        node_name: "Approve ship",
+        prompt: "Ship it",
+        artifacts: ["a"],
+        run_id: "r1",
+        node_id: "n1",
+        spec_id: "s1",
+        requested_at: "2026-12-19T00:00:00Z",
+      },
+    }]);
+    expect((await parked.listGraphs())[0].pendingApproval).toEqual({
+      nodeName: "Approve ship",
+      prompt: "Ship it",
+      artifacts: ["a"],
+      runId: "r1",
+      nodeId: "n1",
+      specId: "s1",
+      requestedAt: "2026-12-19T00:00:00Z",
+    });
+  });
+
+  it("FEAT-76: non-object list pending_approval or missing node_name stores undefined", async () => {
+    const { client: bad } = listClient([{
+      id: "g-bad", name: "Bad", status: "idle",
+      pending_approval: { prompt: "Ship it" },
+    }]);
+    expect((await bad.listGraphs())[0].pendingApproval).toBeUndefined();
+  });
+});
+
 describe("CanopyClient.getGraph pending_approval and approval wrappers", () => {
   function graphClient(payload: unknown) {
     const client = new CanopyClient({} as ConstructorParameters<typeof CanopyClient>[0], 0);

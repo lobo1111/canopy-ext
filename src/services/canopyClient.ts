@@ -151,6 +151,8 @@ export interface CanopyGraphRecord {
   current_spec?: string | null;
   created_at?: string | null;
   queue?: { id?: string; name?: string } | null;
+  /** Mapped 3.3 pending_approval. Missing, null, or invalid payloads stay undefined. */
+  pendingApproval?: GraphPendingApproval;
 }
 
 export interface CanopyQueueRecord {
@@ -413,6 +415,7 @@ export class CanopyClient {
         queue: queue
           ? { id: queue.id, name: queue.name }
           : null,
+        pendingApproval: mapPendingApproval(r.pending_approval),
       };
     });
   }
