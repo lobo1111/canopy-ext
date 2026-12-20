@@ -1,3 +1,8 @@
+## v0.4.24
+
+- feat(graphs): Group ensemble members inside one Visualization border (#159) (add6a44)
+- fix(dashboard): Hide skipped specs from Dashboard (#157) (11ffdfa)
+
 ## v0.4.22
 
 - fix(graphs): Place Graph Visualization nodes to shorten arrows (#153) (cbe66c1)
