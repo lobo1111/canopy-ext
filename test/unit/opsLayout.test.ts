@@ -71,8 +71,6 @@ it("fills the Graph tab and sizes the DAG viewport without a 40vh cap", () => {
   expect(css).toMatch(
     /\.graph-tab \.run-progress \.dag-viewport\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*max-height:\s*none;[^}]*overflow:\s*hidden/,
   );
-  expect(css).toContain(".dag-toolbar");
-  expect(css).toMatch(/\.graph-tab \.dag-toolbar\s*\{[^}]*flex:\s*none/);
   expect(css).not.toMatch(/\.graph-tab \.run-progress \.dag-viewport\s*\{[^}]*28rem/);
   expect(css).not.toMatch(/\.dag-viewport[^{]*\{[^}]*40vh/);
   expect(css).not.toContain(".run-progress .dag-viewport { max-height: 40vh; }");

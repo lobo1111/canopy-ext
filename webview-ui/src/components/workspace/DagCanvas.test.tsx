@@ -210,15 +210,14 @@ it("marks a taken route edge and leaves the sibling untaken", () => {
   expect(html).toContain(">skip<");
 });
 
-it("renders Graph Visualization zoom controls, toolbar, stage, and viewport label", () => {
+it("renders Graph Visualization stage and viewport label without zoom toolbar chrome", () => {
   const html = renderToStaticMarkup(
     <DagCanvas topology={topology} select={() => {}} />,
   );
-  expect(html).toContain("dag-toolbar");
-  expect(html).toContain(">Zoom in</button>");
-  expect(html).toContain(">Zoom out</button>");
-  expect(html).toContain(">Fit</button>");
-  expect(html).toContain('class="btn secondary"');
+  expect(html).not.toContain("Zoom in");
+  expect(html).not.toContain("Zoom out");
+  expect(html).not.toContain("Fit");
+  expect(html).not.toContain("dag-toolbar");
   expect(html).toContain("dag-stage");
   expect(html).toMatch(/class="dag-viewport"[^>]*tabindex="0"[^>]*aria-label="Graph visualization"/);
 });

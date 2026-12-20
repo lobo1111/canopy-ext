@@ -1987,13 +1987,6 @@ select optgroup {
   overflow: hidden;
 }
 .graph-tab .graph-view-panel[hidden] { display: none; }
-.graph-tab .dag-toolbar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--canopy-gap);
-  margin: 8px 0;
-}
 .dag-stage {
   transform-origin: 0 0;
 }
@@ -2002,13 +1995,6 @@ select optgroup {
   min-height: 0;
   max-height: none;
   overflow: hidden;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-.graph-tab .dag-viewport.is-panning,
-.graph-tab .dag-viewport.is-panning * {
-  cursor: grabbing;
 }
 .dag-node {
   cursor: pointer;
