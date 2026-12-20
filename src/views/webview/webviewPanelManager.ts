@@ -6,6 +6,7 @@ import {
   selectedQueue, queueProcessor,
   type ProjectOverviewGraph,
   type ProjectOverviewSnapshot,
+  PROJECT_HIDDEN_QUEUE_REASON,
 } from "@shared/protocol";
 import { afterQueueWrites, validChange, withQueueLock } from "../../services/queueMembershipService";
 import type { ConversationService } from "../../services/conversation/service";
@@ -463,6 +464,17 @@ export class WebviewPanelManager implements vscode.Disposable {
     const request = Symbol();
     active.overviewRequest = request;
     try {
+      if (this.projects.getConnection?.() !== "disconnected") {
+        try {
+          await this.overview.ensureGraphQueues(active.itemId);
+        } catch (err) {
+          const error = err instanceof Error ? err.message : String(err);
+          this.logger.warn?.("Graph queue ensure failed", error);
+          if (error !== PROJECT_HIDDEN_QUEUE_REASON) {
+            this.notifyOverviewError(active, error);
+          }
+        }
+      }
       const overview = await this.overview.getOverview(active.itemId);
       if (active.overviewRequest !== request) return;
       if (!overview) throw new Error("Project unavailable");

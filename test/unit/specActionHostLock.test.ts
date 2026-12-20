@@ -37,6 +37,7 @@ it("T12: host drops duplicate Run/Queue for the same spec while pending", async 
     {} as never,
     {} as never,
     {
+      ensureGraphQueues: vi.fn(async () => undefined),
       getOverview: vi.fn(async () => ({
         projectHash: "hash", queues: [{ id: "q1" }], specs: [], graphs: [], members: [],
       })),
@@ -91,7 +92,7 @@ it("accepts a second graph after replying while the first overview is still refr
   const gate = new Promise<void>(resolve => { release = resolve; });
   const getOverview = vi.fn().mockReturnValueOnce(gate).mockResolvedValue({ projectHash: "p", members: [] });
   const runOrQueueSpec = vi.fn().mockResolvedValue({ ok: true, message: "Queued" });
-  const host = new WebviewPanelManager({} as never, {} as never, { getOverview } as never,
+  const host = new WebviewPanelManager({} as never, {} as never, { getOverview, ensureGraphQueues: vi.fn(async () => undefined) } as never,
     { runOrQueueSpec } as never, {} as never);
   const post = vi.fn();
   host["panels"].set("p", { itemId: "p", panel: { visible: true }, messenger: { post } } as never);
@@ -119,7 +120,7 @@ it("reconciles a refused change before reporting it and discards late overview r
     return { projectHash, members: [] };
   }).mockResolvedValue(fresh);
   const host = new WebviewPanelManager({} as never, {} as never,
-    { getOverview, changeQueue } as never, {} as never, {} as never);
+    { getOverview, changeQueue, ensureGraphQueues: vi.fn(async () => undefined) } as never, {} as never, {} as never);
   host["panels"].set(projectHash, { itemId: projectHash, messenger: { post } } as never);
   const delayed = host["pushOverview"](host["panels"].get(projectHash)!);
   const change = { action: "move", projectHash, queueId: "q", requestId: "id",
@@ -157,7 +158,7 @@ function cleanupPanel(statuses: string[], graph?: { status: string; blocked?: bo
   const post = vi.fn();
   const changeQueue = vi.fn();
   const host = new WebviewPanelManager({} as never, {} as never,
-    { getOverview, removeFinished, changeQueue } as never, {} as never, { warn: vi.fn() } as never);
+    { getOverview, removeFinished, changeQueue, ensureGraphQueues: vi.fn(async () => undefined) } as never, {} as never, { warn: vi.fn() } as never);
   host["panels"].set("p", { itemId: "p", messenger: { post } } as never);
   const refresh = () => host["pushOverview"](host["panels"].get("p")!);
   const retry = (specId: string) => host["handleMessage"]("p", {
@@ -267,7 +268,7 @@ it("holds Start through reconciliation, reports one refusal and allows retry", a
     };
   });
   const host = new WebviewPanelManager({} as never, {} as never,
-    { getOverview, changeQueue } as never, {} as never, { warn: vi.fn() } as never);
+    { getOverview, changeQueue, ensureGraphQueues: vi.fn(async () => undefined) } as never, {} as never, { warn: vi.fn() } as never);
   host["panels"].set("p", { itemId: "p", messenger: { post } } as never);
   const start = (requestId: string) => host["handleMessage"]("p", { type: "changeQueue", change: {
     action: "start", graphId: "g", projectHash: "p", queueId: "control", requestId,
@@ -440,7 +441,7 @@ it.each([
   const host = new WebviewPanelManager(
     {} as never,
     {} as never,
-    { getOverview, manageProjectQueue } as never,
+    { getOverview, manageProjectQueue, ensureGraphQueues: vi.fn(async () => undefined) } as never,
     {} as never,
     { warn: vi.fn() } as never,
   );
@@ -492,7 +493,7 @@ it.each(["a", "b"])("refreshes only the current spec after an action on a with %
     onChanged(listener: () => void) { changed = listener; },
     getItems: () => [], getItem: vi.fn(),
   };
-  const host = new WebviewPanelManager({} as never, projects as never, { getOverview } as never,
+  const host = new WebviewPanelManager({} as never, projects as never, { getOverview, ensureGraphQueues: vi.fn(async () => undefined) } as never,
     { getSpecDetail, runOrQueueSpec } as never, { warn: vi.fn() } as never);
   host["panels"].set("p", { itemId: "p", messenger: { post } } as never);
   host["panels"].get("p")!.unsubscribers = [];
@@ -634,7 +635,7 @@ it("reconciles a selected tab before acknowledging it and advances its waiting w
     members: [{ id: "done", status: "completed" }, { id: "next", status: "pending" }],
   }));
   const host = new WebviewPanelManager({} as never, {} as never,
-    { getOverview, manageProjectQueue, changeQueue } as never, {} as never, { warn: vi.fn() } as never);
+    { getOverview, manageProjectQueue, changeQueue, ensureGraphQueues: vi.fn(async () => undefined) } as never, {} as never, { warn: vi.fn() } as never);
   host["panels"].set("p", { itemId: "p", messenger: { post } } as never);
   await host["handleMessage"]("p", { type: "projectQueue", request });
   expect(manageProjectQueue).toHaveBeenCalledWith(request);
@@ -653,7 +654,7 @@ it("toasts select failures without an info toast", async () => {
     projectHash: "p", queues: [{ id: "a" }, { id: "b" }], selectedQueueId: "a", specs: [], graphs: [], members: [],
   }));
   const host = new WebviewPanelManager({} as never, {} as never,
-    { getOverview, manageProjectQueue } as never, {} as never, { warn: vi.fn() } as never);
+    { getOverview, manageProjectQueue, ensureGraphQueues: vi.fn(async () => undefined) } as never, {} as never, { warn: vi.fn() } as never);
   host["panels"].set("p", { itemId: "p", messenger: { post }, changingQueue: true } as never);
   await host["handleMessage"]("p", { type: "projectQueue", request });
   expect(manageProjectQueue).not.toHaveBeenCalled();
@@ -674,7 +675,7 @@ it("serializes restore with member writes and refreshes before acknowledging", a
     specs: [],
   }));
   const host = new WebviewPanelManager({} as never, {} as never,
-    { getOverview, manageProjectQueue } as never, {} as never, { warn: vi.fn() } as never);
+    { getOverview, manageProjectQueue, ensureGraphQueues: vi.fn(async () => undefined) } as never, {} as never, { warn: vi.fn() } as never);
   host["panels"].set("p", { itemId: "p", messenger: { post } } as never);
   await withQueueLock("q", async () => {
     await host["handleMessage"]("p", { type: "projectQueue", request });
@@ -702,7 +703,7 @@ it("toasts overviewFailed once per distinct message and again after recovery", a
     })
     .mockRejectedValueOnce(new Error("down again"));
   const host = new WebviewPanelManager(
-    {} as never, {} as never, { getOverview } as never, {} as never, { warn: vi.fn() } as never,
+    {} as never, {} as never, { getOverview, ensureGraphQueues: vi.fn(async () => undefined) } as never, {} as never, { warn: vi.fn() } as never,
   );
   host["panels"].set("p", { itemId: "p", messenger: { post } } as never);
   const refresh = () => host["pushOverview"](host["panels"].get("p")!);
@@ -741,7 +742,7 @@ it("toasts offline and queueError on transition only", async () => {
     .mockResolvedValueOnce(queueErr)
     .mockResolvedValueOnce(healthy);
   const host = new WebviewPanelManager(
-    {} as never, {} as never, { getOverview } as never, {} as never, { warn: vi.fn() } as never,
+    {} as never, {} as never, { getOverview, ensureGraphQueues: vi.fn(async () => undefined) } as never, {} as never, { warn: vi.fn() } as never,
   );
   host["panels"].set("p", { itemId: "p", messenger: { post } } as never);
   const refresh = () => host["pushOverview"](host["panels"].get("p")!);

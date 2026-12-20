@@ -31,12 +31,18 @@ export class ProjectService {
   private refreshPending = false;
   private refreshInFlight: Promise<void> | undefined;
   private disposed = false;
+  private afterAdd?: (projectHash: string) => Promise<void>;
 
   constructor(
     private readonly logger: Logger,
     private readonly client: CanopyClient,
     private readonly pollIntervalMs: number,
   ) {}
+
+  /** Host hook after a successful register. Overview cannot be injected here. */
+  setAfterAdd(handler: (projectHash: string) => Promise<void>): void {
+    this.afterAdd = handler;
+  }
 
   getClient(): CanopyClient {
     return this.client;
@@ -165,12 +171,21 @@ export class ProjectService {
     const registered = await this.client.registerProject(projectPath);
     this.logger.info(`Registered project ${registered.name}`, registered.path);
     await this.refreshAfterWrite();
-    return (
-      this.getProject(registered.workdir_hash) ?? {
-        ...registered,
-        counts: emptyCounts(),
+    const project = this.getProject(registered.workdir_hash) ?? {
+      ...registered,
+      counts: emptyCounts(),
+    };
+    if (this.afterAdd) {
+      try {
+        await this.afterAdd(registered.workdir_hash);
+      } catch (err) {
+        this.logger.warn(
+          "Graph queue ensure after add failed",
+          err instanceof Error ? err.message : String(err),
+        );
       }
-    );
+    }
+    return project;
   }
 
   async removeProject(projectHash: string): Promise<void> {

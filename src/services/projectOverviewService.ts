@@ -45,6 +45,7 @@ const DUPLICATE_QUEUE_NAME_REASON = (name: string) =>
 
 export class ProjectOverviewService {
   private readonly preferences = new Map<string, QueuePrefs>();
+  private readonly graphQueueLocks = new Map<string, Promise<void>>();
 
   private prefs(hash: string): QueuePrefs {
     return this.preferences.get(hash) ?? this.state?.get<QueuePrefs>("ops.queues." + hash)
@@ -89,19 +90,89 @@ export class ProjectOverviewService {
   }
 
   /**
+   * Serialize exclusive same-named queue writes for one project so ensure
+   * and first-use resolve cannot create two queues for the same graph name.
+   */
+  private async withGraphQueueLock<T>(projectHash: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.graphQueueLocks.get(projectHash) ?? Promise.resolve();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const tail = previous.then(() => held, () => held);
+    this.graphQueueLocks.set(projectHash, tail);
+    await previous.then(() => undefined, () => undefined);
+    try {
+      return await work();
+    } finally {
+      release();
+      if (this.graphQueueLocks.get(projectHash) === tail) {
+        this.graphQueueLocks.delete(projectHash);
+      }
+    }
+  }
+
+  private requireConnectedProject(projectHash: string) {
+    const project = this.projects.getProject(projectHash);
+    if (!project || this.projects.getConnection() !== "connected") {
+      throw new Error("Project unavailable");
+    }
+    return project;
+  }
+
+  /**
    * Resolve the unique exclusive daemon queue for `(project, graph.name)`,
-   * creating and opting it in on first use. Never call from overview refresh
-   * or graph create.
+   * creating and opting it in on first use. `getOverview` must never call
+   * this. Overview load/refresh uses `ensureGraphQueues` before the snapshot.
    */
   async resolveOrCreateSameNamedQueue(
     projectHash: string,
     graph: { id: string; name: string },
   ): Promise<{ queueId: string }> {
-    if (!this.projects.getProject(projectHash) || this.projects.getConnection() !== "connected") {
-      throw new Error("Project unavailable");
-    }
-    const name = graph.name;
-    const ctx = await this.queueClaimContext(projectHash);
+    return this.withGraphQueueLock(projectHash, async () => {
+      this.requireConnectedProject(projectHash);
+      const ctx = await this.queueClaimContext(projectHash);
+      const resolved = await this.resolveExclusiveFromContext(projectHash, graph.name, ctx);
+      return { queueId: resolved.queueId };
+    });
+  }
+
+  /**
+   * Create or restore the exclusive same-named queue for every non-archived
+   * graph in a connected project. Idempotent. Does not enqueue or start graphs.
+   */
+  async ensureGraphQueues(projectHash: string): Promise<void> {
+    await this.withGraphQueueLock(projectHash, async () => {
+      const project = this.requireConnectedProject(projectHash);
+      const scoped = await this.client.listGraphs(project.path);
+      let ctx = await this.queueClaimContext(projectHash, scoped);
+      const names = [...new Set(
+        scoped
+          .filter((graph) => !graph.archived)
+          .map((graph) => graph.name.trim())
+          .filter(Boolean),
+      )];
+      let firstError: Error | undefined;
+      for (const name of names) {
+        try {
+          const resolved = await this.resolveExclusiveFromContext(projectHash, name, ctx);
+          ctx = resolved.ctx;
+        } catch (error) {
+          firstError ??= error instanceof Error ? error : new Error(String(error));
+        }
+      }
+      if (firstError) throw firstError;
+    });
+  }
+
+  /**
+   * Exclusive `(project, name)` queue: reuse, refuse hidden or duplicates,
+   * or create, re-list, and opt in. After create, reuse an exclusive id if
+   * another caller already opted one in.
+   */
+  private async resolveExclusiveFromContext(
+    projectHash: string,
+    name: string,
+    ctx: QueueClaimContext,
+  ): Promise<{ queueId: string; ctx: QueueClaimContext }> {
     const matches = exclusiveSameNamedQueues(ctx, name);
     if (matches.length > 1) {
       throw new Error(DUPLICATE_QUEUE_NAME_REASON(name));
@@ -118,16 +189,36 @@ export class ProjectOverviewService {
           optedIn: [...prefs.optedIn, queueId],
         });
       }
-      return { queueId };
+      return { queueId, ctx };
     }
-    const queueId = await this.client.createQueue(name);
+    const createdId = await this.client.createQueue(name);
+    const queues = await this.client.listQueues();
+    const next = { ...ctx, queues };
+    const after = exclusiveSameNamedQueues(next, name);
+    if (after.length > 1) {
+      throw new Error(DUPLICATE_QUEUE_NAME_REASON(name));
+    }
+    if (after.length === 1) {
+      const queueId = after[0].id;
+      const prefs = this.prefs(projectHash);
+      if (prefs.hidden.includes(queueId)) {
+        throw new Error(PROJECT_HIDDEN_QUEUE_REASON);
+      }
+      if (!prefs.optedIn.includes(queueId)) {
+        await this.save(projectHash, {
+          ...prefs,
+          optedIn: [...prefs.optedIn, queueId],
+        });
+      }
+      return { queueId, ctx: next };
+    }
     const prefs = this.prefs(projectHash);
     await this.save(projectHash, {
       ...prefs,
-      selected: queueId,
-      optedIn: [...new Set([...prefs.optedIn, queueId])],
+      selected: createdId,
+      optedIn: [...new Set([...prefs.optedIn, createdId])],
     });
-    return { queueId };
+    return { queueId: createdId, ctx: next };
   }
 
   async manageProjectQueue(request: ProjectQueueRequest) {

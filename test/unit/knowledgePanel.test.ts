@@ -18,7 +18,7 @@ it("prefetches once on ready and each refresh, discarding a delayed older result
   const host = new WebviewPanelManager(
     {} as never,
     { getItem: () => ({ id: projectHash }), getItems: () => [] } as never,
-    { getOverview: async () => ({ projectHash }) } as never,
+    { getOverview: async () => ({ projectHash }), ensureGraphQueues: async () => undefined } as never,
     { getKnowledge } as never,
     {} as never,
   );
@@ -39,6 +39,89 @@ it("prefetches once on ready and each refresh, discarding a delayed older result
     .toBeLessThan(messages.findIndex(m => m.type === "projectKnowledge"));
   expect(messages.filter(m => m.type === "projectKnowledge").map(m => m.knowledge))
     .toEqual([first, latest]);
+});
+
+it("ensures graph queues before the overview snapshot when connected", async () => {
+  const post = vi.fn();
+  const projectHash = "a1b2c3d4";
+  const order: string[] = [];
+  const ensureGraphQueues = vi.fn(async () => { order.push("ensure"); });
+  const getOverview = vi.fn(async () => { order.push("overview"); return { projectHash }; });
+  const host = new WebviewPanelManager(
+    {} as never,
+    { getItem: () => ({ id: projectHash }), getItems: () => [], getConnection: () => "connected" } as never,
+    { getOverview, ensureGraphQueues } as never,
+    { getKnowledge: async () => ({ projectHash, entries: [] }) } as never,
+    { warn: vi.fn() } as never,
+  );
+  host["panels"].set(projectHash, { itemId: projectHash, messenger: { post } } as never);
+  await host["handleMessage"](projectHash, { type: "ready" });
+  expect(order).toEqual(["ensure", "overview"]);
+});
+
+it("skips queue ensure while disconnected and still snapshots", async () => {
+  const post = vi.fn();
+  const projectHash = "a1b2c3d4";
+  const ensureGraphQueues = vi.fn(async () => undefined);
+  const getOverview = vi.fn(async () => ({ projectHash, status: "offline", queues: [] }));
+  const host = new WebviewPanelManager(
+    {} as never,
+    { getItem: () => ({ id: projectHash }), getItems: () => [], getConnection: () => "disconnected" } as never,
+    { getOverview, ensureGraphQueues } as never,
+    { getKnowledge: async () => ({ projectHash, entries: [] }) } as never,
+    { warn: vi.fn() } as never,
+  );
+  host["panels"].set(projectHash, { itemId: projectHash, messenger: { post } } as never);
+  await host["handleMessage"](projectHash, { type: "ready" });
+  expect(ensureGraphQueues).not.toHaveBeenCalled();
+  expect(getOverview).toHaveBeenCalledOnce();
+  dialog.showErrorMessage.mockClear();
+});
+
+it("does not toast a hidden exclusive queue on automatic reconcile", async () => {
+  dialog.showErrorMessage.mockClear();
+  const post = vi.fn();
+  const projectHash = "a1b2c3d4";
+  const ensureGraphQueues = vi.fn(async () => { throw new Error("Queue hidden from this project"); });
+  const getOverview = vi.fn(async () => ({
+    projectHash, status: "idle", queues: [], hiddenQueues: [{ id: "hidden", name: "Build" }],
+    graphs: [{ id: "g", name: "Build" }], specs: [], members: [],
+  }));
+  const host = new WebviewPanelManager(
+    {} as never,
+    { getItem: () => ({ id: projectHash }), getItems: () => [], getConnection: () => "connected" } as never,
+    { getOverview, ensureGraphQueues } as never,
+    { getKnowledge: async () => ({ projectHash, entries: [] }) } as never,
+    { warn: vi.fn() } as never,
+  );
+  host["panels"].set(projectHash, { itemId: projectHash, messenger: { post } } as never);
+  await host["handleMessage"](projectHash, { type: "ready" });
+  expect(dialog.showErrorMessage).not.toHaveBeenCalledWith("Queue hidden from this project");
+  expect(dialog.showErrorMessage).not.toHaveBeenCalled();
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "projectOverview" }));
+});
+
+it("toasts a duplicate-name ensure failure and still snapshots", async () => {
+  dialog.showErrorMessage.mockClear();
+  const post = vi.fn();
+  const projectHash = "a1b2c3d4";
+  const error = 'Multiple queues named "Build". Rename or remove duplicates before adding.';
+  const ensureGraphQueues = vi.fn(async () => { throw new Error(error); });
+  const getOverview = vi.fn(async () => ({
+    projectHash, status: "idle", queues: [], graphs: [{ id: "g", name: "Build" }], specs: [], members: [],
+  }));
+  const host = new WebviewPanelManager(
+    {} as never,
+    { getItem: () => ({ id: projectHash }), getItems: () => [], getConnection: () => "connected" } as never,
+    { getOverview, ensureGraphQueues } as never,
+    { getKnowledge: async () => ({ projectHash, entries: [] }) } as never,
+    { warn: vi.fn() } as never,
+  );
+  host["panels"].set(projectHash, { itemId: projectHash, messenger: { post } } as never);
+  await host["handleMessage"](projectHash, { type: "ready" });
+  expect(dialog.showErrorMessage).toHaveBeenCalledWith(error);
+  expect(getOverview).toHaveBeenCalledOnce();
+  expect(post).toHaveBeenCalledWith(expect.objectContaining({ type: "projectOverview" }));
 });
 
 const projectHash = "a1b2c3d4";

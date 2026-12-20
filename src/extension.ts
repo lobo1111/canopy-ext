@@ -2,7 +2,7 @@ import { canUseConversation } from "./services/conversation/access";
 import { ConversationService } from "./services/conversation/service";
 import { ChatStorage } from "./services/chatStorage";
 import * as vscode from "vscode";
-import type { ChatScope } from "@shared/protocol";
+import { PROJECT_HIDDEN_QUEUE_REASON, type ChatScope } from "@shared/protocol";
 import { SETTINGS, VIEWS } from "./constants";
 import { openProjectChat, registerCommands } from "./commands/registerCommands";
 import { notify } from "./notifications/notify";
@@ -47,6 +47,14 @@ export function activate(context: vscode.ExtensionContext): void {
   const canopyClient = new CanopyClient(logger, port);
   const projects = new ProjectService(logger, canopyClient, pollMs);
   const overview = new ProjectOverviewService(canopyClient, projects, logger, context.workspaceState);
+  projects.setAfterAdd(async (hash) => {
+    try {
+      await overview.ensureGraphQueues(hash);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (message !== PROJECT_HIDDEN_QUEUE_REASON) notify.error(message);
+    }
+  });
   const workspace = new ProjectWorkspaceService(canopyClient, projects, logger, overview);
 
   const treeProvider = new CanopyTreeDataProvider(projects);

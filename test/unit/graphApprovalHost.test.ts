@@ -28,7 +28,7 @@ function setup() {
   const host = new WebviewPanelManager(
     {} as never,
     {} as never,
-    { getOverview } as never,
+    { getOverview, ensureGraphQueues: vi.fn(async () => undefined) } as never,
     { settleGraphApproval } as never,
     { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as never,
   );

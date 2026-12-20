@@ -182,6 +182,67 @@ describe("ProjectService", () => {
   });
 });
 
+describe("ProjectService addProject", () => {
+  it("invokes afterAdd with the registered hash after a successful add", async () => {
+    const client = {
+      status: vi.fn(async () => ({ connected: true, raw: "ok", version: "3.2.3", port: 7755 })),
+      listProjects: vi.fn(async () => [{
+        name: "scratch", path: "/tmp/scratch", workdir_hash: "ccc", description: null, tags: null,
+      }]),
+      listAllSpecs: vi.fn(async () => []),
+      listGraphs: vi.fn(async () => []),
+      registerProject: vi.fn(async () => ({
+        name: "scratch", path: "/tmp/scratch", workdir_hash: "ccc", description: null, tags: null,
+      })),
+      unregisterProject: vi.fn(),
+      resetSession: vi.fn(),
+    } as unknown as CanopyClient;
+    const service = new ProjectService(mockLogger(), client, 60_000);
+    const afterAdd = vi.fn(async () => undefined);
+    service.setAfterAdd(afterAdd);
+    const project = await service.addProject("/tmp/scratch");
+    expect(project.workdir_hash).toBe("ccc");
+    expect(afterAdd).toHaveBeenCalledOnce();
+    expect(afterAdd).toHaveBeenCalledWith("ccc");
+  });
+
+  it("does not call afterAdd when register fails", async () => {
+    const client = {
+      status: vi.fn(async () => ({ connected: true, raw: "ok" })),
+      listProjects: vi.fn(async () => []),
+      listAllSpecs: vi.fn(async () => []),
+      listGraphs: vi.fn(async () => []),
+      registerProject: vi.fn(async () => { throw new Error("register refused"); }),
+      unregisterProject: vi.fn(),
+      resetSession: vi.fn(),
+    } as unknown as CanopyClient;
+    const service = new ProjectService(mockLogger(), client, 60_000);
+    const afterAdd = vi.fn(async () => undefined);
+    service.setAfterAdd(afterAdd);
+    await expect(service.addProject("/tmp/scratch")).rejects.toThrow("register refused");
+    expect(afterAdd).not.toHaveBeenCalled();
+  });
+
+  it("still returns the project when afterAdd throws", async () => {
+    const client = {
+      status: vi.fn(async () => ({ connected: true, raw: "ok", version: "3.2.3", port: 7755 })),
+      listProjects: vi.fn(async () => [{
+        name: "scratch", path: "/tmp/scratch", workdir_hash: "ccc", description: null, tags: null,
+      }]),
+      listAllSpecs: vi.fn(async () => []),
+      listGraphs: vi.fn(async () => []),
+      registerProject: vi.fn(async () => ({
+        name: "scratch", path: "/tmp/scratch", workdir_hash: "ccc", description: null, tags: null,
+      })),
+      unregisterProject: vi.fn(),
+      resetSession: vi.fn(),
+    } as unknown as CanopyClient;
+    const service = new ProjectService(mockLogger(), client, 60_000);
+    service.setAfterAdd(async () => { throw new Error("ensure failed"); });
+    await expect(service.addProject("/tmp/scratch")).resolves.toMatchObject({ workdir_hash: "ccc" });
+  });
+});
+
 describe("countsForProject", () => {
   it("includes specs linked only by graph id", () => {
     const counts = countsForProject(

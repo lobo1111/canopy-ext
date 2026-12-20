@@ -850,7 +850,7 @@ describe("resolveOrCreateSameNamedQueue", () => {
     expect(client.createQueue).not.toHaveBeenCalled();
   });
 
-  it("never creates during overview refresh", async () => {
+  it("never creates during getOverview", async () => {
     const { client, projects, data, queues } = fixture();
     queues.push({ id: "foreign", name: "Build" });
     data.set("ops.queues.other", { optedIn: ["foreign"], hidden: [] });
@@ -1020,3 +1020,156 @@ describe("resolveOrCreateSameNamedQueue", () => {
     expect(client.createQueue).not.toHaveBeenCalled();
   });
 });
+
+describe("ensureGraphQueues", () => {
+  function fixture(options?: {
+    graphs?: Array<{ id: string; name: string; status?: string; workdir?: string; archived?: boolean }>;
+    queues?: Array<{ id: string; name: string }>;
+    tracked?: Array<{ workdir_hash: string; path: string }>;
+    prefs?: Record<string, { optedIn: string[]; hidden: string[]; selected?: string }>;
+  }) {
+    const queues = [...(options?.queues ?? [])];
+    const graphs = options?.graphs ?? [{ id: "g", name: "Build", status: "idle", workdir: "/p" }];
+    const tracked = options?.tracked ?? [{ workdir_hash: "p", path: "/p" }];
+    let created = 0;
+    const client = {
+      listAllSpecs: vi.fn().mockResolvedValue([]),
+      listGraphs: vi.fn(async (workdir?: string) =>
+        workdir ? graphs.filter(graph => graph.workdir === workdir) : graphs),
+      listQueues: vi.fn(async () => [...queues]),
+      listQueueMembers: vi.fn().mockResolvedValue([]),
+      getProjectContext: vi.fn().mockResolvedValue({ activity: [], project_knowledge: [] }),
+      createQueue: vi.fn(async (name: string) => {
+        created += 1;
+        const id = created === 1 ? "new" : `new-${created}`;
+        queues.push({ id, name });
+        return id;
+      }),
+    };
+    const projects = {
+      getProject: (hash: string) => tracked.find(project => project.workdir_hash === hash),
+      getConnection: vi.fn().mockReturnValue("connected"),
+      getDaemonStatus: vi.fn(),
+      getConnectionError: vi.fn(),
+      trackedProjects: () => tracked,
+    };
+    const data = new Map<string, unknown>(Object.entries(options?.prefs ?? {}));
+    const state = { get: data.get.bind(data), update: async (key: string, value: unknown) => data.set(key, value) };
+    const service = new ProjectOverviewService(client as never, projects as never, mockLogger(), state as never);
+    return { client, projects, queues, data, service, graphs };
+  }
+
+  it("creates Build once, opts it in, and the overview snapshot shows it", async () => {
+    const { service, client, data } = fixture();
+    await service.ensureGraphQueues("p");
+    expect(client.createQueue).toHaveBeenCalledOnce();
+    expect(client.createQueue).toHaveBeenCalledWith("Build");
+    expect(data.get("ops.queues.p")).toEqual({ selected: "new", optedIn: ["new"], hidden: [] });
+    const snapshot = await service.getOverview("p");
+    expect(snapshot?.queues.map(queue => ({ id: queue.id, name: queue.name }))).toEqual([
+      { id: "new", name: "Build" },
+    ]);
+    expect(snapshot?.selectedQueueId).toBe("new");
+  });
+
+  it("does not call createQueue again on a second ensure", async () => {
+    const { service, client } = fixture();
+    await service.ensureGraphQueues("p");
+    await service.ensureGraphQueues("p");
+    expect(client.createQueue).toHaveBeenCalledOnce();
+  });
+
+  it("does not create a queue from getOverview alone", async () => {
+    const { service, client } = fixture();
+    await service.getOverview("p");
+    expect(client.createQueue).not.toHaveBeenCalled();
+  });
+
+  it("does not unhide a hidden exclusive Build queue or create a replacement", async () => {
+    const { service, client, data } = fixture({
+      queues: [{ id: "hidden", name: "Build" }],
+      prefs: { "ops.queues.p": { optedIn: ["hidden"], hidden: ["hidden"] } },
+    });
+    await expect(service.ensureGraphQueues("p")).rejects.toThrow("Queue hidden from this project");
+    expect(client.createQueue).not.toHaveBeenCalled();
+    expect(data.get("ops.queues.p")).toEqual({ optedIn: ["hidden"], hidden: ["hidden"] });
+    const snapshot = await service.getOverview("p");
+    expect(snapshot?.queues).toEqual([]);
+    expect(snapshot?.hiddenQueues).toEqual([{ id: "hidden", name: "Build" }]);
+  });
+
+  it("refuses duplicate exclusive Build queues without creating another", async () => {
+    const { service, client } = fixture({
+      queues: [{ id: "dup1", name: "Build" }, { id: "dup2", name: "Build" }],
+      prefs: { "ops.queues.p": { optedIn: ["dup1", "dup2"], hidden: [] } },
+    });
+    await expect(service.ensureGraphQueues("p")).rejects.toThrow(/Multiple queues named "Build"/);
+    expect(client.createQueue).not.toHaveBeenCalled();
+  });
+
+  it("creates no queue when the project has no graphs", async () => {
+    const { service, client } = fixture({ graphs: [] });
+    await service.ensureGraphQueues("p");
+    expect(client.createQueue).not.toHaveBeenCalled();
+  });
+
+  it("creates no queue when the only graphs are archived", async () => {
+    const { service, client } = fixture({
+      graphs: [{ id: "g", name: "Build", status: "idle", workdir: "/p", archived: true }],
+    });
+    await service.ensureGraphQueues("p");
+    expect(client.createQueue).not.toHaveBeenCalled();
+  });
+
+  it("creates one queue when ensure calls overlap", async () => {
+    const { service, client, queues } = fixture();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const create = client.createQueue.getMockImplementation()!;
+    client.createQueue.mockImplementation(async (name: string) => {
+      await gate;
+      return create(name);
+    });
+    const pending = Promise.all([service.ensureGraphQueues("p"), service.ensureGraphQueues("p")]);
+    await vi.waitFor(() => expect(client.createQueue).toHaveBeenCalledOnce());
+    release();
+    await pending;
+    expect(client.createQueue).toHaveBeenCalledOnce();
+    expect(client.createQueue).toHaveBeenCalledWith("Build");
+    expect(queues).toEqual([{ id: "new", name: "Build" }]);
+  });
+
+  it("does not opt in a foreign project's same-named queue and creates this project's queue", async () => {
+    const { service, client, data } = fixture({
+      queues: [{ id: "foreign", name: "Build" }],
+      tracked: [
+        { workdir_hash: "p", path: "/p" },
+        { workdir_hash: "other", path: "/other" },
+      ],
+      prefs: { "ops.queues.other": { optedIn: ["foreign"], hidden: [] } },
+    });
+    await service.ensureGraphQueues("p");
+    expect(client.createQueue).toHaveBeenCalledOnce();
+    expect(client.createQueue).toHaveBeenCalledWith("Build");
+    expect(data.get("ops.queues.p")).toEqual({ selected: "new", optedIn: ["new"], hidden: [] });
+    expect(data.get("ops.queues.other")).toEqual({ optedIn: ["foreign"], hidden: [] });
+  });
+
+  it("creates a missing sibling queue even when another graph name is hidden", async () => {
+    const { service, client, data } = fixture({
+      graphs: [
+        { id: "g1", name: "Build", status: "idle", workdir: "/p" },
+        { id: "g2", name: "Ship", status: "idle", workdir: "/p" },
+      ],
+      queues: [{ id: "hidden", name: "Build" }],
+      prefs: { "ops.queues.p": { optedIn: ["hidden"], hidden: ["hidden"] } },
+    });
+    await expect(service.ensureGraphQueues("p")).rejects.toThrow("Queue hidden from this project");
+    expect(client.createQueue).toHaveBeenCalledOnce();
+    expect(client.createQueue).toHaveBeenCalledWith("Ship");
+    expect(data.get("ops.queues.p")).toEqual({
+      selected: "new", optedIn: ["hidden", "new"], hidden: ["hidden"],
+    });
+  });
+});
+
