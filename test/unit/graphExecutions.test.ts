@@ -4,7 +4,11 @@ import {
   isBusyGraphStatus,
   type NodeRunEntry,
 } from "../../shared/protocol";
-import { toSpecRunGraphOption } from "../../src/services/projectWorkspaceService";
+import {
+  specRunPairing,
+  toSpecRunGraphOption,
+} from "../../src/services/projectWorkspaceService";
+import type { QueueClaimContext } from "../../src/services/projectQueueIdentity";
 
 function run(partial: Partial<NodeRunEntry> & Pick<NodeRunEntry, "id" | "nodeId">): NodeRunEntry {
   return {
@@ -137,37 +141,100 @@ describe("isBusyGraphStatus / toSpecRunGraphOption", () => {
     expect(option.queueId).toBeUndefined();
   });
 
+  function claimContext(partial: Partial<QueueClaimContext> & Pick<QueueClaimContext, "queues" | "allGraphs">): QueueClaimContext {
+    return {
+      projectHash: "p",
+      projectPath: "/p",
+      scopedGraphIds: new Set(partial.allGraphs.map(graph => graph.id).filter((id): id is string => Boolean(id))),
+      tracked: [{ workdir_hash: "p", path: "/p" }],
+      optedInFor: () => partial.queues.map(queue => queue.id),
+      hiddenFor: () => [],
+      ...partial,
+    };
+  }
+
   it("prefers a unique same-named queue over a mismatched daemon bind", () => {
-    const option = toSpecRunGraphOption({
+    const graph = {
       id: "g1",
       name: "Feature to VSIX",
       status: "idle",
+      workdir: "/p",
       queue: { id: "old", name: "canopy-ext FEAT-42" },
-    }, { exclusiveQueues: [{ id: "fresh", name: "Feature to VSIX" }] });
+    };
+    const queues = [
+      { id: "old", name: "canopy-ext FEAT-42" },
+      { id: "fresh", name: "Feature to VSIX" },
+    ];
+    const option = toSpecRunGraphOption(graph, specRunPairing(graph, claimContext({
+      queues,
+      allGraphs: [graph],
+    })));
     expect(option.queueId).toBe("fresh");
     expect(option.queueName).toBe("Feature to VSIX");
   });
 
   it("does not select a globally unique foreign queue named like the graph", () => {
-    const option = toSpecRunGraphOption({
+    const graph = {
       id: "g1",
       name: "Feature to VSIX",
       status: "idle",
+      workdir: "/p",
       queue: null,
-    }, { exclusiveQueues: [] });
+    };
+    const option = toSpecRunGraphOption(graph, specRunPairing(graph, claimContext({
+      queues: [],
+      allGraphs: [graph],
+      optedInFor: () => [],
+    })));
     expect(option.queueId).toBeUndefined();
     expect(option.queueName).toBeUndefined();
   });
 
   it("clears a shared daemon bind that another project already claims", () => {
-    const option = toSpecRunGraphOption({
+    const graph = {
       id: "g1",
       name: "Feature to VSIX",
       status: "idle",
+      workdir: "/p",
       queue: { id: "shared", name: "Feature to VSIX" },
-    }, { exclusiveQueues: [], daemonBindClaimed: true });
+    };
+    const other = {
+      id: "g2",
+      name: "Feature to VSIX",
+      status: "idle",
+      workdir: "/other",
+      queue: { id: "shared", name: "Feature to VSIX" },
+    };
+    const option = toSpecRunGraphOption(graph, specRunPairing(graph, claimContext({
+      queues: [{ id: "shared", name: "Feature to VSIX" }],
+      allGraphs: [graph, other],
+      tracked: [
+        { workdir_hash: "p", path: "/p" },
+        { workdir_hash: "other", path: "/other" },
+      ],
+      optedInFor: () => [],
+    })));
     expect(option.queueId).toBeUndefined();
     expect(option.queueName).toBeUndefined();
+  });
+
+  it("pairs a busy graph to a usable differently named bind even when a leftover same-named queue exists", () => {
+    const graph = {
+      id: "g1",
+      name: "Feature to VSIX",
+      status: "running",
+      workdir: "/p",
+      queue: { id: "bind", name: "Homelab specs" },
+    };
+    const option = toSpecRunGraphOption(graph, specRunPairing(graph, claimContext({
+      queues: [
+        { id: "bind", name: "Homelab specs" },
+        { id: "leftover", name: "Feature to VSIX" },
+      ],
+      allGraphs: [graph],
+    })));
+    expect(option.queueId).toBe("bind");
+    expect(option.queueName).toBe("Homelab specs");
   });
 
   it("treats blocked graphs as busy", () => {

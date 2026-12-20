@@ -47,8 +47,8 @@ import type { Logger } from "../output/logger";
 import type { ProjectOverviewService } from "./projectOverviewService";
 import type { ProjectService } from "./projectService";
 import {
-  daemonBindClaimedByOtherSameNamedGraph,
-  exclusiveSameNamedQueues,
+  pairGraphQueue,
+  type GraphQueuePairing,
   type QueueClaimContext,
 } from "./projectQueueIdentity";
 
@@ -112,6 +112,7 @@ export class ProjectWorkspaceService {
       scopedGraphIds: new Set(scopedGraphs.map(graph => graph.id).filter(Boolean)),
       tracked,
       optedInFor: (hash) => this.overview.queuePrefs?.(hash)?.optedIn ?? [],
+      hiddenFor: (hash) => this.overview.queuePrefs?.(hash)?.hidden ?? [],
     };
   }
 
@@ -289,10 +290,16 @@ export class ProjectWorkspaceService {
 
     let queueId: string;
     try {
-      ({ queueId } = await this.overview.resolveOrCreateSameNamedQueue(projectHash, {
-        id: graph.id,
-        name: graph.name,
-      }));
+      const claimContext = await this.loadQueueClaimContext(projectHash, graphs);
+      const paired = specRunPairing(graph, claimContext);
+      if (paired.queueId) {
+        queueId = paired.queueId;
+      } else {
+        ({ queueId } = await this.overview.resolveOrCreateSameNamedQueue(projectHash, {
+          id: graph.id,
+          name: graph.name,
+        }));
+      }
     } catch (err) {
       return {
         ok: false,
@@ -773,22 +780,17 @@ function mapNodeRun(
   };
 }
 
-export interface SpecRunQueuePairing {
-  exclusiveQueues: ReadonlyArray<{ id: string; name: string }>;
-  daemonBindClaimed?: boolean;
-}
-
 export function specRunPairing(
-  graph: Pick<CanopyGraphRecord, "name" | "queue">,
+  graph: Pick<CanopyGraphRecord, "name" | "queue" | "status" | "blocked">,
   ctx: QueueClaimContext,
-): SpecRunQueuePairing {
-  const bindId = graph.queue?.id;
-  return {
-    exclusiveQueues: exclusiveSameNamedQueues(ctx, graph.name),
-    daemonBindClaimed: Boolean(
-      bindId && daemonBindClaimedByOtherSameNamedGraph(ctx, graph.name, bindId),
-    ),
-  };
+): GraphQueuePairing {
+  return pairGraphQueue(ctx, {
+    name: graph.name,
+    queueId: graph.queue?.id,
+    queueName: graph.queue?.name,
+    status: graph.status,
+    blocked: Boolean(graph.blocked),
+  });
 }
 
 export function toSpecRunGraphOption(
@@ -796,19 +798,13 @@ export function toSpecRunGraphOption(
     CanopyGraphRecord,
     "id" | "name" | "status" | "blocked" | "queue"
   >,
-  pairing?: SpecRunQueuePairing,
+  pairing?: GraphQueuePairing,
 ): SpecRunGraphOption {
   let queueId = graph.queue?.id;
   let queueName = graph.queue?.name;
   if (pairing) {
-    const sameNamed = pairing.exclusiveQueues.filter(queue => queue.name === graph.name);
-    if (sameNamed.length === 1) {
-      queueId = sameNamed[0].id;
-      queueName = sameNamed[0].name;
-    } else if (sameNamed.length === 0 && pairing.daemonBindClaimed) {
-      queueId = undefined;
-      queueName = undefined;
-    }
+    queueId = pairing.queueId;
+    queueName = pairing.queueName;
   }
   const busy = isBusyGraphStatus(graph.status, Boolean(graph.blocked));
   // Missing same-named queue is eligible — host resolve-or-creates on Run/Queue (FEAT-62).

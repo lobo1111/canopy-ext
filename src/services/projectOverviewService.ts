@@ -30,8 +30,13 @@ import {
   CANOPY_EXT_EXTRA_VISIBLE_QUEUE_ID,
   CANOPY_EXT_PROJECT_HASH,
   exclusiveSameNamedQueues,
+  graphMatchesProject,
+  hiddenProjectLocalBind,
+  isBusyPairingGraph,
   pairGraphQueue,
+  usableProjectLocalBind,
   type QueueClaimContext,
+  type QueueIdentityGraph,
 } from "./projectQueueIdentity";
 
 interface QueuePrefs {
@@ -86,6 +91,7 @@ export class ProjectOverviewService {
       scopedGraphIds: new Set(scoped.map(graph => graph.id).filter(Boolean)),
       tracked: this.projects.trackedProjects(),
       optedInFor: (hash) => this.queuePrefs(hash).optedIn,
+      hiddenFor: (hash) => this.queuePrefs(hash).hidden,
     };
   }
 
@@ -130,7 +136,7 @@ export class ProjectOverviewService {
     return this.withGraphQueueLock(projectHash, async () => {
       this.requireConnectedProject(projectHash);
       const ctx = await this.queueClaimContext(projectHash);
-      const resolved = await this.resolveExclusiveFromContext(projectHash, graph.name, ctx);
+      const resolved = await this.resolveExclusiveFromContext(projectHash, graph.name, ctx, graph.id);
       return { queueId: resolved.queueId };
     });
   }
@@ -163,17 +169,58 @@ export class ProjectOverviewService {
     });
   }
 
+  private graphsForName(
+    ctx: QueueClaimContext,
+    name: string,
+    graphId?: string,
+  ): QueueIdentityGraph[] {
+    const project = { workdir_hash: ctx.projectHash, path: ctx.projectPath };
+    return ctx.allGraphs.filter((graph) => {
+      if (graph.archived) return false;
+      if (graphId && graph.id !== graphId) return false;
+      if (!graphId && graph.name.trim() !== name) return false;
+      return graphMatchesProject(graph, project, ctx.scopedGraphIds);
+    });
+  }
+
+  private async optInQueue(projectHash: string, queueId: string): Promise<void> {
+    const prefs = this.prefs(projectHash);
+    if (prefs.optedIn.includes(queueId)) return;
+    await this.save(projectHash, {
+      ...prefs,
+      optedIn: [...prefs.optedIn, queueId],
+    });
+  }
+
   /**
-   * Exclusive `(project, name)` queue: reuse, refuse hidden or duplicates,
-   * or create, re-list, and opt in. After create, reuse an exclusive id if
-   * another caller already opted one in.
+   * Bind-first `(project, graph)` queue: adopt a usable daemon bind, refuse a
+   * hidden bind when no exclusive same-named queue exists, otherwise reuse,
+   * refuse hidden/duplicates, or create, re-list, and opt in.
    */
   private async resolveExclusiveFromContext(
     projectHash: string,
     name: string,
     ctx: QueueClaimContext,
+    graphId?: string,
   ): Promise<{ queueId: string; ctx: QueueClaimContext }> {
+    const named = this.graphsForName(ctx, name, graphId);
+    const usableIds: string[] = [];
+    let hiddenBind = false;
+    for (const graph of named) {
+      const usable = usableProjectLocalBind(ctx, graph);
+      if (usable && !usableIds.includes(usable.id)) usableIds.push(usable.id);
+      if (hiddenProjectLocalBind(ctx, graph)) hiddenBind = true;
+    }
+    if (usableIds.length > 0) {
+      for (const queueId of usableIds) {
+        await this.optInQueue(projectHash, queueId);
+      }
+      return { queueId: usableIds[0], ctx };
+    }
     const matches = exclusiveSameNamedQueues(ctx, name);
+    if (hiddenBind && matches.length === 0) {
+      throw new Error(PROJECT_HIDDEN_QUEUE_REASON);
+    }
     if (matches.length > 1) {
       throw new Error(DUPLICATE_QUEUE_NAME_REASON(name));
     }
@@ -471,10 +518,22 @@ export class ProjectOverviewService {
       scopedGraphIds: new Set(graphs.map(g => g.id).filter(Boolean)),
       tracked: this.projects.trackedProjects(),
       optedInFor: (hash) => this.queuePrefs(hash).optedIn,
+      hiddenFor: (hash) => this.queuePrefs(hash).hidden,
     };
+    const usableBindIds = new Set<string>();
+    for (const graph of graphs) {
+      if (graph.archived) continue;
+      const usable = usableProjectLocalBind(claimContext, { queueId: graph.queue?.id });
+      if (usable) usableBindIds.add(usable.id);
+    }
     for (const graph of overviewGraphs) {
-      // Prefer the unique exclusive same-named queue over a mismatched or shared bind.
-      const paired = pairGraphQueue(claimContext, graph);
+      const paired = pairGraphQueue(claimContext, {
+        name: graph.name,
+        queueId: graph.queueId,
+        queueName: graph.queueName,
+        status: graph.status,
+        blocked: graph.blocked,
+      });
       if (paired.cannotIdentify) {
         queueError = "Cannot identify the current queue";
         continue;
@@ -486,19 +545,51 @@ export class ProjectOverviewService {
         continue;
       }
       if (paired.queueIdInferred) graph.queueIdInferred = true;
+      else graph.queueIdInferred = undefined;
       graph.queueId = paired.queueId;
       graph.queueName = paired.queueName;
       bindings.set(paired.queueId, graph.name);
     }
-    const visible = new Set([...bindings.keys(), ...prefs.optedIn]);
+    const visible = new Set([...bindings.keys(), ...prefs.optedIn, ...usableBindIds]);
     if (project.workdir_hash === CANOPY_EXT_PROJECT_HASH) visible.add(CANOPY_EXT_EXTRA_VISIBLE_QUEUE_ID);
     for (const id of prefs.hidden) visible.delete(id);
     const overviewQueues: ProjectOverviewQueue[] = queues
       .filter(q => visible.has(q.id))
       .map(q => ({ id: q.id, name: q.name, graphName: bindings.get(q.id) }));
-    const selectedQueueId = requestedId === undefined
+    let selectedQueueId = requestedId === undefined
       ? overviewQueues.find(q => q.id === prefs.selected)?.id ?? overviewQueues[0]?.id
       : overviewQueues.find(q => q.id === requestedId)?.id;
+    const membersByQueue = new Map<string, ProjectOverviewSnapshot["members"]>();
+    // Ordinary refresh: empty leftover same-named tab yields to a busy bind with unfinished members.
+    if (
+      requestedId === undefined &&
+      !queueError &&
+      selectedQueueId &&
+      prefs.selected === selectedQueueId
+    ) {
+      const selectedQueue = overviewQueues.find(q => q.id === selectedQueueId);
+      const busy = graphs.find((graph) =>
+        !graph.archived &&
+        graph.name === selectedQueue?.name &&
+        isBusyPairingGraph({ status: graph.status, blocked: Boolean(graph.blocked) }),
+      );
+      const bind = busy ? usableProjectLocalBind(claimContext, { queueId: busy.queue?.id }) : undefined;
+      if (bind && bind.id !== selectedQueueId && overviewQueues.some(q => q.id === bind.id)) {
+        try {
+          const leftoverRows = await this.client.listQueueMembers(selectedQueueId);
+          const bindRows = await this.client.listQueueMembers(bind.id);
+          membersByQueue.set(selectedQueueId, leftoverRows);
+          membersByQueue.set(bind.id, bindRows);
+          const leftoverUnfinished = leftoverRows.filter(member => !isTerminalSpec(member.status)).length;
+          const bindUnfinished = bindRows.filter(member => !isTerminalSpec(member.status)).length;
+          if (leftoverUnfinished === 0 && bindUnfinished > 0) {
+            selectedQueueId = bind.id;
+          }
+        } catch {
+          // Keep the current selected tab; selected membership is read below.
+        }
+      }
+    }
     // A slower refresh must never overwrite a newer explicit selection.
     if (requestedId === undefined && !queueError && selectedQueueId !== prefs.selected && this.prefs(projectHash).selected === prefs.selected) {
       await this.save(projectHash, { ...prefs, selected: selectedQueueId });
@@ -506,20 +597,22 @@ export class ProjectOverviewService {
     let members: ProjectOverviewSnapshot["members"];
     if (!queueError && selectedQueueId) {
       try {
-        members = await this.client.listQueueMembers(selectedQueueId);
+        members = membersByQueue.get(selectedQueueId) ?? await this.client.listQueueMembers(selectedQueueId);
       } catch (error) {
         queueError = "Cannot read queue. " + String(error);
       }
     }
 
-    const membersByQueue = new Map<string, ProjectOverviewSnapshot["members"]>();
     if (selectedQueueId) membersByQueue.set(selectedQueueId, members);
     const otherQueueMemberIds: Record<string, string[]> = Object.create(null);
+    for (const [id, rows] of membersByQueue) {
+      if (id !== selectedQueueId && rows) otherQueueMemberIds[id] = rows.map(member => member.id);
+    }
     const destinations = new Set(overviewQueues.map(queue => queue.id));
     for (const graph of overviewGraphs) {
       if (graph.queueId && !graph.queueIdInferred && bindings.has(graph.queueId)) destinations.add(graph.queueId);
     }
-    const targets = [...destinations].filter(id => id !== selectedQueueId);
+    const targets = [...destinations].filter(id => id !== selectedQueueId && !membersByQueue.has(id));
     // Limit concurrent reads even on projects with many independent processors.
     await Promise.all(Array.from({ length: Math.min(4, targets.length) }, async () => {
       for (let id = targets.pop(); id; id = targets.pop()) {

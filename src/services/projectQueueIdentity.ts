@@ -35,12 +35,16 @@ export interface QueueClaimContext {
   scopedGraphIds: ReadonlySet<string>;
   tracked: readonly QueueIdentityProject[];
   optedInFor: (hash: string) => readonly string[];
+  /** Hidden queue ids for `hash`. Empty when the caller has no prefs. */
+  hiddenFor: (hash: string) => readonly string[];
 }
 
 export interface GraphQueueRef {
   name: string;
   queueId?: string;
   queueName?: string;
+  status?: string;
+  blocked?: boolean;
 }
 
 export interface GraphQueuePairing {
@@ -144,6 +148,10 @@ export function daemonBindClaimedByOtherSameNamedGraph(
   });
 }
 
+function hiddenIds(ctx: QueueClaimContext, hash = ctx.projectHash): readonly string[] {
+  return ctx.hiddenFor?.(hash) ?? [];
+}
+
 function resolveDaemonBind(
   queues: readonly QueueIdentityQueue[],
   graph: GraphQueueRef,
@@ -163,15 +171,72 @@ function resolveDaemonBind(
 }
 
 /**
+ * Busy for FIX-47 pairing: running, paused, blocked, awaiting_approval, or
+ * `graph.blocked`. Do not reuse `isBusyGraphStatus` — that helper omits paused.
+ * Missing status is idle so older callers keep FIX-33.
+ */
+export function isBusyPairingGraph(graph: { status?: string; blocked?: boolean }): boolean {
+  if (graph.blocked) return true;
+  const status = (graph.status ?? "").trim().toLowerCase();
+  return status === "running" || status === "paused" || status === "blocked" ||
+    status === "awaiting_approval";
+}
+
+/** Project-local bind that exists, belongs here, and is not claimed by another tracked project. */
+export function projectLocalBindQueue(
+  ctx: QueueClaimContext,
+  queueId: string | undefined,
+): QueueIdentityQueue | undefined {
+  if (!queueId) return undefined;
+  const queue = ctx.queues.find((row) => row.id === queueId);
+  if (!queue) return undefined;
+  if (!queueBelongsToProject(ctx, queueId)) return undefined;
+  if (queueClaimedByOtherTrackedProject(ctx, queueId)) return undefined;
+  return queue;
+}
+
+export function usableProjectLocalBind(
+  ctx: QueueClaimContext,
+  graph: { queueId?: string; queue?: { id?: string } | null },
+): QueueIdentityQueue | undefined {
+  const queue = projectLocalBindQueue(ctx, graph.queueId ?? graph.queue?.id);
+  if (!queue) return undefined;
+  if (hiddenIds(ctx).includes(queue.id)) return undefined;
+  return queue;
+}
+
+export function hiddenProjectLocalBind(
+  ctx: QueueClaimContext,
+  graph: { queueId?: string; queue?: { id?: string } | null },
+): QueueIdentityQueue | undefined {
+  const queue = projectLocalBindQueue(ctx, graph.queueId ?? graph.queue?.id);
+  if (!queue) return undefined;
+  if (!hiddenIds(ctx).includes(queue.id)) return undefined;
+  return queue;
+}
+
+/**
  * Pair a graph to this project's queue.
- * Prefer the unique exclusive same-named queue; otherwise fall back to the
- * daemon bind only when exclusive count is not 1 and the bind is not claimed
- * by another tracked project's same-named graph.
+ * Busy graphs prefer a usable project-local daemon bind. Idle/completed keep
+ * FIX-33: unique exclusive same-named queue, then the daemon bind unless
+ * exclusive count is 0 and the bind is claimed by another tracked project's
+ * same-named graph. Omitted status is idle.
  */
 export function pairGraphQueue(
   ctx: QueueClaimContext,
   graph: GraphQueueRef,
 ): GraphQueuePairing {
+  if (isBusyPairingGraph(graph)) {
+    const usable = usableProjectLocalBind(ctx, graph);
+    if (usable) {
+      return {
+        queueId: usable.id,
+        queueName: usable.name,
+        queueIdInferred: false,
+      };
+    }
+  }
+
   const exclusive = exclusiveSameNamedQueues(ctx, graph.name);
   if (exclusive.length === 1 && exclusive[0].id) {
     const queueIdInferred = !graph.queueId || graph.queueId !== exclusive[0].id;

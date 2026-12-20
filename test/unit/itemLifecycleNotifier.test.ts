@@ -313,9 +313,45 @@ describe("resolveVisibleQueues", () => {
           { workdir_hash: "other", path: "/other" },
         ],
         optedInFor: (hash) => hash === "other" ? ["qb"] : [],
+        hiddenFor: () => [],
       },
     );
     expect([...visible.visibleQueueIds]).toEqual(["qa"]);
     expect(visible.visibleQueueIds.has("qb")).toBe(false);
+  });
+
+  it("includes a usable mismatched bind while the graph is busy", () => {
+    const graphs = [
+      graph({
+        id: "ga",
+        name: "Homelab Spec Loop",
+        status: "running",
+        workdir: "/proj",
+        queue: { id: "qa", name: "Homelab specs" },
+      }),
+    ];
+    const queues = [
+      { id: "qa", name: "Homelab specs" },
+      { id: "leftover", name: "Homelab Spec Loop" },
+    ];
+    const visible = resolveVisibleQueues(
+      graphs,
+      queues,
+      { optedIn: ["leftover"], hidden: [] },
+      "/proj",
+      {
+        projectHash: "hash",
+        projectPath: "/proj",
+        queues,
+        allGraphs: graphs,
+        scopedGraphIds: new Set(["ga"]),
+        tracked: [{ workdir_hash: "hash", path: "/proj" }],
+        optedInFor: () => ["leftover"],
+        hiddenFor: () => [],
+      },
+    );
+    expect(visible.visibleQueueIds.has("qa")).toBe(true);
+    expect(visible.visibleQueueIds.has("leftover")).toBe(true);
+    expect(visible.lifecycleGraphs[0].queueId).toBe("qa");
   });
 });

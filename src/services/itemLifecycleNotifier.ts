@@ -16,6 +16,7 @@ import {
 } from "./itemLifecycleNotify";
 import {
   pairGraphQueue,
+  usableProjectLocalBind,
   type QueueClaimContext,
 } from "./projectQueueIdentity";
 
@@ -167,6 +168,7 @@ export class ItemLifecycleNotifier implements DisposableLike {
       scopedGraphIds: new Set(graphs.map(g => g.id).filter(Boolean)),
       tracked: this.deps.projects.trackedProjects(),
       optedInFor: (hash) => this.deps.getQueuePrefs(hash).optedIn,
+      hiddenFor: (hash) => this.deps.getQueuePrefs(hash).hidden,
     };
     const { lifecycleGraphs, visibleQueueIds } = resolveVisibleQueues(
       graphs,
@@ -231,8 +233,8 @@ export function messageFor(edge: LifecycleEdge): string {
 }
 
 /**
- * Graph↔queue bindings + optedIn − hidden (same visibility as overview).
- * Prefer unique exclusive same-named queue over a mismatched or shared bind.
+ * Graph↔queue bindings + optedIn + usable binds − hidden (same visibility as overview).
+ * Busy graphs pair to a usable daemon bind; idle graphs keep FIX-33 same-named preference.
  */
 export function resolveVisibleQueues(
   graphs: readonly CanopyGraphRecord[],
@@ -254,11 +256,17 @@ export function resolveVisibleQueues(
     }));
 
   const bindings = new Map<string, string>();
+  const usableBindIds = new Set<string>();
   for (const graph of lifecycleGraphs) {
+    const record = graphs.find(g => g.id === graph.id);
+    const usable = usableProjectLocalBind(claimContext, { queueId: graph.queueId ?? undefined });
+    if (usable) usableBindIds.add(usable.id);
     const paired = pairGraphQueue(claimContext, {
       name: graph.name,
       queueId: graph.queueId ?? undefined,
-      queueName: graphs.find(g => g.id === graph.id)?.queue?.name,
+      queueName: record?.queue?.name,
+      status: graph.status,
+      blocked: graph.blocked,
     });
     if (!paired.queueId) {
       graph.queueId = undefined;
@@ -268,7 +276,7 @@ export function resolveVisibleQueues(
     bindings.set(paired.queueId, graph.name);
   }
 
-  const visible = new Set<string>([...bindings.keys(), ...prefs.optedIn]);
+  const visible = new Set<string>([...bindings.keys(), ...prefs.optedIn, ...usableBindIds]);
   for (const id of prefs.hidden) visible.delete(id);
   // Only keep ids that still exist as daemon queues.
   for (const id of [...visible]) {

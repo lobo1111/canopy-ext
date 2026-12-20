@@ -793,6 +793,7 @@ describe("Dashboard project queues", () => {
     expect(snapshot?.queues.some(q => q.id === "named")).toBe(true);
     expect(client.createQueue).not.toHaveBeenCalled();
   });
+
 });
 
 describe("resolveOrCreateSameNamedQueue", () => {
@@ -1023,10 +1024,19 @@ describe("resolveOrCreateSameNamedQueue", () => {
 
 describe("ensureGraphQueues", () => {
   function fixture(options?: {
-    graphs?: Array<{ id: string; name: string; status?: string; workdir?: string; archived?: boolean }>;
+    graphs?: Array<{
+      id: string;
+      name: string;
+      status?: string;
+      workdir?: string;
+      archived?: boolean;
+      blocked?: boolean;
+      queue?: { id: string; name: string } | null;
+    }>;
     queues?: Array<{ id: string; name: string }>;
     tracked?: Array<{ workdir_hash: string; path: string }>;
     prefs?: Record<string, { optedIn: string[]; hidden: string[]; selected?: string }>;
+    members?: Record<string, Array<{ id: string; name: string; status: string }>>;
   }) {
     const queues = [...(options?.queues ?? [])];
     const graphs = options?.graphs ?? [{ id: "g", name: "Build", status: "idle", workdir: "/p" }];
@@ -1037,7 +1047,7 @@ describe("ensureGraphQueues", () => {
       listGraphs: vi.fn(async (workdir?: string) =>
         workdir ? graphs.filter(graph => graph.workdir === workdir) : graphs),
       listQueues: vi.fn(async () => [...queues]),
-      listQueueMembers: vi.fn().mockResolvedValue([]),
+      listQueueMembers: vi.fn(async (queueId: string) => options?.members?.[queueId] ?? []),
       getProjectContext: vi.fn().mockResolvedValue({ activity: [], project_knowledge: [] }),
       createQueue: vi.fn(async (name: string) => {
         created += 1;
@@ -1170,6 +1180,161 @@ describe("ensureGraphQueues", () => {
     expect(data.get("ops.queues.p")).toEqual({
       selected: "new", optedIn: ["hidden", "new"], hidden: ["hidden"],
     });
+  });
+
+  const homelabMembers = [
+    { id: "docs-4", name: "DOCS-4", status: "running" },
+    { id: "docs-5", name: "DOCS-5", status: "pending" },
+  ];
+
+  it("adopts a usable Homelab specs bind and does not create Homelab Spec Loop", async () => {
+    const { service, client, data } = fixture({
+      graphs: [{
+        id: "g",
+        name: "Homelab Spec Loop",
+        status: "running",
+        workdir: "/p",
+        queue: { id: "homelab-specs", name: "Homelab specs" },
+      }],
+      queues: [{ id: "homelab-specs", name: "Homelab specs" }],
+      members: { "homelab-specs": homelabMembers },
+    });
+    await service.ensureGraphQueues("p");
+    expect(client.createQueue).not.toHaveBeenCalled();
+    expect(data.get("ops.queues.p")).toEqual({ optedIn: ["homelab-specs"], hidden: [] });
+    const snapshot = await service.getOverview("p");
+    expect(snapshot?.queues.map(queue => queue.id)).toEqual(["homelab-specs"]);
+    expect(snapshot?.selectedQueueId).toBe("homelab-specs");
+    expect(snapshot?.members?.some(member => member.id === "docs-4" && member.status === "running")).toBe(true);
+  });
+
+  it("selects the busy Homelab specs bind when leftover Homelab Spec Loop is empty and selected", async () => {
+    const { service, client, data, queues } = fixture({
+      graphs: [{
+        id: "g",
+        name: "Homelab Spec Loop",
+        status: "running",
+        workdir: "/p",
+        queue: { id: "homelab-specs", name: "Homelab specs" },
+      }],
+      queues: [
+        { id: "homelab-specs", name: "Homelab specs" },
+        { id: "leftover", name: "Homelab Spec Loop" },
+      ],
+      prefs: { "ops.queues.p": { selected: "leftover", optedIn: ["leftover"], hidden: [] } },
+      members: { "homelab-specs": homelabMembers, leftover: [] },
+    });
+    await service.ensureGraphQueues("p");
+    expect(client.createQueue).not.toHaveBeenCalled();
+    const snapshot = await service.getOverview("p");
+    expect(snapshot?.queues.some(queue => queue.id === "homelab-specs")).toBe(true);
+    expect(snapshot?.queues.some(queue => queue.id === "leftover")).toBe(true);
+    expect(snapshot?.selectedQueueId).toBe("homelab-specs");
+    expect(snapshot?.members).toEqual(homelabMembers);
+    expect(queues.some(queue => queue.id === "leftover")).toBe(true);
+    expect((data.get("ops.queues.p") as { selected?: string }).selected).toBe("homelab-specs");
+    const explicit = await service.getOverview("p", "leftover");
+    expect(explicit?.selectedQueueId).toBe("leftover");
+    expect(explicit?.members).toEqual([]);
+  });
+
+  it("does not override leftover selection when leftover or bind members cannot be listed", async () => {
+    const { service, client } = fixture({
+      graphs: [{
+        id: "g",
+        name: "Homelab Spec Loop",
+        status: "running",
+        workdir: "/p",
+        queue: { id: "homelab-specs", name: "Homelab specs" },
+      }],
+      queues: [
+        { id: "homelab-specs", name: "Homelab specs" },
+        { id: "leftover", name: "Homelab Spec Loop" },
+      ],
+      prefs: { "ops.queues.p": { selected: "leftover", optedIn: ["leftover", "homelab-specs"], hidden: [] } },
+      members: { "homelab-specs": homelabMembers, leftover: [] },
+    });
+    client.listQueueMembers.mockImplementation(async (queueId: string) => {
+      if (queueId === "leftover") throw new Error("partial");
+      return homelabMembers;
+    });
+    const snapshot = await service.getOverview("p");
+    expect(snapshot?.selectedQueueId).toBe("leftover");
+    expect(snapshot?.queueError).toContain("Cannot read queue");
+  });
+
+  it("does not unhide a hidden Homelab specs bind or create a replacement queue", async () => {
+    const { service, client, data } = fixture({
+      graphs: [{
+        id: "g",
+        name: "Homelab Spec Loop",
+        status: "running",
+        workdir: "/p",
+        queue: { id: "homelab-specs", name: "Homelab specs" },
+      }],
+      queues: [{ id: "homelab-specs", name: "Homelab specs" }],
+      prefs: { "ops.queues.p": { optedIn: ["homelab-specs"], hidden: ["homelab-specs"] } },
+    });
+    await expect(service.ensureGraphQueues("p")).rejects.toThrow("Queue hidden from this project");
+    expect(client.createQueue).not.toHaveBeenCalled();
+    expect(data.get("ops.queues.p")).toEqual({ optedIn: ["homelab-specs"], hidden: ["homelab-specs"] });
+    const snapshot = await service.getOverview("p");
+    expect(snapshot?.queues).toEqual([]);
+    expect(snapshot?.hiddenQueues).toEqual([{ id: "homelab-specs", name: "Homelab specs" }]);
+  });
+
+  it("pairs a busy Feature to VSIX graph to a differently named bind", async () => {
+    const { service } = fixture({
+      graphs: [{
+        id: "g",
+        name: "Feature to VSIX",
+        status: "running",
+        workdir: "/p",
+        queue: { id: "alpha", name: "Alpha" },
+      }],
+      queues: [
+        { id: "alpha", name: "Alpha" },
+        { id: "named", name: "Feature to VSIX" },
+      ],
+      prefs: { "ops.queues.p": { optedIn: ["named"], hidden: [] } },
+    });
+    const snapshot = await service.getOverview("p");
+    expect(snapshot?.graphs[0]).toMatchObject({
+      queueId: "alpha",
+      queueName: "Alpha",
+    });
+    expect(snapshot?.graphs[0].queueIdInferred).toBeFalsy();
+    expect(snapshot?.queues.some(q => q.id === "alpha")).toBe(true);
+    expect(snapshot?.queues.some(q => q.id === "named")).toBe(true);
+  });
+
+  it("does not opt in a bind claimed by another tracked project", async () => {
+    const { service, client, data } = fixture({
+      graphs: [
+        {
+          id: "g",
+          name: "Homelab Spec Loop",
+          status: "running",
+          workdir: "/p",
+          queue: { id: "shared", name: "Homelab specs" },
+        },
+        {
+          id: "other-g",
+          name: "Homelab Spec Loop",
+          status: "idle",
+          workdir: "/other",
+          queue: { id: "shared", name: "Homelab specs" },
+        },
+      ],
+      queues: [{ id: "shared", name: "Homelab specs" }],
+      tracked: [
+        { workdir_hash: "p", path: "/p" },
+        { workdir_hash: "other", path: "/other" },
+      ],
+    });
+    await service.ensureGraphQueues("p");
+    expect((data.get("ops.queues.p") as { optedIn?: string[] } | undefined)?.optedIn ?? []).not.toContain("shared");
+    expect(client.createQueue).toHaveBeenCalledWith("Homelab Spec Loop");
   });
 });
 

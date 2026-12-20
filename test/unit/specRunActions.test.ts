@@ -46,6 +46,8 @@ describe("runOrQueueSpec", () => {
       queue: { id: string; name: string } | null;
       archived?: boolean;
     }>;
+    queues?: Array<{ id: string; name: string }>;
+    overviewQueues?: Array<{ id: string; name: string }>;
   }) {
     const queueAddSpec = overrides?.addErrors
       ? overrides.addErrors.reduce(
@@ -100,7 +102,7 @@ describe("runOrQueueSpec", () => {
     } as unknown as ProjectService;
     const overview = {
       getOverview: vi.fn().mockResolvedValue({
-        queues: [
+        queues: overrides?.overviewQueues ?? [
           { id: "q1", name: "Feature to VSIX" },
           { id: "q2", name: "Other" },
         ],
@@ -113,7 +115,7 @@ describe("runOrQueueSpec", () => {
         return { queueId: overrides?.queueId ?? "q1" };
       }),
     };
-    const listQueues = vi.fn().mockResolvedValue([
+    const listQueues = vi.fn().mockResolvedValue(overrides?.queues ?? [
       { id: "q1", name: "Feature to VSIX" },
       { id: "q2", name: "Other" },
       { id: "created", name: "Feature to VSIX" },
@@ -231,7 +233,10 @@ describe("runOrQueueSpec", () => {
   });
 
   it("T6: resolve-or-creates when the graph has no daemon-bound queue", async () => {
-    const { service, overview, queueAddSpec, graphControlRun } = setup({ queueId: null });
+    const { service, overview, queueAddSpec, graphControlRun } = setup({
+      queueId: null,
+      queues: [{ id: "q2", name: "Other" }],
+    });
     overview.getOverview.mockResolvedValue({
       queues: [{ id: "created", name: "Feature to VSIX" }],
       hiddenQueues: [],
@@ -296,7 +301,7 @@ describe("runOrQueueSpec", () => {
     expect(graphControlRun).not.toHaveBeenCalled();
   });
 
-  it("T9: ignores a stale client queueId and uses the same-named resolve result", async () => {
+  it("T9: ignores a stale client queueId and uses the paired queue", async () => {
     const { service, overview, queueAddSpec, graphControlRun } = setup({
       runResult: { executionId: "exec-same" },
     });
@@ -306,10 +311,7 @@ describe("runOrQueueSpec", () => {
       graphId: "g1",
       queueId: "stale-q",
     });
-    expect(overview.resolveOrCreateSameNamedQueue).toHaveBeenCalledWith("hash", {
-      id: "g1",
-      name: "Feature to VSIX",
-    });
+    expect(overview.resolveOrCreateSameNamedQueue).not.toHaveBeenCalled();
     expect(result.ok).toBe(true);
     expect(queueAddSpec).toHaveBeenCalledWith("q1", "spec-feat5");
     expect(graphControlRun).toHaveBeenCalledWith("g1", {
@@ -317,6 +319,37 @@ describe("runOrQueueSpec", () => {
       workdir: "/tmp/workspace",
     });
     expect(result.queueId).toBe("q1");
+  });
+
+  it("enqueues a busy graph to the usable bind when a leftover same-named queue exists", async () => {
+    const { service, overview, queueAddSpec } = setup({
+      graphStatus: "running",
+      graphs: [{
+        id: "g1",
+        name: "Homelab Spec Loop",
+        status: "running",
+        queue: { id: "bind", name: "Homelab specs" },
+      }],
+      queues: [
+        { id: "bind", name: "Homelab specs" },
+        { id: "leftover", name: "Homelab Spec Loop" },
+      ],
+      overviewQueues: [
+        { id: "bind", name: "Homelab specs" },
+        { id: "leftover", name: "Homelab Spec Loop" },
+      ],
+    });
+    overview.queuePrefs.mockReturnValue({ optedIn: ["bind", "leftover"], hidden: [] });
+    const result = await service.runOrQueueSpec("hash", {
+      action: "queue",
+      specId: "docs-4",
+      graphId: "g1",
+      queueId: "leftover",
+    });
+    expect(result.ok).toBe(true);
+    expect(overview.resolveOrCreateSameNamedQueue).not.toHaveBeenCalled();
+    expect(queueAddSpec).toHaveBeenCalledWith("bind", "docs-4");
+    expect(result.queueId).toBe("bind");
   });
 
   it("T10: preserves selection context on transport failure", async () => {
