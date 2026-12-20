@@ -210,10 +210,16 @@ it("documents Visualization and Node runs inspect paths", () => {
   expect(doc).toMatch(/attempt history/);
   expect(doc).not.toMatch(/Node runs stay below the canvas/);
   expect(doc).toMatch(/awaiting_approval/);
+  expect(doc).toMatch(/pending node on the Dashboard Queue head card/);
+  expect(doc).toMatch(/full-width panel under the Queue strip/);
   expect(doc).toMatch(/Approve/);
   expect(doc).toMatch(/Reject/);
   expect(doc).toMatch(/Queue Start and Stop stay disabled/);
   expect(doc).toMatch(/Canopy 3.2 this panel stays hidden/);
+  const projects = readFileSync("doc/projects.md", "utf8");
+  expect(projects).toMatch(/pending node on the Dashboard Queue head card/);
+  expect(projects).toMatch(/full-width panel under the Queue strip/);
+  expect(projects).toMatch(/Queue Start and Stop stay disabled/);
   expect(doc).toContain("Graph shows an execution ID only when the daemon provides one. Legacy runs without an ID stay grouped by spec.");
   expect(doc).not.toMatch(/labeled unknown/);
 });

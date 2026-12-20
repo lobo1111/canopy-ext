@@ -2052,8 +2052,6 @@ select optgroup {
 }
 .graph-approval textarea:focus { outline: 1px solid var(--vscode-focusBorder); }
 .graph-approval-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.ops-target .queue-strip li .graph-approval { margin: 4px 0 0; padding: 6px; min-width: 0; }
-.ops-target .queue-strip li .graph-approval-actions .btn { padding: 4px 8px; }
 
 .backlog-tab th button {
   width: 100%;

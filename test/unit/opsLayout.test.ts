@@ -44,10 +44,12 @@ it("themes the board and keeps icon targets at least 24px", () => {
   expect(css).toMatch(/\.ops-board select, \.ops-board option\s*\{[^}]*--vscode-dropdown-background[^}]*--vscode-dropdown-foreground[^}]*--vscode-dropdown-border/);
 });
 
-it("FEAT-76: parked Queue card and tab use wrap, compact approval, and orange tab tokens", () => {
+it("FIX-48: parked Queue cards stay 152px, wrap meta, and drop card-scoped approval shrink", () => {
+  expect(css).toMatch(/\.ops-target \.queue-strip li\s*\{[^}]*flex: 0 0 152px/);
   expect(css).toMatch(/\.ops-target \.queue-strip \.queue-meta\s*\{[^}]*flex-wrap:\s*wrap/);
-  expect(css).toMatch(/\.ops-target \.queue-strip li \.graph-approval\s*\{[^}]*margin:\s*4px 0 0;[^}]*padding:\s*6px;[^}]*min-width:\s*0/);
-  expect(css).toMatch(/\.ops-target \.queue-strip li \.graph-approval-actions \.btn\s*\{[^}]*padding:\s*4px 8px/);
+  expect(css).not.toMatch(/\.ops-target \.queue-strip li \.graph-approval/);
+  expect(css).not.toMatch(/\.queue-strip li \.graph-approval/);
+  expect(css).not.toMatch(/\.queue-strip li \.graph-approval-actions \.btn/);
   expect(css).toMatch(
     /\.project-queues \[role=tab\] \.queue-tab-status\.status-awaiting_approval\s*\{[^}]*--vscode-charts-orange[^}]*#e2a03f/,
   );

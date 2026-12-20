@@ -12,5 +12,5 @@ Use **Canopy: Add Project** to register a directory accessible to the daemon. Se
 
 1. If you see **Queue empty**, choose a graph beside a backlog spec. The first ordered graph is the default.
 2. Choose **Add** or drag the spec to Queue. Reorder queued work by dragging or using **Up** and **Down**. Sorting Backlog leaves queue order unchanged.
-3. Choose **Start queue** to run the processor or **Stop queue** to stop it. Inspect the processor in Graph. A graph parked in `awaiting_approval` shows the pending node, prompt, **Approve**, and **Reject** on the Dashboard Queue head card. Graph still offers the same controls. Queue Start and Stop stay disabled until the park is settled.
+3. Choose **Start queue** to run the processor or **Stop queue** to stop it. Inspect the processor in Graph. A graph parked in `awaiting_approval` shows the pending node on the Dashboard Queue head card and shows the prompt, **Approve**, and **Reject** on a full-width panel under the Queue strip. Graph still offers the same controls. Queue Start and Stop stay disabled until the park is settled.
 4. Finished members leave automatically. If cleanup fails, use **Retry removal** below Queue. This retries cleanup without rerunning the spec.

@@ -58,6 +58,7 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
   const parkedNode = processorParked ? processor?.pendingApproval?.nodeName?.trim() : undefined;
   const snapshotReady = !switching && !offline && !queueError && !overview.graphsUnavailable;
   const showApproval = processorParked && snapshotReady && !!processor?.pendingApproval;
+  const showPanel = showApproval && active?.[0]?.status === "running";
   const [approvalComment, setApprovalComment] = useState("");
   const [approvalBusy, setApprovalBusy] = useState(false);
   const approvalRequest = useRef<string>();
@@ -102,7 +103,7 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
     return () => window.removeEventListener("message", receive);
   }, [projectHash, processor?.id]);
   useEffect(() => {
-    if (approvalShown.current && !showApproval) {
+    if (approvalShown.current && !showPanel) {
       const active = document.activeElement;
       if (!active || active === document.body || active.closest?.(".graph-approval")) {
         const heading = pane.current?.querySelector("h2");
@@ -112,8 +113,8 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
         }
       }
     }
-    approvalShown.current = showApproval;
-  }, [showApproval]);
+    approvalShown.current = showPanel;
+  }, [showPanel]);
   function decideApproval(decision: "approve" | "reject") {
     if (!processor || approvalBusy || approvalRequest.current) return;
     const requestId = crypto.randomUUID();
@@ -338,13 +339,6 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
                 {node && <Tooltip content={node}>
                   <span className="ops-name queue-node">{node}</span>
                 </Tooltip>}
-                {showApproval && isActiveHead && processor?.pendingApproval ? <GraphApprovalPanel
-                  pending={processor.pendingApproval}
-                  comment={approvalComment}
-                  busy={approvalBusy}
-                  onComment={setApprovalComment}
-                  onDecide={decideApproval}
-                /> : null}
                 <div className="queue-actions">
                   {["Left", "Right"].map((direction, d) => {
                     const gap = d ? i + 2 : i - 1;
@@ -380,6 +374,13 @@ export function OpsBoard({ switching = false, onPending, actions, backlog, overv
             })}
           </ol>
         </div>}
+        {showPanel && processor?.pendingApproval ? <GraphApprovalPanel
+          pending={processor.pendingApproval}
+          comment={approvalComment}
+          busy={approvalBusy}
+          onComment={setApprovalComment}
+          onDecide={decideApproval}
+        /> : null}
         <div className="queue-notices">
           {overview.removalFailures?.map(({ id, error, attempt }) => {
             const member = members?.find(m => m.id === id && isTerminalSpec(m.status));
