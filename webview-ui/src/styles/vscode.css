@@ -1913,6 +1913,7 @@ select optgroup {
   .dag-edge.taken { stroke: Highlight; stroke-width: 2.5; }
   .dag-arrow { fill: CanvasText; }
   .dag-node:focus-visible { outline-color: Highlight; }
+  .dag-viewport:focus-visible { outline-color: Highlight; }
   .dag-node-label { fill: CanvasText; }
   .dag-edge-label { fill: CanvasText; }
   .dag-node-rect { stroke: CanvasText; fill: Canvas; }
@@ -1986,11 +1987,31 @@ select optgroup {
   overflow: hidden;
 }
 .graph-tab .graph-view-panel[hidden] { display: none; }
+.graph-tab .dag-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--canopy-gap);
+  margin: 8px 0;
+}
+.dag-stage {
+  transform-origin: 0 0;
+}
 .graph-tab .run-progress .dag-viewport {
   flex: 1 1 auto;
   min-height: 0;
   max-height: none;
-  overflow: auto;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.graph-tab .dag-viewport.is-panning,
+.graph-tab .dag-viewport.is-panning * {
+  cursor: grabbing;
+}
+.dag-node {
+  cursor: pointer;
 }
 .graph-tab #graph-view-visualization-panel > .attempt-details {
   flex: none;

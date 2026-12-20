@@ -167,6 +167,19 @@ it("marks a taken route edge and leaves the sibling untaken", () => {
   expect(html).toContain(">skip<");
 });
 
+it("renders Graph Visualization zoom controls, toolbar, stage, and viewport label", () => {
+  const html = renderToStaticMarkup(
+    <DagCanvas topology={topology} select={() => {}} />,
+  );
+  expect(html).toContain("dag-toolbar");
+  expect(html).toContain(">Zoom in</button>");
+  expect(html).toContain(">Zoom out</button>");
+  expect(html).toContain(">Fit</button>");
+  expect(html).toContain('class="btn secondary"');
+  expect(html).toContain("dag-stage");
+  expect(html).toMatch(/class="dag-viewport"[^>]*tabindex="0"[^>]*aria-label="Graph visualization"/);
+});
+
 it("uses chart tokens for new kinds and foreground for route labels", () => {
   const css = readFileSync("webview-ui/src/styles/vscode.css", "utf8");
   expect(css).toContain(".dag-node-rect.kind-router");
