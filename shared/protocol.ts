@@ -550,6 +550,14 @@ export interface GraphDagEdge {
   isBackEdge?: boolean;
 }
 
+export interface GraphEnsembleGroup {
+  id: string;
+  name: string;
+  kind?: string;
+  joinNodeId?: string;
+  memberNodeIds: string[];
+}
+
 export interface GraphTopology {
   projectHash: string;
   graphId: string;
@@ -562,6 +570,8 @@ export interface GraphTopology {
   createdAt?: string;
   nodes: GraphDagNode[];
   edges: GraphDagEdge[];
+  /** Ensemble groups for Visualization. Optional so existing fixtures compile. */
+  groups?: GraphEnsembleGroup[];
   updatedAt: number;
 }
 

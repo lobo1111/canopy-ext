@@ -384,6 +384,85 @@ describe("buildGraphTopology", () => {
     expect(topology.nodes[1].failFast).toBeUndefined();
     expect(topology.nodes[1].joinOutput).toBeUndefined();
   });
+
+  it("copies Feature ensemble groups and keeps daemon nodeCount 17", () => {
+    const names = [
+      "Start", "Design [1]", "Design [2]", "Design (quorum)",
+      "UX UI [1]", "UX UI [2]", "UX UI (quorum)",
+      "Implement [1]", "Implement [2]", "Implement (quorum)",
+      "Test", "Land", "Package", "Install",
+      "Fix Package [1]", "Fix Package [2]", "Fix Package (quorum)",
+    ];
+    const topology = buildGraphTopology("hash", {
+      id: "g",
+      name: "Feature to VSIX",
+      status: "idle",
+      nodes: names.map((name, position) => ({
+        id: name, name, position, kind: name.endsWith("(quorum)") ? "quorum" : "agent", config: {},
+      })),
+      edges: [
+        { id: "s1", from_node: "Start", to_node: "Design [1]", condition: "pass" },
+        { id: "s2", from_node: "Start", to_node: "Design [2]", condition: "pass" },
+        { id: "d1", from_node: "Design [1]", to_node: "Design (quorum)", condition: "always" },
+        { id: "d2", from_node: "Design [2]", to_node: "Design (quorum)", condition: "always" },
+      ],
+      ensembles: [{
+        id: "197af196-1703-495d-b4a1-c89d19883a81",
+        name: "Design",
+        kind: "cascade",
+        join_node_id: "Design (quorum)",
+        members: [
+          { node_id: "Design [1]", position: 0 },
+          { node_id: "Design [2]", position: 1 },
+        ],
+      }],
+    }, [], 0);
+    expect(topology.nodeCount).toBe(17);
+    expect(topology.groups).toEqual([{
+      id: "197af196-1703-495d-b4a1-c89d19883a81",
+      name: "Design",
+      kind: "cascade",
+      joinNodeId: "Design (quorum)",
+      memberNodeIds: ["Design [1]", "Design [2]"],
+    }]);
+  });
+
+  it("infers a Design group from quorum ensemble_id when ensembles are omitted", () => {
+    const topology = buildGraphTopology("hash", {
+      id: "g",
+      name: "Feature to VSIX",
+      status: "idle",
+      nodes: [
+        { id: "d1", name: "Design [1]", kind: "agent", position: 1, config: {} },
+        { id: "d2", name: "Design [2]", kind: "agent", position: 2, config: {} },
+        { id: "q", name: "Design (quorum)", kind: "quorum", position: 3, config: { ensemble_id: "ens-design" } },
+      ],
+      edges: [
+        { id: "e1", from_node: "d1", to_node: "q", condition: "always" },
+        { id: "e2", from_node: "d2", to_node: "q", condition: "always" },
+      ],
+    }, [], 0);
+    expect(topology.groups).toEqual([{
+      id: "ens-design",
+      name: "Design",
+      joinNodeId: "q",
+      memberNodeIds: ["d1", "d2"],
+    }]);
+  });
+
+  it("does not infer a group from [1] / [2] names alone", () => {
+    const topology = buildGraphTopology("hash", {
+      id: "g",
+      name: "Named",
+      status: "idle",
+      nodes: [
+        { id: "d1", name: "Design [1]", kind: "agent", position: 1, config: {} },
+        { id: "d2", name: "Design [2]", kind: "agent", position: 2, config: {} },
+      ],
+      edges: [],
+    }, [], 0);
+    expect(topology.groups).toEqual([]);
+  });
 });
 
 describe("ProjectWorkspaceService", () => {

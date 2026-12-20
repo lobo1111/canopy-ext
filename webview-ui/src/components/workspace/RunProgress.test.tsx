@@ -202,6 +202,24 @@ describe("Graph loading and unavailable chrome", () => {
   });
 });
 
+it("keeps run-progress live names on daemon member labels", () => {
+  const html = renderViews("visualization", undefined, {
+    topology: {
+      ...topology,
+      nodes: [
+        { id: "a", label: "Design [1]", kind: "agent" },
+        { id: "b", label: "Design (quorum)", kind: "quorum" },
+      ],
+      groups: [{ id: "Design", name: "Design", kind: "cascade", joinNodeId: "b", memberNodeIds: ["a"] }],
+    },
+    currentNodeIds: ["a"],
+    statuses: new Map([["a", "running"], ["b", "pending"]]),
+  });
+  expect(html).toContain("Design [1]");
+  expect(html).toMatch(/aria-label="Design \[1\] · running · Select step"/);
+  expect(html).not.toMatch(/aria-label="Design · running/);
+});
+
 it("documents Visualization and Node runs inspect paths", () => {
   const doc = readFileSync("doc/graph.md", "utf8").split("## Inspect a step")[1]?.split("## ")[0] ?? "";
   expect(doc).toMatch(/Visualization/);

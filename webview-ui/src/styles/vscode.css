@@ -1508,9 +1508,44 @@ select optgroup {
   opacity: 0.9;
 }
 
+.dag-edge.internal {
+  stroke: var(--vscode-charts-foreground, var(--canopy-description));
+  stroke-width: 1.25;
+  opacity: 0.55;
+}
+
+.dag-edge.internal.back {
+  stroke-dasharray: 5 4;
+  stroke-width: 1.25;
+  opacity: 0.55;
+}
+
 .dag-edge.taken {
   stroke: var(--vscode-focusBorder, var(--vscode-charts-blue, #3794ff));
   stroke-width: 2.5;
+}
+
+.dag-edge.internal.taken {
+  stroke: var(--vscode-focusBorder, var(--vscode-charts-blue, #3794ff));
+  stroke-width: 2.5;
+  opacity: 1;
+}
+
+.dag-group,
+.dag-group-rect,
+.dag-group-title {
+  pointer-events: none;
+}
+
+.dag-group-rect {
+  fill: none;
+  stroke: var(--canopy-border);
+  stroke-width: 1.5;
+}
+
+.dag-group-title {
+  fill: var(--canopy-fg);
+  font-size: 11px;
 }
 
 .dag-arrow {
@@ -1911,8 +1946,11 @@ select optgroup {
 @media (forced-colors: active) {
   .dag-current { stroke: Highlight; }
   .dag-edge { stroke: CanvasText; opacity: 1; }
+  .dag-edge.internal { stroke: CanvasText; opacity: 1; }
   .dag-edge.taken { stroke: Highlight; stroke-width: 2.5; }
   .dag-arrow { fill: CanvasText; }
+  .dag-group-rect { stroke: CanvasText; }
+  .dag-group-title { fill: CanvasText; }
   .dag-node:focus-visible { outline-color: Highlight; }
   .dag-viewport:focus-visible { outline-color: Highlight; }
   .dag-node-label { fill: CanvasText; }

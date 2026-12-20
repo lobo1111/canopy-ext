@@ -23,6 +23,7 @@ import {
 import type {
   GraphDagEdge,
   GraphDagNode,
+  GraphEnsembleGroup,
   GraphEventEntry,
   GraphEventLevel,
   GraphNodeKind,
@@ -704,8 +705,80 @@ export function buildGraphTopology(
       : undefined,
     nodes,
     edges,
+    groups: resolveGraphGroups(graph, nodes, edges),
     updatedAt: Date.now(),
   };
+}
+
+function resolveGraphGroups(
+  graph: CanopyGraphDetail,
+  nodes: GraphDagNode[],
+  edges: GraphDagEdge[],
+): GraphEnsembleGroup[] {
+  const nodeIds = new Set(nodes.map((node) => node.id));
+  const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
+  const claimed = new Set<string>();
+  const groups: GraphEnsembleGroup[] = [];
+
+  const take = (id: string | undefined) => {
+    if (!id || !nodeIds.has(id) || claimed.has(id)) return undefined;
+    claimed.add(id);
+    return id;
+  };
+
+  const ensembles = Array.isArray(graph.ensembles) ? graph.ensembles : [];
+  if (ensembles.length > 0) {
+    for (const ensemble of ensembles) {
+      const memberNodeIds = ensemble.members
+        .slice()
+        .sort((a, b) => a.position - b.position || a.node_id.localeCompare(b.node_id))
+        .map((member) => member.node_id)
+        .filter((id) => nodeIds.has(id) && !claimed.has(id));
+      for (const id of memberNodeIds) claimed.add(id);
+      const joinNodeId = take(ensemble.join_node_id);
+      if (memberNodeIds.length === 0 && !joinNodeId) continue;
+      groups.push({
+        id: ensemble.id,
+        name: ensemble.name,
+        ...(ensemble.kind ? { kind: ensemble.kind } : {}),
+        ...(joinNodeId ? { joinNodeId } : {}),
+        memberNodeIds,
+      });
+    }
+    return groups;
+  }
+
+  const incoming = new Map<string, string[]>();
+  for (const edge of edges) {
+    const list = incoming.get(edge.to) ?? [];
+    list.push(edge.from);
+    incoming.set(edge.to, list);
+  }
+  for (const node of graph.nodes) {
+    if (mapNodeKind(node.kind) !== "quorum") continue;
+    const ensembleId = node.config && typeof node.config.ensemble_id === "string"
+      ? node.config.ensemble_id
+      : "";
+    if (!ensembleId || claimed.has(node.id) || !nodeIds.has(node.id)) continue;
+    const memberNodeIds = (incoming.get(node.id) ?? [])
+      .filter((id) => nodeIds.has(id) && !claimed.has(id) && id !== node.id)
+      .sort((a, b) => {
+        const left = nodeById.get(a);
+        const right = nodeById.get(b);
+        return (left?.position ?? 0) - (right?.position ?? 0) || a.localeCompare(b);
+      });
+    for (const id of memberNodeIds) claimed.add(id);
+    claimed.add(node.id);
+    const label = node.name;
+    const name = label.endsWith(" (quorum)") ? label.slice(0, -" (quorum)".length) : label;
+    groups.push({
+      id: ensembleId,
+      name,
+      joinNodeId: node.id,
+      memberNodeIds,
+    });
+  }
+  return groups;
 }
 
 function resolveGraph(

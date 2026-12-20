@@ -249,4 +249,96 @@ it("uses chart tokens for new kinds and foreground for route labels", () => {
   expect(css).toMatch(/@media \(forced-colors: active\)[\s\S]*\.dag-edge\.taken\s*\{[^}]*stroke:\s*Highlight/);
   expect(css).not.toContain(".run-progress .dag-viewport { max-height: 40vh; }");
   expect(css).not.toMatch(/\.dag-node-rect\.kind-(router|join|gate|approval|deliver|parallel)[^{]*\{[^}]*grey/);
+  expect(css).toMatch(/\.dag-edge\.internal\s*\{[^}]*stroke-width:\s*1\.25/);
+  expect(css).toMatch(/\.dag-edge\.internal\s*\{[^}]*opacity:\s*0\.55/);
+  expect(css).toMatch(/\.dag-group,[\s\S]*pointer-events:\s*none/);
+  expect(css).toMatch(/\.dag-group-rect\s*\{[^}]*stroke:\s*var\(--canopy-border\)/);
+  expect(css).toMatch(/@media \(forced-colors: active\)[\s\S]*\.dag-group-rect\s*\{[^}]*stroke:\s*CanvasText/);
+  expect(css).toMatch(/@media \(forced-colors: active\)[\s\S]*\.dag-edge\.internal\s*\{[^}]*stroke:\s*CanvasText[^}]*opacity:\s*1/);
+  expect(css).not.toMatch(/\.dag-group[^{]*\{[^}]*grey/);
+});
+
+function featureTopology(): GraphTopology {
+  const names: Array<[string, GraphTopology["nodes"][number]["kind"]]> = [
+    ["Start", "agent"], ["Design [1]", "agent"], ["Design [2]", "agent"], ["Design (quorum)", "quorum"],
+    ["UX UI [1]", "agent"], ["UX UI [2]", "agent"], ["UX UI (quorum)", "quorum"],
+    ["Implement [1]", "agent"], ["Implement [2]", "agent"], ["Implement (quorum)", "quorum"],
+    ["Test", "check"], ["Land", "agent"], ["Package", "check"], ["Install", "agent"],
+    ["Fix Package [1]", "agent"], ["Fix Package [2]", "agent"], ["Fix Package (quorum)", "quorum"],
+  ];
+  const ensemble = (name: string) => ({
+    id: name, name, kind: "cascade", joinNodeId: name + " (quorum)",
+    memberNodeIds: [name + " [1]", name + " [2]"],
+  });
+  return {
+    graphId: "g", projectHash: "p", name: "Feature to VSIX", status: "idle",
+    nodeCount: 17, edgeCount: 23, runCount: 0, updatedAt: 1,
+    nodes: names.map(([label, kind]) => ({ id: label, label, kind, lastStatus: "pending" })),
+    edges: [
+      { id: "s1", from: "Start", to: "Design [1]", condition: "pass" },
+      { id: "s2", from: "Start", to: "Design [2]", condition: "pass" },
+      { id: "d1", from: "Design [1]", to: "Design (quorum)", condition: "always" },
+      { id: "d2", from: "Design [2]", to: "Design (quorum)", condition: "always" },
+    ],
+    groups: ["Design", "UX UI", "Implement", "Fix Package"].map(ensemble),
+  };
+}
+
+it("paints Feature ensemble groups with selectable inner members", () => {
+  const html = renderToStaticMarkup(
+    <DagCanvas topology={featureTopology()} select={() => {}} />,
+  );
+  expect(html).toContain("Design · cascade");
+  expect(html).toContain("UX UI · cascade");
+  expect(html).toContain("Implement · cascade");
+  expect(html).toContain("Fix Package · cascade");
+  expect(html).toMatch(/aria-label="Design \[1\] · pending · Select step"/);
+  expect(html).toMatch(/aria-label="Design \[2\] · pending · Select step"/);
+  expect(html).toMatch(/aria-label="Design \(quorum\) · pending · Select step"/);
+  expect(html).toContain("dag-group");
+  expect(html).toContain("dag-edge internal");
+  const group = html.split('class="dag-group"')[1].split("</g>")[0];
+  expect(group).not.toContain("role=\"button\"");
+  expect(group).not.toContain("tabindex");
+  expect(html).toMatch(/class="dag-group"/);
+});
+
+it("paints Release checks without ensemble group titles", () => {
+  const labels = ["Preflight", "Start", "Land", "Verify", "Publish", "Report"];
+  const html = renderToStaticMarkup(
+    <DagCanvas
+      topology={{
+        ...topology,
+        name: "Release",
+        nodeCount: 6,
+        nodes: labels.map(label => ({ id: label, label, kind: "check" as const })),
+        edges: [],
+        groups: [],
+      }}
+      select={() => {}}
+    />,
+  );
+  for (const label of labels) expect(html).toContain(label);
+  expect(html).not.toContain("dag-group");
+  expect(html).not.toContain(" · cascade");
+  expect(html).not.toContain(" · round_robin");
+});
+
+it("paints a 3.2-shaped payload without throwing", () => {
+  const html = renderToStaticMarkup(
+    <DagCanvas
+      topology={{
+        ...topology,
+        nodes: [
+          { id: "start", label: "Start", kind: "agent" },
+          { id: "check", label: "Check", kind: "check" },
+          { id: "join", label: "Design (quorum)", kind: "quorum" },
+        ],
+        edges: [{ id: "e1", from: "start", to: "check", condition: "pass" }],
+      }}
+      select={() => {}}
+    />,
+  );
+  expect(html).toContain("Start");
+  expect(html).not.toContain("dag-group");
 });

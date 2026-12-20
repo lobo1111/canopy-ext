@@ -465,6 +465,87 @@ describe("CanopyClient.getGraph route wiring", () => {
   });
 });
 
+describe("CanopyClient.getGraph ensembles", () => {
+  function graphClient(payload: unknown) {
+    const client = new CanopyClient({} as ConstructorParameters<typeof CanopyClient>[0], 0);
+    const call = vi.fn().mockResolvedValue(payload);
+    Object.assign(client, { callToolJson: call });
+    return { client, call };
+  }
+
+  it("keeps Feature-shaped ensembles with Design members in position order", async () => {
+    const { client } = graphClient({
+      id: "g-feat",
+      name: "Feature to VSIX",
+      status: "idle",
+      graph: {
+        nodes: [
+          { id: "8c5ffc1a-eec5-4017-83bb-95bdd6ed0c4b", name: "Design [1]", kind: "agent", config: {} },
+          { id: "design-2", name: "Design [2]", kind: "agent", config: {} },
+          {
+            id: "d1dc5099-4788-4625-b5d4-4daf33154236",
+            name: "Design (quorum)",
+            kind: "quorum",
+            config: { ensemble_id: "197af196-1703-495d-b4a1-c89d19883a81" },
+          },
+        ],
+        edges: [],
+        ensembles: [{
+          id: "197af196-1703-495d-b4a1-c89d19883a81",
+          name: "Design",
+          kind: "cascade",
+          join_node_id: "d1dc5099-4788-4625-b5d4-4daf33154236",
+          members: [
+            { node_id: "design-2", position: 1 },
+            { node_id: "8c5ffc1a-eec5-4017-83bb-95bdd6ed0c4b", position: 0 },
+          ],
+        }],
+      },
+    });
+    const graph = await client.getGraph("g-feat");
+    expect(graph.ensembles).toEqual([{
+      id: "197af196-1703-495d-b4a1-c89d19883a81",
+      name: "Design",
+      kind: "cascade",
+      join_node_id: "d1dc5099-4788-4625-b5d4-4daf33154236",
+      members: [
+        { node_id: "8c5ffc1a-eec5-4017-83bb-95bdd6ed0c4b", position: 0 },
+        { node_id: "design-2", position: 1 },
+      ],
+    }]);
+    expect(graph.nodes.find(node => node.id === "d1dc5099-4788-4625-b5d4-4daf33154236")?.config)
+      .toEqual({ ensemble_id: "197af196-1703-495d-b4a1-c89d19883a81" });
+  });
+
+  it("treats missing ensembles as [] and reads raw.ensembles without throwing", async () => {
+    const { client: missing } = graphClient({
+      id: "g-32", name: "Release", status: "idle",
+      graph: { nodes: [], edges: [] },
+    });
+    await expect(missing.getGraph("g-32")).resolves.toMatchObject({ ensembles: [] });
+
+    const { client: rooted } = graphClient({
+      id: "g-root", name: "Root", status: "idle",
+      nodes: [],
+      edges: [],
+      ensembles: [{ id: "e1", name: "Design", members: [{ node_id: "a", position: 0 }] }],
+    });
+    expect((await rooted.getGraph("g-root")).ensembles?.[0]?.id).toBe("e1");
+
+    const { client: bad } = graphClient({
+      id: "g-bad", name: "Bad", status: "idle",
+      graph: {
+        nodes: [],
+        edges: [],
+        ensembles: [null, { name: "no-id" }, { id: "ok", name: "Keep", members: [null, { position: 1 }, { node_id: "m", position: 0 }] }],
+      },
+    });
+    await expect(bad.getGraph("g-bad")).resolves.toMatchObject({
+      ensembles: [{ id: "ok", name: "Keep", members: [{ node_id: "m", position: 0 }] }],
+    });
+  });
+});
+
 it("creates a named queue once and rejects missing identity", async () => {
   const client = new CanopyClient({} as ConstructorParameters<typeof CanopyClient>[0], 0);
   const call = vi.fn().mockResolvedValueOnce({ queue: { id: "b" } }).mockResolvedValueOnce({});

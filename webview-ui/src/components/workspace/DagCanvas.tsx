@@ -9,6 +9,10 @@ function truncate(value: string, max: number): string {
   return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
 }
 
+function visibleGroupTitle(title: string, groupWidth: number): string {
+  return title.length * 7 <= groupWidth - 32 ? title : truncate(title, 16);
+}
+
 function polylineMidpoint(points: Array<{ x: number; y: number }>): { x: number; y: number } | undefined {
   if (points.length === 0) {
     return undefined;
@@ -56,7 +60,10 @@ export function DagCanvas({
   select: (id: string) => void;
 }) {
   const layoutKey = dagLayoutMemoKey(topology);
-  const layout = useMemo(() => computeDAGLayout(topology.nodes, topology.edges), [layoutKey]);
+  const layout = useMemo(
+    () => computeDAGLayout(topology.nodes, topology.edges, topology.groups ?? []),
+    [layoutKey],
+  );
   const viewport = useRef<HTMLDivElement>(null);
   const liveIds = currentNodeIds ?? (currentNodeId ? [currentNodeId] : []);
   const live = new Set(liveIds);
@@ -112,14 +119,36 @@ export function DagCanvas({
               <path d="M0,0 L6,3 L0,6 Z" className="dag-arrow" />
             </marker>
           </defs>
+          {(layout.groups ?? []).map((group) => (
+            <g key={group.id} className="dag-group">
+              <title>{group.title}</title>
+              <rect
+                className="dag-group-rect"
+                x={group.x}
+                y={group.y}
+                width={group.width}
+                height={group.height}
+                rx={8}
+              />
+              <text
+                className="dag-group-title"
+                x={group.x + group.width / 2}
+                y={group.y + 14}
+                textAnchor="middle"
+              >
+                {visibleGroupTitle(group.title, group.width)}
+              </text>
+            </g>
+          ))}
           {layout.edges.map((edge) => {
+            const takenKey = edge.sourceNodeId ?? edge.from;
             const taken = typeof edge.route === "string" && edge.route.length > 0
-              && (takenRoutes?.[edge.from] ?? []).includes(edge.route);
+              && (takenRoutes?.[takenKey] ?? []).includes(edge.route);
             return (
               <path
                 key={edge.id}
                 d={pointsToPath(edge.points)}
-                className={["dag-edge", edge.isBackEdge ? "back" : "", taken ? "taken" : ""].filter(Boolean).join(" ")}
+                className={["dag-edge", edge.internal ? "internal" : "", edge.isBackEdge ? "back" : "", taken ? "taken" : ""].filter(Boolean).join(" ")}
                 markerEnd="url(#dag-arrow)"
                 fill="none"
               />

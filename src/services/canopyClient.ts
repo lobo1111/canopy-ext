@@ -62,6 +62,19 @@ export interface CanopyGraphEdgeRecord {
   route?: string;
 }
 
+export interface CanopyGraphEnsembleMemberRecord {
+  node_id: string;
+  position: number;
+}
+
+export interface CanopyGraphEnsembleRecord {
+  id: string;
+  name: string;
+  kind?: string;
+  join_node_id?: string;
+  members: CanopyGraphEnsembleMemberRecord[];
+}
+
 /** Spec binding returned on graph.get; used for Run-progress scope. */
 export interface CanopyGraphSpecRef {
   id: string;
@@ -89,6 +102,8 @@ export interface CanopyGraphDetail {
   pendingApproval?: GraphPendingApproval;
   nodes: CanopyGraphNodeRecord[];
   edges: CanopyGraphEdgeRecord[];
+  /** Mapped graph.ensembles. Missing payloads become []. */
+  ensembles?: CanopyGraphEnsembleRecord[];
 }
 
 export interface CanopyNodeRunRecord {
@@ -658,6 +673,7 @@ export class CanopyClient {
         };
       }).filter((s) => s.id),
       pendingApproval: mapPendingApproval(raw.pending_approval),
+      ensembles: mapGraphEnsembles(raw),
       nodes: nodesRaw.map((row) => {
         const r = row as Record<string, unknown>;
         return {
@@ -1112,6 +1128,48 @@ function mapPendingApproval(value: unknown): GraphPendingApproval | undefined {
   if (typeof row.spec_id === "string") pending.specId = row.spec_id;
   if (typeof row.requested_at === "string") pending.requestedAt = row.requested_at;
   return pending;
+}
+
+function mapGraphEnsembles(raw: Record<string, unknown>): CanopyGraphEnsembleRecord[] {
+  const graphDoc = raw.graph && typeof raw.graph === "object" && !Array.isArray(raw.graph)
+    ? raw.graph as Record<string, unknown>
+    : undefined;
+  const list = Array.isArray(graphDoc?.ensembles)
+    ? graphDoc.ensembles
+    : Array.isArray(raw.ensembles)
+      ? raw.ensembles
+      : [];
+  const ensembles: CanopyGraphEnsembleRecord[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const row = item as Record<string, unknown>;
+    if (typeof row.id !== "string" || row.id.length === 0) continue;
+    if (typeof row.name !== "string" || row.name.length === 0) continue;
+    const members: CanopyGraphEnsembleMemberRecord[] = [];
+    if (Array.isArray(row.members)) {
+      for (const member of row.members) {
+        if (!member || typeof member !== "object" || Array.isArray(member)) continue;
+        const rec = member as Record<string, unknown>;
+        if (typeof rec.node_id !== "string" || rec.node_id.length === 0) continue;
+        const position = typeof rec.position === "number" && Number.isFinite(rec.position)
+          ? rec.position
+          : members.length;
+        members.push({ node_id: rec.node_id, position });
+      }
+    }
+    members.sort((a, b) => a.position - b.position || a.node_id.localeCompare(b.node_id));
+    const ensemble: CanopyGraphEnsembleRecord = {
+      id: row.id,
+      name: row.name,
+      members,
+    };
+    if (typeof row.kind === "string" && row.kind.length > 0) ensemble.kind = row.kind;
+    if (typeof row.join_node_id === "string" && row.join_node_id.length > 0) {
+      ensemble.join_node_id = row.join_node_id;
+    }
+    ensembles.push(ensemble);
+  }
+  return ensembles;
 }
 
 function mapGraphRoutes(value: unknown): CanopyGraphRouteRecord[] | undefined {
