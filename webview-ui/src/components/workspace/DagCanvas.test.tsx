@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { GraphTopology } from "@shared/protocol";
 import { DagCanvas } from "./DagCanvas";
+import { dagLayoutMemoKey } from "./dagLayout";
 
 const topology: GraphTopology = {
   graphId: "g",
@@ -19,6 +20,48 @@ const topology: GraphTopology = {
   ],
   edges: [],
 };
+
+it("keeps dagLayoutMemoKey stable for status-only topology changes", () => {
+  // DagCanvas keys computeDAGLayout useMemo on this topology node/edge identity.
+  const base = dagLayoutMemoKey(topology);
+  const statusOnly: GraphTopology = {
+    ...topology,
+    updatedAt: 99,
+    status: "completed",
+    nodes: topology.nodes.map(node => ({ ...node, lastStatus: "passed" })),
+  };
+  expect(dagLayoutMemoKey(statusOnly)).toBe(base);
+  expect(dagLayoutMemoKey({
+    nodes: [...topology.nodes].reverse(),
+    edges: [...topology.edges].reverse(),
+  })).toBe(base);
+  expect(dagLayoutMemoKey({
+    nodes: [{ id: "z", label: "Start" }, topology.nodes[1]],
+    edges: topology.edges,
+  })).not.toBe(base);
+  expect(dagLayoutMemoKey({
+    nodes: [{ id: "a", label: "Begin" }, topology.nodes[1]],
+    edges: topology.edges,
+  })).not.toBe(base);
+  expect(dagLayoutMemoKey({
+    nodes: topology.nodes,
+    edges: [{ id: "ab", from: "a", to: "b" }],
+  })).not.toBe(base);
+  expect(dagLayoutMemoKey({
+    nodes: topology.nodes,
+    edges: [{ id: "ab", from: "a", to: "b", isBackEdge: true }],
+  })).not.toBe(dagLayoutMemoKey({
+    nodes: topology.nodes,
+    edges: [{ id: "ab", from: "a", to: "b" }],
+  }));
+  expect(dagLayoutMemoKey({
+    nodes: topology.nodes,
+    edges: [{ id: "ab", from: "a", to: "b", route: "design" }],
+  })).not.toBe(dagLayoutMemoKey({
+    nodes: topology.nodes,
+    edges: [{ id: "ab", from: "a", to: "b" }],
+  }));
+});
 
 it("renders a later linear node with a greater y than the first", () => {
   const html = renderToStaticMarkup(

@@ -6,6 +6,76 @@ import {
   pointsToPath,
 } from "../../webview-ui/src/components/workspace/dagLayout";
 
+function featureToVsixGraph(prefix = "") {
+  const ranks = [
+    ["Start", "Fix Package 1", "Fix Package 2"],
+    ["Design 1", "Design 2", "Fix Package"],
+    ["Design"],
+    ["UX 1", "UX 2"],
+    ["UX"],
+    ["Implement 1", "Implement 2"],
+    ["Implement"],
+    ["Test"],
+    ["Land"],
+    ["Package"],
+    ["Install"],
+  ].map(row => row.map(id => prefix + id));
+  const ids = [prefix + "Test", ...ranks.flat().filter(id => id !== prefix + "Test")];
+  const link = (from: string, to: string, condition = "always") => ({
+    id: prefix + from + to, from_node: prefix + from, to_node: prefix + to, condition,
+  });
+  const edges = [
+    link("Start", "Design 1", "pass"),
+    link("Start", "Design 2", "pass"),
+    link("Design 1", "Design"),
+    link("Design 2", "Design"),
+    link("Design", "UX 1", "pass"),
+    link("Design", "UX 2", "pass"),
+    link("UX 1", "UX"),
+    link("UX 2", "UX"),
+    link("UX", "Implement 1", "pass"),
+    link("UX", "Implement 2", "pass"),
+    link("Implement 1", "Implement"),
+    link("Implement 2", "Implement"),
+    link("Implement", "Test", "pass"),
+    link("Test", "Land", "pass"),
+    link("Land", "Package", "pass"),
+    link("Package", "Install", "pass"),
+    link("Fix Package 1", "Fix Package"),
+    link("Fix Package 2", "Fix Package"),
+    link("Fix Package", "Package", "pass"),
+    link("Test", "Implement 1", "fail"),
+    link("Test", "Implement 2", "fail"),
+    link("Package", "Fix Package 1", "fail"),
+    link("Package", "Fix Package 2", "fail"),
+  ];
+  return buildGraphTopology("project", {
+    id: "g", name: "Feature to VSIX", status: "running", created_at: "", queue: { name: "q" },
+    nodes: ids.map((id, position) => ({ id, name: id, position, kind: "agent", config: {} })),
+    edges,
+  }, [], 0);
+}
+
+it("lays out Feature to VSIX in at most 100ms", () => {
+  const graph = featureToVsixGraph();
+  const nodes = graph.nodes.map(node => ({ id: node.id, label: node.label }));
+  const edges = graph.edges.map(edge => ({ ...edge }));
+  const started = performance.now();
+  computeDAGLayout(nodes, edges);
+  const ms = performance.now() - started;
+  console.info("Feature to VSIX layout ms", ms);
+  expect(ms).toBeLessThanOrEqual(100);
+
+  const live = featureToVsixGraph("n-");
+  const liveNodes = live.nodes.map(node => ({ id: node.id, label: node.label }));
+  const liveEdges = live.edges.map(edge => ({ ...edge }));
+  const liveStarted = performance.now();
+  computeDAGLayout(liveNodes, liveEdges);
+  const liveMs = performance.now() - liveStarted;
+  console.info("Feature to VSIX n- layout ms", liveMs);
+  expect(liveMs).toBeLessThanOrEqual(100);
+});
+
 describe("computeDAGLayout", () => {
   it("assigns increasing layers for a linear graph", () => {
     const layout = computeDAGLayout(
@@ -235,56 +305,6 @@ it("carries a non-empty route onto the layout edge in top-to-bottom order", () =
   expect(layout.edges.find((e) => e.id === "e-design")?.route).toBe("design");
 });
 
-function featureToVsixGraph(prefix = "") {
-  const ranks = [
-    ["Start", "Fix Package 1", "Fix Package 2"],
-    ["Design 1", "Design 2", "Fix Package"],
-    ["Design"],
-    ["UX 1", "UX 2"],
-    ["UX"],
-    ["Implement 1", "Implement 2"],
-    ["Implement"],
-    ["Test"],
-    ["Land"],
-    ["Package"],
-    ["Install"],
-  ].map(row => row.map(id => prefix + id));
-  const ids = [prefix + "Test", ...ranks.flat().filter(id => id !== prefix + "Test")];
-  const link = (from: string, to: string, condition = "always") => ({
-    id: prefix + from + to, from_node: prefix + from, to_node: prefix + to, condition,
-  });
-  const edges = [
-    link("Start", "Design 1", "pass"),
-    link("Start", "Design 2", "pass"),
-    link("Design 1", "Design"),
-    link("Design 2", "Design"),
-    link("Design", "UX 1", "pass"),
-    link("Design", "UX 2", "pass"),
-    link("UX 1", "UX"),
-    link("UX 2", "UX"),
-    link("UX", "Implement 1", "pass"),
-    link("UX", "Implement 2", "pass"),
-    link("Implement 1", "Implement"),
-    link("Implement 2", "Implement"),
-    link("Implement", "Test", "pass"),
-    link("Test", "Land", "pass"),
-    link("Land", "Package", "pass"),
-    link("Package", "Install", "pass"),
-    link("Fix Package 1", "Fix Package"),
-    link("Fix Package 2", "Fix Package"),
-    link("Fix Package", "Package", "pass"),
-    link("Test", "Implement 1", "fail"),
-    link("Test", "Implement 2", "fail"),
-    link("Package", "Fix Package 1", "fail"),
-    link("Package", "Fix Package 2", "fail"),
-  ];
-  return buildGraphTopology("project", {
-    id: "g", name: "Feature to VSIX", status: "running", created_at: "", queue: { name: "q" },
-    nodes: ids.map((id, position) => ({ id, name: id, position, kind: "agent", config: {} })),
-    edges,
-  }, [], 0);
-}
-
 it("keeps Test after Implement in the expanded Feature to VSIX run", () => {
   const graph = featureToVsixGraph();
   const layout = computeDAGLayout(graph.nodes, graph.edges);
@@ -321,6 +341,25 @@ it("keeps Test after Implement in the expanded Feature to VSIX run", () => {
   expectOrthogonal(liveLayout);
   expectClear(liveLayout);
   expect(computeDAGLayout(live.nodes.reverse(), live.edges.reverse())).toEqual(liveLayout);
+});
+
+it("keeps the current Feature to VSIX return and skip-rank polylines", () => {
+  const expected = {
+    "Package->Fix Package 1": [{ x: 340, y: 713 }, { x: 88, y: 713 }, { x: 88, y: 75 }, { x: 152, y: 75 }],
+    "Package->Fix Package 2": [{ x: 472, y: 713 }, { x: 724, y: 713 }, { x: 724, y: 48 }, { x: 504, y: 48 }, { x: 504, y: 75 }, { x: 472, y: 75 }],
+    "Test->Implement 1": [{ x: 434, y: 573 }, { x: 332, y: 573 }, { x: 332, y: 114 }, { x: 324, y: 114 }, { x: 324, y: 433 }, { x: 340, y: 433 }],
+    "Test->Implement 2": [{ x: 566, y: 573 }, { x: 692, y: 573 }, { x: 692, y: 433 }, { x: 660, y: 433 }],
+    "Fix Package->Package": [{ x: 218, y: 172 }, { x: 218, y: 678 }, { x: 402, y: 678 }, { x: 402, y: 694 }],
+  };
+  for (const prefix of ["", "n-"]) {
+    const graph = featureToVsixGraph(prefix);
+    const layout = computeDAGLayout(graph.nodes, graph.edges);
+    for (const [key, points] of Object.entries(expected)) {
+      const [from, to] = key.split("->");
+      const edge = layout.edges.find(item => item.from === prefix + from && item.to === prefix + to);
+      expect(edge?.points, prefix + key).toEqual(points);
+    }
+  }
 });
 
 it("centers side ports on the expanded Feature to VSIX fixture", () => {

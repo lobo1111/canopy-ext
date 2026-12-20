@@ -258,67 +258,545 @@ function compress(points: Point[]) {
   return out;
 }
 
-function routeGrid(
-  start: Point,
-  end: Point,
-  xs: number[],
-  ys: number[],
-  nodes: DagLayoutNode[],
-  blocked: Segment[],
-  self: string,
-): Point[] | undefined {
-  const key = (p: Point) => p.x + "," + p.y;
-  const xIndex = new Map(xs.map((x, i) => [x, i]));
-  const yIndex = new Map(ys.map((y, i) => [y, i]));
-  if (!xIndex.has(start.x) || !yIndex.has(start.y) || !xIndex.has(end.x) || !yIndex.has(end.y)) {
-    return undefined;
+type Occupancy = {
+  xs: Float64Array;
+  ys: Float64Array;
+  nx: number;
+  ny: number;
+  xIndex: Map<number, number>;
+  yIndex: Map<number, number>;
+  nodes: DagLayoutNode[];
+  blocked: Segment[];
+  generation: number;
+  indexGeneration: number;
+  walkable: Uint8Array;
+  eastClear: Uint8Array;
+  southClear: Uint8Array;
+  staticEast: Uint8Array;
+  staticSouth: Uint8Array;
+  snapEast?: Uint8Array;
+  snapSouth?: Uint8Array;
+};
+
+type SearchPool = {
+  best: Float64Array;
+  seen: Int32Array;
+  prev: Int32Array;
+  heapCost: Float64Array;
+  heapXi: Int32Array;
+  heapYi: Int32Array;
+  heapDir: Int32Array;
+  heapSize: number;
+  stamp: number;
+  cellSeen: Int32Array;
+  cellQueue: Int32Array;
+  cellStamp: number;
+};
+
+const SEARCH_PREALLOC = 65536;
+const searchPool: SearchPool = {
+  best: new Float64Array(SEARCH_PREALLOC),
+  seen: new Int32Array(SEARCH_PREALLOC),
+  prev: new Int32Array(SEARCH_PREALLOC),
+  heapCost: new Float64Array(SEARCH_PREALLOC),
+  heapXi: new Int32Array(SEARCH_PREALLOC),
+  heapYi: new Int32Array(SEARCH_PREALLOC),
+  heapDir: new Int32Array(SEARCH_PREALLOC),
+  heapSize: 0,
+  stamp: 1,
+  cellSeen: new Int32Array(16384),
+  cellQueue: new Int32Array(16384),
+  cellStamp: 1,
+};
+
+function createOccupancy(xs: number[], ys: number[], nodes: DagLayoutNode[], blocked: Segment[]): Occupancy {
+  const nx = xs.length;
+  const ny = ys.length;
+  const xsArr = Float64Array.from(xs);
+  const ysArr = Float64Array.from(ys);
+  const walkable = new Uint8Array(nx * ny);
+  walkable.fill(1);
+  for (const node of nodes) {
+    let xi0 = lowerBound(xsArr, node.x);
+    while (xi0 < nx && xsArr[xi0] <= node.x) xi0++;
+    const xi1 = lowerBound(xsArr, node.x + node.width);
+    let yi0 = lowerBound(ysArr, node.y);
+    while (yi0 < ny && ysArr[yi0] <= node.y) yi0++;
+    const yi1 = lowerBound(ysArr, node.y + node.height);
+    for (let yi = yi0; yi < yi1; yi++) {
+      for (let xi = xi0; xi < xi1; xi++) walkable[yi * nx + xi] = 0;
+    }
   }
-  const walkable = (p: Point) => !nodes.some(node =>
-    p.x > node.x && p.x < node.x + node.width && p.y > node.y && p.y < node.y + node.height);
-  if (!walkable(start) || !walkable(end)) return undefined;
+  const occupancy: Occupancy = {
+    xs: xsArr, ys: ysArr, nx, ny,
+    xIndex: new Map(xs.map((x, i) => [x, i])),
+    yIndex: new Map(ys.map((y, i) => [y, i])),
+    nodes, blocked, generation: 1, indexGeneration: 0,
+    walkable,
+    eastClear: new Uint8Array(Math.max(0, nx - 1) * ny),
+    southClear: new Uint8Array(nx * Math.max(0, ny - 1)),
+    staticEast: new Uint8Array(Math.max(0, nx - 1) * ny),
+    staticSouth: new Uint8Array(nx * Math.max(0, ny - 1)),
+  };
+  paintStaticClearance(occupancy);
+  return occupancy;
+}
 
-  type State = { x: number; y: number; dir: number; cost: number; prev?: string };
-  const startKey = key(start) + ":0";
-  const best = new Map<string, number>([[startKey, 0]]);
-  const states = new Map<string, State>([[startKey, { x: start.x, y: start.y, dir: 0, cost: 0 }]]);
-  const queue: State[] = [{ x: start.x, y: start.y, dir: 0, cost: 0 }];
-  const deltas = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+function lowerBound(values: ArrayLike<number>, target: number) {
+  let lo = 0;
+  let hi = values.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (values[mid] < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
 
-  while (queue.length) {
-    queue.sort((a, b) => a.cost - b.cost || a.x - b.x || a.y - b.y || a.dir - b.dir);
-    const current = queue.shift()!;
-    const currentKey = key(current) + ":" + current.dir;
-    if (current.cost !== best.get(currentKey)) continue;
-    if (current.x === end.x && current.y === end.y) {
+function markHorizontalHits(
+  xs: ArrayLike<number>,
+  ys: ArrayLike<number>,
+  nx: number,
+  eastClear: Uint8Array,
+  y: number,
+  x1: number,
+  x2: number,
+) {
+  const yi = lowerBound(ys, y);
+  if (yi >= ys.length || ys[yi] !== y) return;
+  const lo = Math.min(x1, x2);
+  const hi = Math.max(x1, x2);
+  const start = Math.max(0, lowerBound(xs, lo) - 1);
+  for (let xi = start; xi < nx - 1; xi++) {
+    if (xs[xi] > hi) break;
+    if (overlap(xs[xi], xs[xi + 1], lo, hi)) eastClear[yi * (nx - 1) + xi] = 0;
+  }
+}
+
+function markVerticalHits(
+  xs: ArrayLike<number>,
+  ys: ArrayLike<number>,
+  nx: number,
+  ny: number,
+  southClear: Uint8Array,
+  x: number,
+  y1: number,
+  y2: number,
+) {
+  const xi = lowerBound(xs, x);
+  if (xi >= nx || xs[xi] !== x) return;
+  const lo = Math.min(y1, y2);
+  const hi = Math.max(y1, y2);
+  const start = Math.max(0, lowerBound(ys, lo) - 1);
+  for (let yi = start; yi < ny - 1; yi++) {
+    if (ys[yi] > hi) break;
+    if (overlap(ys[yi], ys[yi + 1], lo, hi)) southClear[yi * nx + xi] = 0;
+  }
+}
+
+function markCrossingHorizontal(
+  xs: ArrayLike<number>,
+  ys: ArrayLike<number>,
+  nx: number,
+  ny: number,
+  southClear: Uint8Array,
+  y: number,
+  x1: number,
+  x2: number,
+) {
+  const lo = Math.min(x1, x2);
+  const hi = Math.max(x1, x2);
+  const xStart = lowerBound(xs, lo);
+  const yStart = Math.max(0, lowerBound(ys, y) - 1);
+  for (let xi = xStart; xi < nx; xi++) {
+    if (xs[xi] > hi) break;
+    for (let yi = yStart; yi < ny - 1; yi++) {
+      if (ys[yi] > y) break;
+      if (y <= ys[yi + 1]) southClear[yi * nx + xi] = 0;
+    }
+  }
+}
+
+function markCrossingVertical(
+  xs: ArrayLike<number>,
+  ys: ArrayLike<number>,
+  nx: number,
+  ny: number,
+  eastClear: Uint8Array,
+  x: number,
+  y1: number,
+  y2: number,
+) {
+  const lo = Math.min(y1, y2);
+  const hi = Math.max(y1, y2);
+  const yStart = lowerBound(ys, lo);
+  const xStart = Math.max(0, lowerBound(xs, x) - 1);
+  for (let yi = yStart; yi < ny; yi++) {
+    if (ys[yi] > hi) break;
+    for (let xi = xStart; xi < nx - 1; xi++) {
+      if (xs[xi] > x) break;
+      if (x <= xs[xi + 1]) eastClear[yi * (nx - 1) + xi] = 0;
+    }
+  }
+}
+
+function paintStaticClearance(occupancy: Occupancy) {
+  const { xs, ys, nx, ny, nodes, walkable, staticEast, staticSouth } = occupancy;
+  for (let yi = 0; yi < ny; yi++) {
+    for (let xi = 0; xi < nx - 1; xi++) {
+      staticEast[yi * (nx - 1) + xi] = walkable[yi * nx + xi + 1];
+    }
+  }
+  for (let yi = 0; yi < ny - 1; yi++) {
+    for (let xi = 0; xi < nx; xi++) {
+      staticSouth[yi * nx + xi] = walkable[(yi + 1) * nx + xi];
+    }
+  }
+  for (const node of nodes) {
+    const left = node.x + 0.01;
+    const right = node.x + node.width - 0.01;
+    const top = node.y + 0.01;
+    const bottom = node.y + node.height - 0.01;
+    let yi0 = lowerBound(ys, node.y);
+    while (yi0 < ny && ys[yi0] <= node.y) yi0++;
+    const yi1 = lowerBound(ys, node.y + node.height);
+    for (let yi = yi0; yi < yi1; yi++) {
+      for (let xi = 0; xi < nx - 1; xi++) {
+        if (Math.min(xs[xi], xs[xi + 1]) <= right && Math.min(left, right) <= Math.max(xs[xi], xs[xi + 1])) {
+          staticEast[yi * (nx - 1) + xi] = 0;
+        }
+      }
+    }
+    let xi0 = lowerBound(xs, node.x);
+    while (xi0 < nx && xs[xi0] <= node.x) xi0++;
+    const xi1 = lowerBound(xs, node.x + node.width);
+    for (let xi = xi0; xi < xi1; xi++) {
+      for (let yi = 0; yi < ny - 1; yi++) {
+        if (Math.min(ys[yi], ys[yi + 1]) <= bottom && Math.min(top, bottom) <= Math.max(ys[yi], ys[yi + 1])) {
+          staticSouth[yi * nx + xi] = 0;
+        }
+      }
+    }
+  }
+}
+
+function markBlockedSegment(occupancy: Occupancy, segment: Segment) {
+  const { xs, ys, nx, ny, eastClear, southClear } = occupancy;
+  if (segment.a.y === segment.b.y) {
+    markHorizontalHits(xs, ys, nx, eastClear, segment.a.y, segment.a.x, segment.b.x);
+    markCrossingHorizontal(xs, ys, nx, ny, southClear, segment.a.y, segment.a.x, segment.b.x);
+  } else if (segment.a.x === segment.b.x) {
+    markVerticalHits(xs, ys, nx, ny, southClear, segment.a.x, segment.a.y, segment.b.y);
+    markCrossingVertical(xs, ys, nx, ny, eastClear, segment.a.x, segment.a.y, segment.b.y);
+  }
+}
+
+function ensureOccupancyIndex(occupancy: Occupancy) {
+  if (occupancy.indexGeneration === occupancy.generation) return;
+  occupancy.eastClear.set(occupancy.staticEast);
+  occupancy.southClear.set(occupancy.staticSouth);
+  for (const segment of occupancy.blocked) markBlockedSegment(occupancy, segment);
+  occupancy.indexGeneration = occupancy.generation;
+}
+
+function snapshotOccupancy(occupancy: Occupancy) {
+  ensureOccupancyIndex(occupancy);
+  occupancy.snapEast = occupancy.eastClear.slice();
+  occupancy.snapSouth = occupancy.southClear.slice();
+}
+
+function restoreOccupancySnapshot(occupancy: Occupancy) {
+  if (!occupancy.snapEast || !occupancy.snapSouth) {
+    occupancy.generation++;
+    return;
+  }
+  occupancy.eastClear.set(occupancy.snapEast);
+  occupancy.southClear.set(occupancy.snapSouth);
+  occupancy.generation++;
+  occupancy.indexGeneration = occupancy.generation;
+}
+
+function occupyIndex(occupancy: Occupancy | undefined, from: number) {
+  if (!occupancy) return;
+  if (occupancy.indexGeneration === occupancy.generation) {
+    for (let i = from; i < occupancy.blocked.length; i++) markBlockedSegment(occupancy, occupancy.blocked[i]);
+    occupancy.generation++;
+    occupancy.indexGeneration = occupancy.generation;
+    return;
+  }
+  occupancy.generation++;
+}
+
+function ensureSearchPool(states: number) {
+  if (searchPool.best.length < states) {
+    searchPool.best = new Float64Array(states);
+    searchPool.seen = new Int32Array(states);
+    searchPool.prev = new Int32Array(states);
+  }
+  const heapCap = Math.max(64, states);
+  if (searchPool.heapCost.length < heapCap) {
+    searchPool.heapCost = new Float64Array(heapCap);
+    searchPool.heapXi = new Int32Array(heapCap);
+    searchPool.heapYi = new Int32Array(heapCap);
+    searchPool.heapDir = new Int32Array(heapCap);
+  }
+  if (searchPool.stamp >= 0x7ffffffe) {
+    searchPool.seen.fill(0);
+    searchPool.stamp = 1;
+  } else {
+    searchPool.stamp++;
+  }
+  searchPool.heapSize = 0;
+}
+
+function cellsConnected(
+  occupancy: Occupancy,
+  startXi: number,
+  startYi: number,
+  endXi: number,
+  endYi: number,
+) {
+  const { nx, ny, eastClear, southClear } = occupancy;
+  if (startXi === endXi && startYi === endYi) return true;
+  const cells = nx * ny;
+  if (searchPool.cellSeen.length < cells) {
+    searchPool.cellSeen = new Int32Array(cells);
+    searchPool.cellQueue = new Int32Array(cells);
+  }
+  if (searchPool.cellStamp >= 0x7ffffffe) {
+    searchPool.cellSeen.fill(0);
+    searchPool.cellStamp = 1;
+  } else {
+    searchPool.cellStamp++;
+  }
+  const seen = searchPool.cellSeen;
+  const queue = searchPool.cellQueue;
+  const stamp = searchPool.cellStamp;
+  const start = startYi * nx + startXi;
+  const goal = endYi * nx + endXi;
+  let head = 0;
+  let tail = 0;
+  queue[tail++] = start;
+  seen[start] = stamp;
+  const eastStride = nx - 1;
+  while (head < tail) {
+    const cell = queue[head++];
+    if (cell === goal) return true;
+    const xi = cell % nx;
+    const yi = (cell / nx) | 0;
+    if (xi + 1 < nx && eastClear[yi * eastStride + xi]) {
+      const next = cell + 1;
+      if (seen[next] !== stamp) {
+        seen[next] = stamp;
+        queue[tail++] = next;
+      }
+    }
+    if (xi > 0 && eastClear[yi * eastStride + xi - 1]) {
+      const next = cell - 1;
+      if (seen[next] !== stamp) {
+        seen[next] = stamp;
+        queue[tail++] = next;
+      }
+    }
+    if (yi + 1 < ny && southClear[yi * nx + xi]) {
+      const next = cell + nx;
+      if (seen[next] !== stamp) {
+        seen[next] = stamp;
+        queue[tail++] = next;
+      }
+    }
+    if (yi > 0 && southClear[(yi - 1) * nx + xi]) {
+      const next = cell - nx;
+      if (seen[next] !== stamp) {
+        seen[next] = stamp;
+        queue[tail++] = next;
+      }
+    }
+  }
+  return false;
+}
+
+function growSearchHeap() {
+  const next = searchPool.heapCost.length * 2;
+  const cost = new Float64Array(next);
+  const xi = new Int32Array(next);
+  const yi = new Int32Array(next);
+  const dir = new Int32Array(next);
+  cost.set(searchPool.heapCost);
+  xi.set(searchPool.heapXi);
+  yi.set(searchPool.heapYi);
+  dir.set(searchPool.heapDir);
+  searchPool.heapCost = cost;
+  searchPool.heapXi = xi;
+  searchPool.heapYi = yi;
+  searchPool.heapDir = dir;
+}
+
+function heapBefore(
+  costA: number, xiA: number, yiA: number, dirA: number,
+  costB: number, xiB: number, yiB: number, dirB: number,
+) {
+  return costA < costB || costA === costB && (xiA < xiB || xiA === xiB && (yiA < yiB || yiA === yiB && dirA < dirB));
+}
+
+function searchOccupancy(
+  occupancy: Occupancy,
+  startXi: number,
+  startYi: number,
+  endXi: number,
+  endYi: number,
+): Point[] | undefined {
+  const { xs, ys, nx, ny, eastClear, southClear } = occupancy;
+  const stateCount = nx * ny * 5;
+  ensureSearchPool(stateCount);
+  const best = searchPool.best;
+  const seen = searchPool.seen;
+  const prev = searchPool.prev;
+  const stamp = searchPool.stamp;
+  let heapCost = searchPool.heapCost;
+  let heapXi = searchPool.heapXi;
+  let heapYi = searchPool.heapYi;
+  let heapDir = searchPool.heapDir;
+  let heapSize = 0;
+  const eastStride = nx - 1;
+
+  const startState = (startYi * nx + startXi) * 5;
+  seen[startState] = stamp;
+  best[startState] = 0;
+  prev[startState] = -1;
+  heapCost[0] = 0;
+  heapXi[0] = startXi;
+  heapYi[0] = startYi;
+  heapDir[0] = 0;
+  heapSize = 1;
+
+  while (heapSize) {
+    const currentCost = heapCost[0];
+    const currentXi = heapXi[0];
+    const currentYi = heapYi[0];
+    const currentDir = heapDir[0];
+    const last = --heapSize;
+    if (last > 0) {
+      const cost = heapCost[last];
+      const xi = heapXi[last];
+      const yi = heapYi[last];
+      const dir = heapDir[last];
+      let i = 0;
+      for (;;) {
+        const left = i * 2 + 1;
+        if (left >= last) break;
+        const right = left + 1;
+        let child = left;
+        if (right < last && heapBefore(
+          heapCost[right], heapXi[right], heapYi[right], heapDir[right],
+          heapCost[left], heapXi[left], heapYi[left], heapDir[left],
+        )) child = right;
+        if (!heapBefore(heapCost[child], heapXi[child], heapYi[child], heapDir[child], cost, xi, yi, dir)) break;
+        heapCost[i] = heapCost[child];
+        heapXi[i] = heapXi[child];
+        heapYi[i] = heapYi[child];
+        heapDir[i] = heapDir[child];
+        i = child;
+      }
+      heapCost[i] = cost;
+      heapXi[i] = xi;
+      heapYi[i] = yi;
+      heapDir[i] = dir;
+    }
+    const currentState = (currentYi * nx + currentXi) * 5 + currentDir;
+    if (seen[currentState] !== stamp || currentCost !== best[currentState]) continue;
+    if (currentXi === endXi && currentYi === endYi) {
+      searchPool.heapSize = heapSize;
       const points: Point[] = [];
-      let cursor: string | undefined = currentKey;
-      while (cursor) {
-        const state: State = states.get(cursor)!;
-        points.push({ x: state.x, y: state.y });
-        cursor = state.prev;
+      let cursor = currentState;
+      while (cursor >= 0) {
+        const cell = (cursor / 5) | 0;
+        points.push({ x: xs[cell % nx], y: ys[(cell / nx) | 0] });
+        cursor = prev[cursor];
       }
       return compress(points.reverse());
     }
-    const xi = xIndex.get(current.x)!;
-    const yi = yIndex.get(current.y)!;
-    for (const [dx, dy] of deltas) {
-      const nx = xs[xi + dx];
-      const ny = ys[yi + dy];
-      if (nx === undefined || ny === undefined) continue;
-      const next = { x: nx, y: ny };
-      if (!walkable(next)) continue;
-      if (!segmentClear(current, next, nodes, blocked, self)) continue;
-      const dir = dx ? (dx > 0 ? 1 : 2) : (dy > 0 ? 3 : 4);
-      const step = Math.abs(nx - current.x) + Math.abs(ny - current.y);
-      const cost = current.cost + step + (current.dir && current.dir !== dir ? 24 : 0);
-      const nextKey = key(next) + ":" + dir;
-      if (cost >= (best.get(nextKey) ?? Infinity)) continue;
-      best.set(nextKey, cost);
-      states.set(nextKey, { x: nx, y: ny, dir, cost, prev: currentKey });
-      queue.push(states.get(nextKey)!);
+    const currentX = xs[currentXi];
+    const currentY = ys[currentYi];
+    // Neighbor order stays east, west, south, north.
+    for (let neighbor = 0; neighbor < 4; neighbor++) {
+      const nextXi = neighbor === 0 ? currentXi + 1 : neighbor === 1 ? currentXi - 1 : currentXi;
+      const nextYi = neighbor === 2 ? currentYi + 1 : neighbor === 3 ? currentYi - 1 : currentYi;
+      const dir = neighbor + 1;
+      if (nextXi < 0 || nextYi < 0 || nextXi >= nx || nextYi >= ny) continue;
+      let clear = 0;
+      if (neighbor === 0) clear = eastClear[currentYi * eastStride + currentXi];
+      else if (neighbor === 1) clear = eastStride > 0 ? eastClear[currentYi * eastStride + nextXi] : 0;
+      else if (neighbor === 2) clear = southClear[currentYi * nx + currentXi];
+      else clear = ny > 1 ? southClear[nextYi * nx + currentXi] : 0;
+      if (!clear) continue;
+      const step = Math.abs(xs[nextXi] - currentX) + Math.abs(ys[nextYi] - currentY);
+      const cost = currentCost + step + (currentDir && currentDir !== dir ? 24 : 0);
+      const nextState = (nextYi * nx + nextXi) * 5 + dir;
+      if (seen[nextState] === stamp && cost >= best[nextState]) continue;
+      seen[nextState] = stamp;
+      best[nextState] = cost;
+      prev[nextState] = currentState;
+      if (heapSize === heapCost.length) {
+        searchPool.heapSize = heapSize;
+        growSearchHeap();
+        heapCost = searchPool.heapCost;
+        heapXi = searchPool.heapXi;
+        heapYi = searchPool.heapYi;
+        heapDir = searchPool.heapDir;
+      }
+      let i = heapSize++;
+      while (i > 0) {
+        const parent = (i - 1) >> 1;
+        if (!heapBefore(cost, nextXi, nextYi, dir, heapCost[parent], heapXi[parent], heapYi[parent], heapDir[parent])) break;
+        heapCost[i] = heapCost[parent];
+        heapXi[i] = heapXi[parent];
+        heapYi[i] = heapYi[parent];
+        heapDir[i] = heapDir[parent];
+        i = parent;
+      }
+      heapCost[i] = cost;
+      heapXi[i] = nextXi;
+      heapYi[i] = nextYi;
+      heapDir[i] = dir;
     }
   }
+  searchPool.heapSize = 0;
   return undefined;
+}
+
+function routeGrid(
+  start: Point,
+  end: Point,
+  occupancy: Occupancy,
+): Point[] | undefined {
+  const { nx, xIndex, yIndex, walkable } = occupancy;
+  const startXi = xIndex.get(start.x);
+  const startYi = yIndex.get(start.y);
+  const endXi = xIndex.get(end.x);
+  const endYi = yIndex.get(end.y);
+  if (startXi === undefined || startYi === undefined || endXi === undefined || endYi === undefined) {
+    return undefined;
+  }
+  ensureOccupancyIndex(occupancy);
+  if (!walkable[startYi * nx + startXi] || !walkable[endYi * nx + endXi]) return undefined;
+  if (!cellsConnected(occupancy, startXi, startYi, endXi, endYi)) return undefined;
+  return searchOccupancy(occupancy, startXi, startYi, endXi, endYi);
+}
+
+export function dagLayoutMemoKey(topology: {
+  nodes: ReadonlyArray<{ id: string; label: string }>;
+  edges: ReadonlyArray<{ id: string; from: string; to: string; isBackEdge?: boolean; route?: string }>;
+}): string {
+  const nodes = topology.nodes
+    .map(node => node.id + "\0" + node.label)
+    .sort()
+    .join("\n");
+  const edges = topology.edges
+    .map(edge => [edge.id, edge.from, edge.to, edge.isBackEdge ? "1" : "0", edge.route ?? ""].join("\0"))
+    .sort()
+    .join("\n");
+  return nodes + "\n\n" + edges;
 }
 
 /**
@@ -646,8 +1124,11 @@ export function computeDAGLayout(
 
   const layoutEdges: DagLayoutEdge[] = [];
   const blocked: Segment[] = [];
+  let occupancy: Occupancy | undefined;
   function occupy(id: string, points: Point[]) {
+    const from = blocked.length;
     for (let i = 0; i < points.length - 1; i++) blocked.push({ a: points[i], b: points[i + 1], id });
+    occupyIndex(occupancy, from);
   }
 
   function routeForward(edge: DagLayoutInputEdge) {
@@ -816,6 +1297,8 @@ export function computeDAGLayout(
   for (const y of sidePorts.values()) ys.add(y);
   const gridX = [...xs].filter(x => x >= CLEAR && x <= layoutWidth - CLEAR).sort((a, b) => a - b);
   const gridY = [...ys].filter(v => v >= CLEAR && v <= layoutHeight - CLEAR).sort((a, b) => a - b);
+  occupancy = createOccupancy(gridX, gridY, layoutNodes, blocked);
+  const routingOccupancy = occupancy;
 
   function finishReturn(points: Point[], edge: DagLayoutInputEdge) {
     const compact = compress(points);
@@ -857,7 +1340,7 @@ export function computeDAGLayout(
       const routed = (from.x === to.x || from.y === to.y)
         && segmentClear(from, to, layoutNodes, blocked, edge.id)
         ? [from, to]
-        : routeGrid(from, to, gridX, gridY, layoutNodes, blocked, edge.id);
+        : routeGrid(from, to, routingOccupancy);
       if (!routed) return undefined;
       for (const point of routed) pushPoint(points, point);
     }
@@ -868,6 +1351,7 @@ export function computeDAGLayout(
   }
 
   const afterForwards = blocked.slice();
+  if (occupancy) snapshotOccupancy(occupancy);
 
   function fallbackReturn(edge: DagLayoutInputEdge, side: number) {
     const direction = side ? 1 : -1;
@@ -879,7 +1363,7 @@ export function computeDAGLayout(
     const end = { x: faceX(edge.to, side), y: endY };
     const startOut = { x: start.x + direction * APPROACH, y: start.y };
     const endOut = { x: end.x + direction * APPROACH, y: end.y };
-    const mid = routeGrid(startOut, endOut, gridX, gridY, layoutNodes, blocked, edge.id);
+    const mid = routeGrid(startOut, endOut, routingOccupancy);
     return mid ? finishReturn([start, ...mid, end], edge) : undefined;
   }
 
@@ -888,6 +1372,7 @@ export function computeDAGLayout(
     for (let attempt = 0; attempt <= returns.length; attempt++) {
       blocked.length = 0;
       blocked.push(...afterForwards);
+      if (occupancy) restoreOccupancySnapshot(occupancy);
       sidePorts = assignSidePorts(attemptSides);
       const usedFlip = [0, 0];
       const routedReturns: Array<{ edge: DagLayoutInputEdge; points: Point[]; side: number }> = [];

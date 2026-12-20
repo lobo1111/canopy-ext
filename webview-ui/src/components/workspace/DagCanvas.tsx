@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { GraphTopology } from "@shared/protocol";
-import { computeDAGLayout, pointsToPath } from "./dagLayout";
+import { computeDAGLayout, dagLayoutMemoKey, pointsToPath } from "./dagLayout";
 import {
   MAX_SCALE,
   MIN_SCALE,
@@ -65,7 +65,8 @@ export function DagCanvas({
   selectedNodeId?: string;
   select: (id: string) => void;
 }) {
-  const layout = useMemo(() => computeDAGLayout(topology.nodes, topology.edges), [topology]);
+  const layoutKey = dagLayoutMemoKey(topology);
+  const layout = useMemo(() => computeDAGLayout(topology.nodes, topology.edges), [layoutKey]);
   const viewport = useRef<HTMLDivElement>(null);
   const liveIds = currentNodeIds ?? (currentNodeId ? [currentNodeId] : []);
   const live = new Set(liveIds);
