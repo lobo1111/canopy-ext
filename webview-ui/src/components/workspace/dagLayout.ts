@@ -48,6 +48,7 @@ const CHANNEL_PITCH = 8;
 const LANE_PITCH = 32;
 const INTERIOR_GAP = 32;
 const CLEAR = 8;
+const SIDE_INSET = 4;
 
 type Point = { x: number; y: number };
 type Segment = { a: Point; b: Point; id: string };
@@ -217,6 +218,10 @@ function clampPort(nodeX: number, x: number) {
   return Math.min(nodeX + NODE_WIDTH - inset, Math.max(nodeX + inset, x));
 }
 
+function clampSidePort(node: DagLayoutNode, y: number) {
+  return Math.min(node.y + node.height - SIDE_INSET, Math.max(node.y + SIDE_INSET, y));
+}
+
 function turn(p: Point, q: Point, r: Point) {
   return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
 }
@@ -320,7 +325,8 @@ function routeGrid(
  * Deterministic layered DAG layout (Sugiyama-lite):
  * - topological layers ignoring back-edges, drawn top to bottom
  * - left-to-right rows within a layer
- * - ordered ports and exterior left/right return lanes
+ * - centered face ports and exterior left/right return lanes
+ * - skip-rank forwards drop through one vertical corridor
  */
 export function computeDAGLayout(
   nodes: DagLayoutInputNode[],
@@ -469,6 +475,66 @@ export function computeDAGLayout(
   const starts = ports(leaving, "to");
   const ends = ports(incoming, "from");
 
+  function skippedRankHit(x: number, fromLayer: number, toLayer: number) {
+    for (let l = fromLayer + 1; l < toLayer; l++) {
+      for (const id of rows[l] ?? []) {
+        if (!metadata.has(id)) continue;
+        const node = positioned.get(id)!;
+        if (x > node.x + 0.01 && x < node.x + node.width - 0.01) return true;
+      }
+    }
+    return false;
+  }
+
+  function pickSkipCorridor(
+    edge: DagLayoutInputEdge,
+    sx: number,
+    tx: number,
+    blockedSegs: Segment[],
+    nodes: DagLayoutNode[],
+  ) {
+    const source = positioned.get(edge.from)!;
+    const target = positioned.get(edge.to)!;
+    const candidates = new Set<number>([sx, tx]);
+    for (const node of positioned.values()) {
+      if (!metadata.has(node.id)) continue;
+      candidates.add(node.x - CLEAR);
+      candidates.add(node.x + NODE_WIDTH + CLEAR);
+      candidates.add(node.x - INTERIOR_GAP);
+      candidates.add(node.x + NODE_WIDTH + INTERIOR_GAP);
+    }
+    for (const segment of blockedSegs) {
+      candidates.add(segment.a.x - CHANNEL_PITCH);
+      candidates.add(segment.a.x + CHANNEL_PITCH);
+      candidates.add(segment.b.x - CHANNEL_PITCH);
+      candidates.add(segment.b.x + CHANNEL_PITCH);
+    }
+    const clear = (x: number) => {
+      if (skippedRankHit(x, source.layer, target.layer)) return false;
+      if (!nodes.length || source.y === 0) return true;
+      return segmentClear(
+        { x, y: source.y + height },
+        { x, y: target.y },
+        nodes,
+        blockedSegs,
+        edge.id,
+      );
+    };
+    if (clear(sx)) return sx;
+    const open = [...candidates].filter(clear)
+      .sort((a, b) => Math.abs(a - sx) - Math.abs(b - sx) || a - b);
+    return open[0] ?? sx;
+  }
+
+  const skipCorridor = new Map<string, number>();
+  for (const edge of allEdges) {
+    const path = paths.get(edge.id);
+    if (!path || path.length <= 2) continue;
+    const sx = starts.get(edge.id) ?? positioned.get(edge.from)!.x + NODE_WIDTH / 2;
+    const tx = ends.get(edge.id) ?? positioned.get(edge.to)!.x + NODE_WIDTH / 2;
+    skipCorridor.set(edge.id, pickSkipCorridor(edge, sx, tx, [], []));
+  }
+
   const gutterCount = Math.max(0, rows.length - 1);
   const jobs: ChannelJob[][] = Array.from({ length: gutterCount }, () => []);
   for (const edge of allEdges) {
@@ -480,18 +546,22 @@ export function computeDAGLayout(
       if (!aligned(sx, tx)) jobs[layer.get(edge.from)!].push({ key: edge.id, x1: sx, x2: tx, leave: [sx], arrive: [tx] });
       continue;
     }
-    let x = sx;
-    for (let i = 1; i < path.length - 1; i++) {
-      const nextX = positioned.get(path[i])!.x + NODE_WIDTH / 2;
-      const gutter = layer.get(path[i - 1])!;
-      if (!aligned(x, nextX)) jobs[gutter].push({
-        key: edge.id + ":" + gutter, x1: x, x2: nextX, leave: [x], arrive: [nextX],
-      });
-      x = nextX;
-    }
+    const corridor = skipCorridor.get(edge.id) ?? sx;
+    const firstGutter = layer.get(edge.from)!;
     const lastGutter = layer.get(edge.to)! - 1;
-    if (!aligned(x, tx)) jobs[lastGutter].push({
-      key: edge.id + ":" + lastGutter, x1: x, x2: tx, leave: [x], arrive: [tx],
+    jobs[firstGutter].push({
+      key: edge.id + ":" + firstGutter,
+      x1: Math.min(sx, corridor),
+      x2: Math.max(sx, corridor),
+      leave: [sx],
+      arrive: [corridor],
+    });
+    jobs[lastGutter].push({
+      key: edge.id + ":" + lastGutter,
+      x1: Math.min(corridor, tx),
+      x2: Math.max(corridor, tx),
+      leave: [corridor],
+      arrive: [tx],
     });
   }
   const packed = jobs.map(slot => assignChannels(slot));
@@ -512,6 +582,68 @@ export function computeDAGLayout(
     return top + APPROACH + (packed[gutter].assigned.get(key) ?? 0) * CHANNEL_PITCH;
   }
 
+  function buildSkipPoints(edge: DagLayoutInputEdge, corridor: number) {
+    const source = positioned.get(edge.from)!;
+    const target = positioned.get(edge.to)!;
+    const sx = starts.get(edge.id)!;
+    const tx = ends.get(edge.id)!;
+    const points: Point[] = [];
+    pushPoint(points, { x: sx, y: source.y + height });
+    if (!aligned(sx, corridor)) {
+      const cy = channelY(source.layer, edge.id + ":" + source.layer);
+      pushPoint(points, { x: sx, y: cy });
+      pushPoint(points, { x: corridor, y: cy });
+    }
+    if (!aligned(corridor, tx)) {
+      const cy = channelY(target.layer - 1, edge.id + ":" + (target.layer - 1));
+      pushPoint(points, { x: corridor, y: cy });
+      pushPoint(points, { x: tx, y: cy });
+      pushPoint(points, { x: tx, y: target.y });
+    } else {
+      pushPoint(points, { x: tx, y: target.y });
+    }
+    return compress(points);
+  }
+
+  function skipPolylineClear(edge: DagLayoutInputEdge, points: Point[]) {
+    if (points.length < 2) return false;
+    for (let i = 0; i < points.length - 1; i++) {
+      if (!segmentClear(points[i], points[i + 1], layoutNodes, blocked, edge.id)) return false;
+    }
+    const first = Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y);
+    const lastA = points[points.length - 2];
+    const lastB = points[points.length - 1];
+    const last = Math.hypot(lastB.x - lastA.x, lastB.y - lastA.y);
+    return first >= APPROACH && last >= APPROACH;
+  }
+
+  function pickClearSkipCorridor(edge: DagLayoutInputEdge, sx: number, tx: number) {
+    const source = positioned.get(edge.from)!;
+    const target = positioned.get(edge.to)!;
+    const candidates = new Set<number>([sx, tx, skipCorridor.get(edge.id) ?? sx]);
+    for (const node of layoutNodes) {
+      candidates.add(node.x - CLEAR);
+      candidates.add(node.x + NODE_WIDTH + CLEAR);
+      candidates.add(node.x - INTERIOR_GAP);
+      candidates.add(node.x + NODE_WIDTH + INTERIOR_GAP);
+    }
+    for (const segment of blocked) {
+      candidates.add(segment.a.x - CHANNEL_PITCH);
+      candidates.add(segment.a.x + CHANNEL_PITCH);
+      candidates.add(segment.b.x - CHANNEL_PITCH);
+      candidates.add(segment.b.x + CHANNEL_PITCH);
+    }
+    const ordered = [...candidates].sort((a, b) =>
+      Number(b === sx) - Number(a === sx)
+      || Math.abs(a - sx) - Math.abs(b - sx)
+      || a - b);
+    for (const x of ordered) {
+      if (skippedRankHit(x, source.layer, target.layer)) continue;
+      if (skipPolylineClear(edge, buildSkipPoints(edge, x))) return x;
+    }
+    return sx;
+  }
+
   const layoutEdges: DagLayoutEdge[] = [];
   const blocked: Segment[] = [];
   function occupy(id: string, points: Point[]) {
@@ -530,42 +662,20 @@ export function computeDAGLayout(
       pushPoint(points, { x: tx, y: target.y });
       return points;
     }
-    let x = sx;
-    const hops: Array<{ gutter: number; nextX: number; key: string; endY: number }> = [];
     if (path.length === 2) {
-      hops.push({ gutter: source.layer, nextX: tx, key: edge.id, endY: target.y });
-    } else {
-      for (let i = 1; i < path.length - 1; i++) {
-        const dummy = positioned.get(path[i])!;
-        hops.push({
-          gutter: layer.get(path[i - 1])!,
-          nextX: dummy.x + NODE_WIDTH / 2,
-          key: edge.id + ":" + layer.get(path[i - 1])!,
-          endY: dummy.y + height,
-        });
-      }
-      hops.push({
-        gutter: target.layer - 1,
-        nextX: tx,
-        key: edge.id + ":" + (target.layer - 1),
-        endY: target.y,
-      });
-    }
-    for (const hop of hops) {
-      const cy = aligned(x, hop.nextX) ? undefined : channelY(hop.gutter, hop.key);
+      const cy = aligned(sx, tx) ? undefined : channelY(source.layer, edge.id);
       if (cy === undefined) {
-        pushPoint(points, { x: hop.nextX, y: hop.endY });
+        pushPoint(points, { x: tx, y: target.y });
       } else {
-        pushPoint(points, { x, y: cy });
-        pushPoint(points, { x: hop.nextX, y: cy });
-        pushPoint(points, { x: hop.nextX, y: hop.endY });
+        pushPoint(points, { x: sx, y: cy });
+        pushPoint(points, { x: tx, y: cy });
+        pushPoint(points, { x: tx, y: target.y });
       }
-      x = hop.nextX;
+      return compress(points);
     }
-    if (points[points.length - 1].x !== tx || points[points.length - 1].y !== target.y) {
-      pushPoint(points, { x: tx, y: target.y });
-    }
-    return compress(points);
+    const corridor = pickClearSkipCorridor(edge, sx, tx);
+    skipCorridor.set(edge.id, corridor);
+    return buildSkipPoints(edge, corridor);
   }
 
   for (const edge of allEdges) {
@@ -649,36 +759,86 @@ export function computeDAGLayout(
     ys.add(segment.b.y - CHANNEL_PITCH);
     ys.add(segment.b.y + CHANNEL_PITCH);
   }
+  const returnById = new Map(returns.map(edge => [edge.id, edge]));
+  const chosenSides = new Map(sides);
+  function assignSidePorts(sideOf: Map<string, number>) {
+    const groups = new Map<string, Array<{ edgeId: string; end: "from" | "to"; nodeId: string }>>();
+    for (const edge of returns) {
+      const side = sideOf.get(edge.id) ?? 0;
+      for (const end of ["from", "to"] as const) {
+        const nodeId = edge[end];
+        const key = nodeId + "\0" + side;
+        const list = groups.get(key) ?? [];
+        list.push({ edgeId: edge.id, end, nodeId });
+        groups.set(key, list);
+      }
+    }
+    const result = new Map<string, number>();
+    for (const group of groups.values()) {
+      const node = positioned.get(group[0].nodeId)!;
+      group.sort((a, b) => {
+        const edgeA = returnById.get(a.edgeId)!;
+        const edgeB = returnById.get(b.edgeId)!;
+        const oppA = positioned.get(a.end === "from" ? edgeA.to : edgeA.from)!;
+        const oppB = positioned.get(b.end === "from" ? edgeB.to : edgeB.from)!;
+        return oppA.y - oppB.y || a.edgeId.localeCompare(b.edgeId);
+      });
+      const n = group.length;
+      const center = node.y + node.height / 2;
+      group.forEach((item, i) => {
+        const y = n === 1 ? center : center + PORT_PITCH * (i - (n - 1) / 2);
+        result.set(item.edgeId + "\0" + item.end, clampSidePort(node, y));
+      });
+    }
+    return result;
+  }
+
+  let sidePorts = assignSidePorts(chosenSides);
+  for (const node of layoutNodes) {
+    const center = node.y + node.height / 2;
+    ys.add(clampSidePort(node, center));
+    ys.add(clampSidePort(node, node.y + SIDE_INSET));
+    ys.add(clampSidePort(node, node.y + node.height - SIDE_INSET));
+    for (let n = 2; n <= Math.max(2, returns.length); n++) {
+      for (let i = 0; i < n; i++) {
+        ys.add(clampSidePort(node, center + PORT_PITCH * (i - (n - 1) / 2)));
+      }
+    }
+  }
   for (const edge of orderedReturns) {
     for (const side of [0, 1]) {
-      const sideCount = Math.max(1, returns.length);
-      for (let track = 0; track < sideCount; track++) {
-        ys.add(portY(edge.from, true, track, sideCount));
-        ys.add(portY(edge.to, false, track, sideCount));
-        ys.add(portY(edge.from, true, track, Math.max(1, returns.filter(item => sides.get(item.id) === side).length)));
-        ys.add(portY(edge.to, false, track, Math.max(1, returns.filter(item => sides.get(item.id) === side).length)));
-      }
       xs.add(gapX(edge.from, side));
       xs.add(gapX(edge.to, side));
       xs.add(faceX(edge.from, side) + (side ? APPROACH : -APPROACH));
       xs.add(faceX(edge.to, side) + (side ? APPROACH : -APPROACH));
     }
   }
+  for (const y of sidePorts.values()) ys.add(y);
   const gridX = [...xs].filter(x => x >= CLEAR && x <= layoutWidth - CLEAR).sort((a, b) => a - b);
   const gridY = [...ys].filter(v => v >= CLEAR && v <= layoutHeight - CLEAR).sort((a, b) => a - b);
 
-  function portY(id: string, source: boolean, track: number, sideCount: number) {
-    const node = positioned.get(id)!;
-    const sign = source ? 1 : -1;
-    return node.y + height / 2 + sign * (track + 1) * 50 * height / NODE_WIDTH / Math.max(1, sideCount);
+  function finishReturn(points: Point[], edge: DagLayoutInputEdge) {
+    const compact = compress(points);
+    if (compact.length < 2) return undefined;
+    for (let i = 0; i < compact.length - 1; i++) {
+      if (!segmentClear(compact[i], compact[i + 1], layoutNodes, blocked, edge.id)) return undefined;
+    }
+    const first = Math.hypot(compact[1].x - compact[0].x, compact[1].y - compact[0].y);
+    const lastA = compact[compact.length - 2];
+    const lastB = compact[compact.length - 1];
+    const last = Math.hypot(lastB.x - lastA.x, lastB.y - lastA.y);
+    if (first < APPROACH || last < APPROACH) return undefined;
+    if (compact[0].y !== compact[1].y || compact[compact.length - 2].y !== compact[compact.length - 1].y) {
+      return undefined;
+    }
+    return compact;
   }
 
   function routeReturn(edge: DagLayoutInputEdge, side: number, track: number) {
     const direction = side ? 1 : -1;
     const rail = laneX(side, track);
-    const sideCount = Math.max(1, returns.filter(item => sides.get(item.id) === side).length);
-    const start = { x: faceX(edge.from, side), y: portY(edge.from, true, track, sideCount) };
-    const end = { x: faceX(edge.to, side), y: portY(edge.to, false, track, sideCount) };
+    const start = { x: faceX(edge.from, side), y: sidePorts.get(edge.id + "\0" + "from")! };
+    const end = { x: faceX(edge.to, side), y: sidePorts.get(edge.id + "\0" + "to")! };
     const startOut = { x: start.x + direction * APPROACH, y: start.y };
     const endOut = { x: end.x + direction * APPROACH, y: end.y };
     const startJoin = exterior(edge.from, side) ? startOut : { x: gapX(edge.from, side), y: start.y };
@@ -704,47 +864,77 @@ export function computeDAGLayout(
     pushPoint(points, endJoin);
     if (endJoin.x !== endOut.x) pushPoint(points, endOut);
     pushPoint(points, end);
-    const compact = compress(points);
-    if (compact.length < 2) return undefined;
-    for (let i = 0; i < compact.length - 1; i++) {
-      if (!segmentClear(compact[i], compact[i + 1], layoutNodes, blocked, edge.id)) return undefined;
-    }
-    const first = Math.hypot(compact[1].x - compact[0].x, compact[1].y - compact[0].y);
-    const lastA = compact[compact.length - 2];
-    const lastB = compact[compact.length - 1];
-    const last = Math.hypot(lastB.x - lastA.x, lastB.y - lastA.y);
-    if (first < APPROACH || last < APPROACH) return undefined;
-    return compact;
+    return finishReturn(points, edge);
   }
 
-  const usedFlip = [0, 0];
-  for (const edge of orderedReturns) {
-    const preferred = sides.get(edge.id)!;
-    let routed: Point[] | undefined;
-    for (const side of [preferred, 1 - preferred]) {
-      const track = usedFlip[side];
-      routed = routeReturn(edge, side, track);
-      if (routed) {
+  const afterForwards = blocked.slice();
+
+  function fallbackReturn(edge: DagLayoutInputEdge, side: number) {
+    const direction = side ? 1 : -1;
+    const startY = sidePorts.get(edge.id + "\0" + "from")
+      ?? positioned.get(edge.from)!.y + positioned.get(edge.from)!.height / 2;
+    const endY = sidePorts.get(edge.id + "\0" + "to")
+      ?? positioned.get(edge.to)!.y + positioned.get(edge.to)!.height / 2;
+    const start = { x: faceX(edge.from, side), y: startY };
+    const end = { x: faceX(edge.to, side), y: endY };
+    const startOut = { x: start.x + direction * APPROACH, y: start.y };
+    const endOut = { x: end.x + direction * APPROACH, y: end.y };
+    const mid = routeGrid(startOut, endOut, gridX, gridY, layoutNodes, blocked, edge.id);
+    return mid ? finishReturn([start, ...mid, end], edge) : undefined;
+  }
+
+  function routeReturns(lockSides: boolean) {
+    const attemptSides = new Map(lockSides ? chosenSides : sides);
+    for (let attempt = 0; attempt <= returns.length; attempt++) {
+      blocked.length = 0;
+      blocked.push(...afterForwards);
+      sidePorts = assignSidePorts(attemptSides);
+      const usedFlip = [0, 0];
+      const routedReturns: Array<{ edge: DagLayoutInputEdge; points: Point[]; side: number }> = [];
+      let flipped: string | undefined;
+      for (const edge of orderedReturns) {
+        const side = attemptSides.get(edge.id) ?? 0;
+        const track = usedFlip[side];
+        const routed = routeReturn(edge, side, track) ?? fallbackReturn(edge, side);
+        if (!routed && !lockSides) {
+          flipped = edge.id;
+          break;
+        }
+        const compact = routed ?? [
+          { x: faceX(edge.from, side), y: sidePorts.get(edge.id + "\0" + "from") ?? positioned.get(edge.from)!.y + height / 2 },
+          { x: faceX(edge.from, side) + (side ? APPROACH : -APPROACH), y: sidePorts.get(edge.id + "\0" + "from") ?? positioned.get(edge.from)!.y + height / 2 },
+        ];
+        occupy(edge.id, compact);
         usedFlip[side]++;
-        break;
+        routedReturns.push({ edge, points: compact, side });
       }
+      if (!flipped) {
+        for (const [id, side] of attemptSides) chosenSides.set(id, side);
+        return routedReturns;
+      }
+      attemptSides.set(flipped, 1 - (attemptSides.get(flipped) ?? 0));
     }
-    if (!routed) {
-      const side = preferred;
-      const direction = side ? 1 : -1;
-      const start = { x: faceX(edge.from, side), y: positioned.get(edge.from)!.y + height / 2 };
-      const end = { x: faceX(edge.to, side), y: positioned.get(edge.to)!.y + height / 2 };
-      const startOut = { x: start.x + direction * APPROACH, y: start.y };
-      const endOut = { x: end.x + direction * APPROACH, y: end.y };
-      const mid = routeGrid(startOut, endOut, gridX, gridY, layoutNodes, blocked, edge.id);
-      if (mid) routed = compress([start, ...mid, end]);
-    }
-    const compact = routed ?? [
-      { x: faceX(edge.from, preferred), y: positioned.get(edge.from)!.y + height / 2 },
-      { x: faceX(edge.from, preferred) + (preferred ? APPROACH : -APPROACH), y: positioned.get(edge.from)!.y + height / 2 },
-    ];
-    occupy(edge.id, compact);
-    layoutEdges.push({ ...edge, isBackEdge: true, points: compact });
+    sidePorts = assignSidePorts(attemptSides);
+    return orderedReturns.map(edge => {
+      const side = attemptSides.get(edge.id) ?? 0;
+      const yFrom = sidePorts.get(edge.id + "\0" + "from") ?? positioned.get(edge.from)!.y + height / 2;
+      return {
+        edge,
+        side,
+        points: [
+          { x: faceX(edge.from, side), y: yFrom },
+          { x: faceX(edge.from, side) + (side ? APPROACH : -APPROACH), y: yFrom },
+        ],
+      };
+    });
+  }
+
+  routeReturns(false);
+  for (const [id, side] of chosenSides) sides.set(id, side);
+  sidePorts = assignSidePorts(chosenSides);
+  const finalReturns = routeReturns(true);
+  for (const item of finalReturns) {
+    layoutEdges.push({ ...item.edge, isBackEdge: true, points: item.points });
   }
 
   const byId = new Map(layoutEdges.map(edge => [edge.id, edge]));

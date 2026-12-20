@@ -119,6 +119,30 @@ describe("pointsToPath", () => {
   });
 });
 
+function ninetyDegreeTurns(points: Array<{ x: number; y: number }>) {
+  let turns = 0;
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const prev = points[i - 1];
+    const cur = points[i];
+    const next = points[i + 1];
+    const incomingHorizontal = prev.y === cur.y;
+    const outgoingHorizontal = cur.y === next.y;
+    if (incomingHorizontal !== outgoingHorizontal) turns += 1;
+  }
+  return turns;
+}
+
+function onSideFace(node: { x: number; y: number; width: number; height: number }, point: { x: number; y: number }) {
+  const onLeft = point.x === node.x;
+  const onRight = point.x === node.x + node.width;
+  return (onLeft || onRight) && point.y >= node.y && point.y <= node.y + node.height;
+}
+
+function insideBox(node: { x: number; y: number; width: number; height: number }, point: { x: number; y: number }) {
+  return point.x >= node.x && point.x <= node.x + node.width
+    && point.y >= node.y && point.y <= node.y + node.height;
+}
+
 function expectOrthogonal(layout: ReturnType<typeof computeDAGLayout>) {
   for (const edge of layout.edges) {
     expect(edge.points.length).toBeGreaterThanOrEqual(2);
@@ -288,7 +312,8 @@ it("keeps Test after Implement in the expanded Feature to VSIX run", () => {
   expect(layout.edges.every(edge => edge.points.every((point, i, points) =>
     i === 0 || point.x === points[i - 1].x || point.y === points[i - 1].y))).toBe(true);
   const skip = layout.edges.find(edge => edge.from === "Fix Package" && edge.to === "Package")!;
-  expect(skip.points.length).toBeGreaterThan(2);
+  expect(skip.points.length).toBeLessThanOrEqual(6);
+  expect(ninetyDegreeTurns(skip.points)).toBeLessThanOrEqual(4);
   expect(computeDAGLayout(graph.nodes.reverse(), graph.edges.reverse())).toEqual(layout);
 
   const live = featureToVsixGraph("n-");
@@ -296,6 +321,92 @@ it("keeps Test after Implement in the expanded Feature to VSIX run", () => {
   expectOrthogonal(liveLayout);
   expectClear(liveLayout);
   expect(computeDAGLayout(live.nodes.reverse(), live.edges.reverse())).toEqual(liveLayout);
+});
+
+it("centers side ports on the expanded Feature to VSIX fixture", () => {
+  const graph = featureToVsixGraph();
+  const layout = computeDAGLayout(graph.nodes, graph.edges);
+  const byId = Object.fromEntries(layout.nodes.map(n => [n.id, n]));
+  const backs = layout.edges.filter(edge => edge.isBackEdge);
+  expect(backs).toHaveLength(4);
+  const faceCount = new Map<string, number>();
+  for (const edge of backs) {
+    const start = edge.points[0];
+    const end = edge.points[edge.points.length - 1];
+    const source = byId[edge.from];
+    const target = byId[edge.to];
+    expect(onSideFace(source, start), edge.id + " start").toBe(true);
+    expect(onSideFace(target, end), edge.id + " end").toBe(true);
+    expect(start.y).toBeGreaterThanOrEqual(source.y + 4);
+    expect(start.y).toBeLessThanOrEqual(source.y + source.height - 4);
+    expect(end.y).toBeGreaterThanOrEqual(target.y + 4);
+    expect(end.y).toBeLessThanOrEqual(target.y + target.height - 4);
+    const startSide = start.x === source.x ? "L" : "R";
+    const endSide = end.x === target.x ? "L" : "R";
+    faceCount.set(source.id + startSide, (faceCount.get(source.id + startSide) ?? 0) + 1);
+    faceCount.set(target.id + endSide, (faceCount.get(target.id + endSide) ?? 0) + 1);
+  }
+  for (const edge of backs) {
+    const start = edge.points[0];
+    const end = edge.points[edge.points.length - 1];
+    const source = byId[edge.from];
+    const target = byId[edge.to];
+    const startSide = start.x === source.x ? "L" : "R";
+    const endSide = end.x === target.x ? "L" : "R";
+    if (faceCount.get(source.id + startSide) === 1) {
+      expect(Math.abs(start.y - (source.y + source.height / 2)), edge.id + " start center").toBeLessThanOrEqual(1);
+    }
+    if (faceCount.get(target.id + endSide) === 1) {
+      expect(Math.abs(end.y - (target.y + target.height / 2)), edge.id + " end center").toBeLessThanOrEqual(1);
+    }
+  }
+});
+
+it("keeps Package to Fix Package 1 endpoints inside both node boxes", () => {
+  const graph = featureToVsixGraph();
+  const layout = computeDAGLayout(graph.nodes, graph.edges);
+  const byId = Object.fromEntries(layout.nodes.map(n => [n.id, n]));
+  const retry = layout.edges.find(edge => edge.from === "Package" && edge.to === "Fix Package 1")!;
+  const start = retry.points[0];
+  const end = retry.points[retry.points.length - 1];
+  expect(insideBox(byId.Package, start)).toBe(true);
+  expect(insideBox(byId["Fix Package 1"], end)).toBe(true);
+  expect(onSideFace(byId.Package, start)).toBe(true);
+  expect(onSideFace(byId["Fix Package 1"], end)).toBe(true);
+});
+
+it("caps skip-rank turns on Fix Package to Package", () => {
+  const graph = featureToVsixGraph();
+  const layout = computeDAGLayout(graph.nodes, graph.edges);
+  const byId = Object.fromEntries(layout.nodes.map(n => [n.id, n]));
+  const skip = layout.edges.find(edge => edge.from === "Fix Package" && edge.to === "Package")!;
+  expect(skip.points.length).toBeLessThanOrEqual(6);
+  expect(ninetyDegreeTurns(skip.points)).toBeLessThanOrEqual(4);
+  expectOrthogonal({ ...layout, edges: [skip] });
+  const source = byId["Fix Package"];
+  const target = byId.Package;
+  const skipped = layout.nodes.filter(node => node.layer > source.layer && node.layer < target.layer);
+  const yMin = Math.min(...skipped.map(node => node.y));
+  const yMax = Math.max(...skipped.map(node => node.y + node.height));
+  const corridorXs = new Set<number>();
+  for (const [i, a] of skip.points.slice(0, -1).entries()) {
+    const b = skip.points[i + 1];
+    if (a.x === b.x && Math.min(a.y, b.y) < yMax && Math.max(a.y, b.y) > yMin) corridorXs.add(a.x);
+  }
+  expect(corridorXs.size).toBe(1);
+  expectClear(layout);
+});
+
+it("drops dangling back-edges whose nodes are missing", () => {
+  const layout = computeDAGLayout(
+    [{ id: "a", label: "A" }, { id: "b", label: "B" }],
+    [
+      { id: "ab", from: "a", to: "b" },
+      { id: "ghost", from: "b", to: "missing", isBackEdge: true },
+    ],
+  );
+  expect(layout.edges.map(edge => edge.id)).toEqual(["ab"]);
+  expect(layout.edges[0].isBackEdge).toBe(false);
 });
 
 type Point = { x: number; y: number };
