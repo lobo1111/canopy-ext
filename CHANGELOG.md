@@ -1,3 +1,23 @@
+## v0.4.18
+
+- fix(graphs): Graph DAG arrows must not overlap (#143) (f2a13f8)
+- fix(graphs): Always fit Graph Visualization to the screen (#141) (65a6e48)
+- feat(dashboard): Always keep a same-named queue for every graph (#139) (00c089c)
+- fix(graphs): Stop DAG retries wrapping around unrelated ranks (#137) (7bbd45b)
+- fix(graphs): Graph Visualization layout takes seconds on Feature to VSIX (#135) (0ff4ea6)
+- feat(graphs): Pan and zoom the Graph Visualization canvas (#133) (cc7b8f1)
+- fix(graphs): Center DAG side ports and simplify skip-rank routes (#131) (3d294d0)
+- fix(graphs): Hide Execution unknown when the daemon omits the run ID (#129) (773077f)
+- fix(projects): Projects view lists the registry and stays connected when refresh fails (#127) (9c4c880)
+- fix(graphs): Graph DAG arrows use centered orthogonal routes (#125) (7abb783)
+- fix(graphs): Parked approval graphs can be approved or rejected (#123) (cc898e9)
+- feat(graphs): Graph highlights concurrent router branch runs (#121) (0e228ac)
+- feat(graphs): Selected graph splits Visualization and Node runs into tabs (#119) (b7ecf9c)
+- feat(graphs): Graph draws top to bottom in a larger canvas (#117) (0f58911)
+- feat(graphs): Graph shows router and join topology on Canopy 3.2 and 3.3 (#115) (2dfde2e)
+- fix(dashboard): Dashboard signals read 3.3 light context excerpts (#113) (130707d)
+- fix(release): Release publishes the Feature to VSIX package version (#111) (362c441)
+
 ## v0.4.1
 
 - fix(agents): AGENTS.md requires a release order spec (#107) (a1dcd97)
