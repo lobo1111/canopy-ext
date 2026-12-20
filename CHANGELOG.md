@@ -1,3 +1,10 @@
+## v0.4.22
+
+- fix(graphs): Place Graph Visualization nodes to shorten arrows (#153) (cbe66c1)
+- fix(dashboard): Dashboard parked approval is readable under Queue (#151) (b7f1bf1)
+- feat(dashboard): Dashboard Queue shows parked approval details and Approve (#149) (1cc5b0a)
+- fix(dashboard): Dashboard hides a live graph bind behind an empty same-named queue (#147) (595cea2)
+
 ## v0.4.18
 
 - fix(graphs): Graph DAG arrows must not overlap (#143) (f2a13f8)
