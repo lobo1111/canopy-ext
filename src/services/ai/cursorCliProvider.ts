@@ -63,22 +63,18 @@ export class CursorCliProvider implements AiProvider {
     let sawErrorResult = false;
     let resultError = "";
     let thinkOpen = false;
-    let thinkText = "";
 
     const closeThink = () => {
       if (!thinkOpen) return;
       thinkOpen = false;
-      thinkText = "";
       request.onThinkEnd?.();
     };
     const appendThink = (delta: string) => {
       if (!delta) return;
       if (!thinkOpen) {
         thinkOpen = true;
-        thinkText = "";
         request.onThinkStart?.();
       }
-      thinkText += delta;
       request.onThinkDelta?.(delta);
     };
 
