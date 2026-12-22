@@ -11,6 +11,8 @@ Both views keep tab history in editor workspace state. Skill changes apply on th
 
 While a reply is running, each agent think appears as its own bubble, and the finished answer appears in a separate assistant bubble.
 
+While the transcript is at the bottom, General Chat and Project Chat keep following the latest message. Scrolling up pauses that follow until the user returns to the bottom.
+
 ## Paste screenshots and files
 
 In General Chat or Project Chat, paste (`Ctrl/Cmd+V`) a screenshot or files copied from a file manager into the composer. Attachments stage above the textarea (thumbnail, name, size) until you press Enter. Remove any chip without clearing draft text. You can send attachments alone or with a message. Plain text paste (including a path as text) is unchanged.

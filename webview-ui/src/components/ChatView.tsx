@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -8,6 +9,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 import type {
   AiProviderChoice,
@@ -73,7 +75,8 @@ export function ChatView({
   );
   const [pendingSend, setPendingSend] = useState(false);
   const [announcement, setAnnouncement] = useState("");
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const messagesBodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const uriRequestRef = useRef<string | undefined>(undefined);
   const aiEnabled = aiStatus?.enabled !== false;
@@ -91,7 +94,69 @@ export function ChatView({
   }, [scope]);
 
   const follow = useRef(true);
+  const followContext = useRef({ ready, activeChatId });
+  const readyRef = useRef(ready);
+  const userScrolling = useRef(false);
+  const userScrollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const creating = useRef(false);
+  readyRef.current = ready;
+  if (
+    followContext.current.ready !== ready ||
+    followContext.current.activeChatId !== activeChatId
+  ) {
+    follow.current = true;
+    followContext.current = { ready, activeChatId };
+  }
+
+  const pinChatTranscript = useCallback(() => {
+    const el = messagesRef.current;
+    if (!el || !readyRef.current || !follow.current) {
+      return;
+    }
+    el.scrollTop = el.scrollHeight;
+  }, []);
+
+  const markUserScroll = useCallback(() => {
+    userScrolling.current = true;
+    if (userScrollTimer.current !== undefined) {
+      clearTimeout(userScrollTimer.current);
+    }
+    userScrollTimer.current = setTimeout(() => {
+      userScrolling.current = false;
+      userScrollTimer.current = undefined;
+    }, USER_SCROLL_HOLD_MS);
+  }, []);
+
+  const onTranscriptScroll = useCallback(() => {
+    const el = messagesRef.current;
+    if (!el || !userScrolling.current) {
+      return;
+    }
+    follow.current = chatTranscriptAtBottom(el);
+    markUserScroll();
+  }, [markUserScroll]);
+
+  const onTranscriptPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      const offsetX =
+        event.clientX - event.currentTarget.getBoundingClientRect().left;
+      if (offsetX >= event.currentTarget.clientWidth) {
+        markUserScroll();
+      }
+    },
+    [markUserScroll],
+  );
+
+  const onTranscriptKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (!isTranscriptScrollKey(event)) {
+        return;
+      }
+      markUserScroll();
+    },
+    [markUserScroll],
+  );
+
   const deleting = useRef<string | undefined>(undefined);
   const closingOthers = useRef<number | undefined>(undefined);
   const tabs = useRef<HTMLDivElement>(null);
@@ -168,9 +233,33 @@ export function ChatView({
     }
   }, [threads.length, ready]);
 
+  useLayoutEffect(() => {
+    pinChatTranscript();
+  }, [messages, busy, toolCalls, activeChatId, ready, pinChatTranscript]);
+
   useEffect(() => {
-    if (ready && follow.current) bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [messages, activeChatId, ready]);
+    const scroller = messagesRef.current;
+    const body = messagesBodyRef.current;
+    if (!scroller || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      pinChatTranscript();
+    });
+    observer.observe(scroller);
+    if (body) {
+      observer.observe(body);
+    }
+    return () => {
+      observer.disconnect();
+    };
+  }, [pinChatTranscript]);
+
+  useEffect(() => () => {
+    if (userScrollTimer.current !== undefined) {
+      clearTimeout(userScrollTimer.current);
+    }
+  }, []);
 
   const remove = (chatId: string) => {
     setAnnouncement("");
@@ -600,37 +689,46 @@ export function ChatView({
         )}
       </div>
 
-      <div className="chat-messages" role="tabpanel" id="chat-transcript"
+      <div
+        className="chat-messages"
+        role="tabpanel"
+        id="chat-transcript"
+        ref={messagesRef}
         aria-labelledby={activeChatId ? `tab-${activeChatId}` : undefined}
-        onScroll={({ currentTarget: el }) => {
-          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
-        }}>
-        {!aiEnabled && !messages.length ? (
-          <div className="empty ai-disabled">
-            Enable canopy.ai.enabled in Settings to chat.
-          </div>
-        ) : messages.length === 0 ? (
-          <div className="empty">
-            {scope.kind === "general"
-              ? "Ask about projects or extension settings — list, summarize, add, open, or tweak canopy.*. Enter sends. Paste screenshots or files to attach."
-              : "Ask Canopy anything. Enter sends, Shift+Enter adds a new line. Paste screenshots or files to attach."}
-          </div>
-        ) : (
-          messages.map((message, index) => {
-            const workingIndex = busyWorkingIndex(messages, busy);
-            return (
-              <MessageBubble
-                key={`${chatScopeKey(scope)}-${message.id}`}
-                message={message}
-                toolCalls={toolCalls}
-                scope={scope}
-                threads={threads}
-                working={index === workingIndex}
-              />
-            );
-          })
-        )}
-        <div ref={bottomRef} />
+        onScroll={onTranscriptScroll}
+        onWheel={markUserScroll}
+        onTouchStart={markUserScroll}
+        onTouchMove={markUserScroll}
+        onPointerDown={onTranscriptPointerDown}
+        onKeyDown={onTranscriptKeyDown}
+      >
+        <div className="chat-messages-body" ref={messagesBodyRef}>
+          {!aiEnabled && !messages.length ? (
+            <div className="empty ai-disabled">
+              Enable canopy.ai.enabled in Settings to chat.
+            </div>
+          ) : messages.length === 0 ? (
+            <div className="empty">
+              {scope.kind === "general"
+                ? "Ask about projects or extension settings — list, summarize, add, open, or tweak canopy.*. Enter sends. Paste screenshots or files to attach."
+                : "Ask Canopy anything. Enter sends, Shift+Enter adds a new line. Paste screenshots or files to attach."}
+            </div>
+          ) : (
+            messages.map((message, index) => {
+              const workingIndex = busyWorkingIndex(messages, busy);
+              return (
+                <MessageBubble
+                  key={`${chatScopeKey(scope)}-${message.id}`}
+                  message={message}
+                  toolCalls={toolCalls}
+                  scope={scope}
+                  threads={threads}
+                  working={index === workingIndex}
+                />
+              );
+            })
+          )}
+        </div>
       </div>
 
       <form className="chat-composer" onSubmit={onSubmit}>
@@ -740,6 +838,39 @@ function defaultProviders() {
   return [
     { id: "auto" as const, label: "Auto", available: true },
   ];
+}
+
+const CHAT_FOLLOW_BAND_PX = 32;
+const USER_SCROLL_HOLD_MS = 150;
+const TRANSCRIPT_SCROLL_KEYS = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+  " ",
+]);
+
+function chatTranscriptAtBottom(el: HTMLElement): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight < CHAT_FOLLOW_BAND_PX;
+}
+
+function isTranscriptScrollKey(event: KeyboardEvent<HTMLDivElement>): boolean {
+  if (!TRANSCRIPT_SCROLL_KEYS.has(event.key)) {
+    return false;
+  }
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) {
+    return true;
+  }
+  if (target.closest("textarea, input, select")) {
+    return false;
+  }
+  if (event.key === " " && target.closest("button, a, [role='button'], [role='tab']")) {
+    return false;
+  }
+  return true;
 }
 
 function lastAssistantIndex(messages: ChatMessage[]): number {
