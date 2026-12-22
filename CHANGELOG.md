@@ -1,3 +1,11 @@
+## v0.4.27
+
+- fix(chat): Release Preflight fails on unused Cursor thinkText (#170) (b2457e1)
+- fix(chat): Keep chat auto-scroll while the transcript is at the bottom (#168) (7484097)
+- feat(settings): Configure the Canopy daemon URL (#166) (697af4e)
+- feat(windows): find the Canopy daemon's files in WSL (#162) (2a0be91)
+- feat(chat): Show agent think updates as chat bubbles (#165) (0ad4576)
+
 ## Unreleased
 
 - feat(settings): Configure the Canopy daemon URL with `canopy.daemonUrl`; empty keeps the local `127.0.0.1` plus `canopy.daemonPort` default
