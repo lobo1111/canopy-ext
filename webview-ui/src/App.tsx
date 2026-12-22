@@ -80,6 +80,26 @@ export function retainConfirmed(previous: ProjectOverviewSnapshot | undefined, n
     queueError: next.queueError ?? "Daemon offline" };
 }
 
+/** Insert a live think bubble before the trailing assistant of this turn. */
+export function upsertChatMessage(
+  messages: ChatMessage[],
+  incoming: ChatMessage,
+): ChatMessage[] {
+  const idx = messages.findIndex((m) => m.id === incoming.id);
+  if (idx >= 0) {
+    const next = [...messages];
+    next[idx] = incoming;
+    return next;
+  }
+  if (incoming.role === "think") {
+    const last = messages[messages.length - 1];
+    if (last?.role === "assistant") {
+      return [...messages.slice(0, -1), incoming, last];
+    }
+  }
+  return [...messages, incoming];
+}
+
 export function App() {
   const boot = readBoot();
   const [view, setView] = useState<WebviewKind>(boot.view);
@@ -261,15 +281,7 @@ export function App() {
         );
         break;
       case "chatMessage":
-        setMessages((prev) => {
-          const idx = prev.findIndex((m) => m.id === message.message.id);
-          if (idx >= 0) {
-            const next = [...prev];
-            next[idx] = message.message;
-            return next;
-          }
-          return [...prev, message.message];
-        });
+        setMessages((prev) => upsertChatMessage(prev, message.message));
         break;
       case "chatChunk":
         setMessages((prev) =>

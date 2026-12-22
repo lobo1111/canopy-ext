@@ -9,6 +9,8 @@ For AI replies, install and authenticate a supported CLI on the extension host. 
 
 Both views keep tab history in editor workspace state. Skill changes apply on the next send. Keep personal prompts in User Settings. For a first request, try “List the projects you can see and summarize queued work.” Available [tools](tools.md) depend on the provider.
 
+While a reply is running, each agent think appears as its own bubble, and the finished answer appears in a separate assistant bubble.
+
 ## Paste screenshots and files
 
 In General Chat or Project Chat, paste (`Ctrl/Cmd+V`) a screenshot or files copied from a file manager into the composer. Attachments stage above the textarea (thumbnail, name, size) until you press Enter. Remove any chip without clearing draft text. You can send attachments alone or with a message. Plain text paste (including a path as text) is unchanged.

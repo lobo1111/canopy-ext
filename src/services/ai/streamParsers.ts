@@ -57,6 +57,21 @@ export function isCursorMessageBoundary(event: unknown): boolean {
   );
 }
 
+export function isCursorThinkingDelta(
+  event: unknown,
+): event is { type: "thinking"; subtype: "delta"; text: string } {
+  return isRecord(event) &&
+    event.type === "thinking" &&
+    event.subtype === "delta" &&
+    typeof event.text === "string";
+}
+
+export function isCursorThinkingCompleted(event: unknown): boolean {
+  return isRecord(event) &&
+    event.type === "thinking" &&
+    event.subtype === "completed";
+}
+
 export function extractCursorAssistantText(event: unknown): string | undefined {
   if (!isRecord(event)) {
     return undefined;

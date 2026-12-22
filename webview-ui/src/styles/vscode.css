@@ -674,6 +674,16 @@ select optgroup {
   background: color-mix(in srgb, var(--canopy-button-bg) 25%, transparent);
 }
 
+.chat-message.think {
+  background: color-mix(in srgb, var(--canopy-list-hover) 50%, transparent);
+  border-left: 3px solid var(--canopy-border);
+}
+
+.chat-message.think .role,
+.chat-message.think .content {
+  color: var(--canopy-description);
+}
+
 .chat-message .role {
   display: flex;
   flex-wrap: wrap;

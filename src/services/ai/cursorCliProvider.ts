@@ -8,6 +8,8 @@ import {
   isCursorResultEvent,
   isCursorMessageBoundary,
   isCursorTextDelta,
+  isCursorThinkingCompleted,
+  isCursorThinkingDelta,
   parseJsonLine,
 } from "./streamParsers";
 import { ensureApproveMcps } from "./chatToolBridgeMcp";
@@ -60,6 +62,25 @@ export class CursorCliProvider implements AiProvider {
     let newMessage = false;
     let sawErrorResult = false;
     let resultError = "";
+    let thinkOpen = false;
+    let thinkText = "";
+
+    const closeThink = () => {
+      if (!thinkOpen) return;
+      thinkOpen = false;
+      thinkText = "";
+      request.onThinkEnd?.();
+    };
+    const appendThink = (delta: string) => {
+      if (!delta) return;
+      if (!thinkOpen) {
+        thinkOpen = true;
+        thinkText = "";
+        request.onThinkStart?.();
+      }
+      thinkText += delta;
+      request.onThinkDelta?.(delta);
+    };
 
     this.logger.debug(
       `Cursor CLI: ${cfg.command} ${args.map(shellQuote).join(" ")}` +
@@ -81,7 +102,17 @@ export class CursorCliProvider implements AiProvider {
           return;
         }
 
+        if (isCursorThinkingDelta(event)) {
+          appendThink(event.text);
+          return;
+        }
+        if (isCursorThinkingCompleted(event)) {
+          closeThink();
+          return;
+        }
+
         if (isCursorResultEvent(event)) {
+          closeThink();
           if (event.is_error) {
             sawErrorResult = true;
             resultError =
@@ -95,11 +126,13 @@ export class CursorCliProvider implements AiProvider {
         }
 
         if (isCursorMessageBoundary(event)) {
+          closeThink();
           newMessage = true;
           return;
         }
         const text = extractCursorAssistantText(event);
         if (!text) return;
+        closeThink();
         if (newMessage) {
           accumulator.setFinal(text, request.onChunk, request.onReplace);
         } else if (isCursorTextDelta(event)) {
@@ -113,6 +146,8 @@ export class CursorCliProvider implements AiProvider {
         this.logger.debug("Cursor CLI stderr", line);
       },
     });
+
+    closeThink();
 
     if (sawErrorResult) {
       throw new Error(resultError || "Cursor CLI failed");

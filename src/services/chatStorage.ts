@@ -30,13 +30,17 @@ function validate(record: SavedParent): void {
     for (const message of thread.messages) {
       if (typeof message.content !== "string" || typeof message.id !== "string" ||
           !Number.isFinite(message.timestamp) ||
-          !["assistant", "user", "system", "tool"].includes(message.role)) {
+          !["assistant", "user", "system", "tool", "think"].includes(message.role)) {
         throw new Error("Invalid message");
       }
       if ((message.provider !== undefined && typeof message.provider !== "string") ||
           (message.toolCalls !== undefined && !Array.isArray(message.toolCalls)) ||
           (message.interrupted !== undefined && typeof message.interrupted !== "boolean") ||
           (message.attachments !== undefined && !Array.isArray(message.attachments))) {
+        throw new Error("Invalid message metadata");
+      }
+      if (message.role === "think" &&
+          (message.attachments !== undefined || message.toolCalls !== undefined)) {
         throw new Error("Invalid message metadata");
       }
       for (const attachment of message.attachments ?? []) {

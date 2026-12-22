@@ -62,7 +62,7 @@ export function buildCliPrompt(input: {
   }
 
   const history = input.messages
-    .filter((message) => message.role !== "system")
+    .filter((message) => message.role !== "system" && message.role !== "think")
     .map((message) => formatMessage(message))
     .join("\n\n");
 

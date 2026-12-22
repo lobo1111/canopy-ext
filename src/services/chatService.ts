@@ -61,6 +61,9 @@ export interface LlmProvider {
     toolBridge?: AiToolBridgeSession;
     onChunk?: (chunk: string) => void;
     onReplace?: (text: string) => void;
+    onThinkStart?: () => void;
+    onThinkDelta?: (delta: string) => void;
+    onThinkEnd?: () => void;
     signal?: AbortSignal;
     onCodexApproval?: (prompt: CodexApprovalPrompt) => Promise<CodexApprovalDecision>;
   }): Promise<LlmResponse>;
@@ -505,8 +508,13 @@ export class ChatService {
     this.emitter.emit("message", thread.scope, { ...assistantMessage });
 
     let streamed = false;
+    let liveThink: ChatMessage | undefined;
+    const turnLive = () =>
+      this.isLive(thread) &&
+      thread.abortController === abortController &&
+      !abortController.signal.aborted;
     const updateText = (text: string, mode: "append" | "replace") => {
-      if (!this.isLive(thread) || thread.abortController !== abortController || abortController.signal.aborted) return;
+      if (!turnLive()) return;
       streamed = true;
       assistantMessage.content = mode === "append" ? assistantMessage.content + text : text;
       this.save(this.getOrCreateParent(thread.scope));
@@ -515,6 +523,32 @@ export class ChatService {
       } else {
         this.emitter.emit("message", thread.scope, { ...assistantMessage });
       }
+    };
+    const appendThink = (delta: string) => {
+      if (!turnLive() || !delta) return;
+      if (!liveThink) {
+        liveThink = {
+          id: nextId("msg"),
+          role: "think",
+          content: delta,
+          timestamp: Date.now(),
+        };
+        const assistantIndex = thread.messages.findIndex((m) => m.id === assistantId);
+        if (assistantIndex >= 0) {
+          thread.messages.splice(assistantIndex, 0, liveThink);
+        } else {
+          thread.messages.push(liveThink);
+        }
+        this.save(this.getOrCreateParent(thread.scope));
+        this.emitter.emit("message", thread.scope, { ...liveThink });
+        return;
+      }
+      liveThink.content += delta;
+      this.save(this.getOrCreateParent(thread.scope));
+      this.emitter.emit("chunk", thread.scope, liveThink.id, delta);
+    };
+    const closeThink = () => {
+      liveThink = undefined;
     };
 
     let response: LlmResponse | undefined;
@@ -537,7 +571,9 @@ export class ChatService {
       }
 
       response = await this.llm.complete({
-        messages: thread.messages.filter((m) => m.id !== assistantId),
+        messages: thread.messages.filter(
+          (m) => m.id !== assistantId && m.role !== "think",
+        ),
         tools,
         scope: thread.scope,
         cwd: this.cwdResolver(thread.scope),
@@ -547,10 +583,14 @@ export class ChatService {
         signal: abortController.signal,
         onChunk: chunk => updateText(chunk, "append"),
         onReplace: text => updateText(text, "replace"),
+        onThinkStart: () => undefined,
+        onThinkDelta: appendThink,
+        onThinkEnd: closeThink,
         onCodexApproval: (prompt) =>
           this.requestCodexApproval(thread, assistantMessage, prompt),
       });
     } catch (err) {
+      closeThink();
       if (!this.isLive(thread)) return;
       if (abortController.signal.aborted || (!isAiUnavailableError(err) && isAbortError(err))) {
         if (!assistantMessage.content.trim()) {
@@ -595,6 +635,7 @@ export class ChatService {
       this.settleLeftoverApprovals(thread);
     }
 
+    closeThink();
     if (!this.isLive(thread)) return;
 
     const isCliProvider = isCliProviderId(response.providerId);
@@ -847,7 +888,8 @@ export class ChatService {
       threads: [...bucket.threads.values()].map(({ id, title, createdAt, updatedAt, messages, busy }) => ({
         id, title, createdAt, updatedAt,
         messages: busy ? messages.map((message, index) =>
-          index === messages.length - 1 && message.role === "assistant"
+          index === messages.length - 1 &&
+          (message.role === "assistant" || message.role === "think")
             ? { ...message, interrupted: true } : message) : messages,
       })),
     }));

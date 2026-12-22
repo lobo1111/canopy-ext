@@ -11,6 +11,8 @@ import {
   createStreamTextAccumulator,
   extractCodexAgentText,
   extractCursorAssistantText,
+  isCursorThinkingCompleted,
+  isCursorThinkingDelta,
   parseJsonLine,
 } from "../../src/services/ai/streamParsers";
 import { parseCursorModels } from "../../src/services/ai/modelCatalog";
@@ -148,6 +150,21 @@ describe("stream parsers", () => {
       }),
     );
     expect(extractCursorAssistantText(result)).toBe("hello");
+  });
+
+  it("detects Cursor thinking events and keeps them out of assistant text", () => {
+    const delta = parseJsonLine(
+      JSON.stringify({ type: "thinking", subtype: "delta", text: "The user wants hello." }),
+    );
+    expect(isCursorThinkingDelta(delta)).toBe(true);
+    expect(extractCursorAssistantText(delta)).toBeUndefined();
+
+    const completed = parseJsonLine(
+      JSON.stringify({ type: "thinking", subtype: "completed" }),
+    );
+    expect(isCursorThinkingCompleted(completed)).toBe(true);
+    expect(extractCursorAssistantText(completed)).toBeUndefined();
+    expect(isCursorThinkingDelta({ type: "thinking", subtype: "delta" })).toBe(false);
   });
 
   it("parses Codex agent_message events", () => {

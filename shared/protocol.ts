@@ -24,7 +24,7 @@ export interface ToolCallRecord {
   error?: string;
 }
 
-export type ChatRole = "user" | "assistant" | "system" | "tool";
+export type ChatRole = "user" | "assistant" | "system" | "tool" | "think";
 
 /** Persisted / transcript attachment metadata (no raw base64 blobs). */
 export interface ChatAttachmentMeta {

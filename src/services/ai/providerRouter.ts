@@ -252,6 +252,9 @@ export class ProviderRouter {
     toolBridge?: AiCompletionRequest["toolBridge"];
     onChunk?: (chunk: string) => void;
     onReplace?: (text: string) => void;
+    onThinkStart?: AiCompletionRequest["onThinkStart"];
+    onThinkDelta?: AiCompletionRequest["onThinkDelta"];
+    onThinkEnd?: AiCompletionRequest["onThinkEnd"];
     signal?: AbortSignal;
     onCodexApproval?: AiCompletionRequest["onCodexApproval"];
   }): Promise<AiCompletionResult> {
@@ -266,6 +269,9 @@ export class ProviderRouter {
       toolBridge: input.toolBridge,
       onChunk: input.onChunk,
       onReplace: input.onReplace,
+      onThinkStart: input.onThinkStart,
+      onThinkDelta: input.onThinkDelta,
+      onThinkEnd: input.onThinkEnd,
       signal: input.signal,
       onCodexApproval: input.onCodexApproval,
     });

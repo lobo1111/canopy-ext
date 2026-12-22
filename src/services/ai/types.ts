@@ -82,6 +82,12 @@ export interface AiCompletionRequest {
   toolBridge?: AiToolBridgeSession;
   onChunk?: (chunk: string) => void;
   onReplace?: (text: string) => void;
+  /** Start or continue the live think bubble for this turn. */
+  onThinkStart?: () => void;
+  /** Append a think delta to the live think bubble. */
+  onThinkDelta?: (delta: string) => void;
+  /** Close the live think bubble. Empty closed thinks are dropped by the host. */
+  onThinkEnd?: () => void;
   signal?: AbortSignal;
   /**
    * Codex app-server approval. The host shows the existing chat card and

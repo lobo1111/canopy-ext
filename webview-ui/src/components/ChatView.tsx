@@ -617,10 +617,7 @@ export function ChatView({
           </div>
         ) : (
           messages.map((message, index) => {
-            const isWorkingAssistant =
-              busy &&
-              message.role === "assistant" &&
-              index === lastAssistantIndex(messages);
+            const workingIndex = busyWorkingIndex(messages, busy);
             return (
               <MessageBubble
                 key={`${chatScopeKey(scope)}-${message.id}`}
@@ -628,7 +625,7 @@ export function ChatView({
                 toolCalls={toolCalls}
                 scope={scope}
                 threads={threads}
-                working={isWorkingAssistant}
+                working={index === workingIndex}
               />
             );
           })
@@ -754,6 +751,27 @@ function lastAssistantIndex(messages: ChatMessage[]): number {
   return -1;
 }
 
+function busyWorkingIndex(messages: ChatMessage[], busy: boolean): number {
+  if (!busy || messages.length === 0) {
+    return -1;
+  }
+  const lastIndex = messages.length - 1;
+  const last = messages[lastIndex];
+  if (last?.role === "think") {
+    return lastIndex;
+  }
+  if (last?.role === "assistant") {
+    const previous = messages[lastIndex - 1];
+    const emptyAssistant =
+      !last.content && !(last.toolCalls && last.toolCalls.length > 0);
+    if (emptyAssistant && previous?.role === "think") {
+      return lastIndex - 1;
+    }
+    return lastIndex;
+  }
+  return lastAssistantIndex(messages);
+}
+
 function MessageBubble({
   message,
   toolCalls,
@@ -771,7 +789,7 @@ function MessageBubble({
     <div className={`chat-message ${message.role}${working ? " working" : ""}`}>
       <div className="role">
         {message.role}
-        {message.provider ? (
+        {message.role !== "think" && message.provider ? (
           <span className="provider-tag">{message.provider}</span>
         ) : null}
         {working ? (
@@ -793,7 +811,7 @@ function MessageBubble({
           </span>
         </div>
       ) : null}
-      {message.attachments && message.attachments.length > 0 ? (
+      {message.role !== "think" && message.attachments && message.attachments.length > 0 ? (
         <div className="message-attachments" aria-label="Attachments">
           {message.attachments.map((attachment) => (
             <div key={attachment.id} className="message-attachment">
@@ -812,7 +830,7 @@ function MessageBubble({
           ))}
         </div>
       ) : null}
-      {(message.toolCalls ?? []).map((tc) => {
+      {message.role !== "think" && (message.toolCalls ?? []).map((tc) => {
         const live = toolCalls[tc.id] ?? tc;
         return (
           <ToolCallCard

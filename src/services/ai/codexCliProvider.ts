@@ -105,6 +105,9 @@ export class CodexCliProvider implements AiProvider {
       clientVersion: packageVersion,
       signal: request.signal,
       onChunk: request.onChunk,
+      onThinkStart: request.onThinkStart,
+      onThinkDelta: request.onThinkDelta,
+      onThinkEnd: request.onThinkEnd,
       onCodexApproval: request.onCodexApproval,
       writeLine: (line) => {
         try {
@@ -229,6 +232,9 @@ export interface CodexAppServerOptions {
   clientVersion: string;
   writeLine: (line: string) => void;
   onChunk?: (chunk: string) => void;
+  onThinkStart?: AiCompletionRequest["onThinkStart"];
+  onThinkDelta?: AiCompletionRequest["onThinkDelta"];
+  onThinkEnd?: AiCompletionRequest["onThinkEnd"];
   onCodexApproval?: AiCompletionRequest["onCodexApproval"];
   signal?: AbortSignal;
 }
@@ -257,6 +263,9 @@ class CodexAppServerSessionImpl implements CodexAppServerSession {
   private readonly clientVersion: string;
   private readonly writeLine: (line: string) => void;
   private readonly onChunk?: (chunk: string) => void;
+  private readonly onThinkStart?: AiCompletionRequest["onThinkStart"];
+  private readonly onThinkDelta?: AiCompletionRequest["onThinkDelta"];
+  private readonly onThinkEnd?: AiCompletionRequest["onThinkEnd"];
   private readonly onCodexApproval?: AiCompletionRequest["onCodexApproval"];
   private readonly signal?: AbortSignal;
 
@@ -265,6 +274,12 @@ class CodexAppServerSessionImpl implements CodexAppServerSession {
   private readonly answered = new Set<string>();
   private chain: Promise<void> = Promise.resolve();
   private text = "";
+  private thinkOpen = false;
+  private thinkHasText = false;
+  private reasoningItemId = "";
+  private reasoningHasSummary = false;
+  private reasoningStreamed = false;
+  private reasoningBufferedText = "";
   private turnStartSent = false;
   private turnFinished = false;
   private turnResolve: (() => void) | undefined;
@@ -284,6 +299,9 @@ class CodexAppServerSessionImpl implements CodexAppServerSession {
     this.clientVersion = options.clientVersion;
     this.writeLine = options.writeLine;
     this.onChunk = options.onChunk;
+    this.onThinkStart = options.onThinkStart;
+    this.onThinkDelta = options.onThinkDelta;
+    this.onThinkEnd = options.onThinkEnd;
     this.onCodexApproval = options.onCodexApproval;
     this.signal = options.signal;
   }
@@ -327,6 +345,8 @@ class CodexAppServerSessionImpl implements CodexAppServerSession {
     }
     this.stopping = true;
     this.stopError = error;
+    this.flushReasoningFallback();
+    this.closeThink();
     this.replyInFlight();
     for (const pending of this.pending.values()) {
       pending.reject(error);
@@ -477,7 +497,47 @@ class CodexAppServerSessionImpl implements CodexAppServerSession {
 
   private handleNotification(method: string, params: unknown): void {
     const record = isRecord(params) ? params : {};
+    if (method === "item/started") {
+      this.handleReasoningItem(record.item, false);
+      return;
+    }
+    if (method === "item/completed") {
+      this.handleReasoningItem(record.item, true);
+      return;
+    }
+    if (method === "item/reasoning/summaryPartAdded") {
+      this.noteReasoningItem(asString(record.itemId));
+      this.reasoningHasSummary = true;
+      this.reasoningBufferedText = "";
+      this.closeThink();
+      return;
+    }
+    if (method === "item/reasoning/summaryTextDelta") {
+      const delta = record.delta;
+      if (typeof delta !== "string" || delta.length === 0) {
+        return;
+      }
+      this.noteReasoningItem(asString(record.itemId));
+      this.reasoningHasSummary = true;
+      this.reasoningBufferedText = "";
+      this.emitThink(delta);
+      return;
+    }
+    if (method === "item/reasoning/textDelta") {
+      const delta = record.delta;
+      if (typeof delta !== "string" || delta.length === 0) {
+        return;
+      }
+      this.noteReasoningItem(asString(record.itemId));
+      if (this.reasoningHasSummary) {
+        return;
+      }
+      this.reasoningBufferedText += delta;
+      return;
+    }
     if (method === "item/agentMessage/delta") {
+      this.flushReasoningFallback();
+      this.closeThink();
       const delta = record.delta;
       if (typeof delta !== "string" || delta.length === 0) {
         return;
@@ -487,9 +547,103 @@ class CodexAppServerSessionImpl implements CodexAppServerSession {
       return;
     }
     if (method === "turn/completed" && this.turnStartSent) {
+      this.flushReasoningFallback();
+      this.closeThink();
       this.turnFinished = true;
       this.turnResolve?.();
     }
+  }
+
+  private noteReasoningItem(itemId: string): void {
+    if (itemId && this.reasoningItemId && itemId !== this.reasoningItemId) {
+      this.flushReasoningFallback();
+      this.closeThink();
+      this.resetReasoningItem();
+    }
+    if (itemId) {
+      this.reasoningItemId = itemId;
+    }
+  }
+
+  private handleReasoningItem(item: unknown, completed: boolean): void {
+    if (!isRecord(item) || item.type !== "reasoning") {
+      return;
+    }
+    const itemId = asString(item.id);
+    if (!completed) {
+      if (itemId && this.reasoningItemId && itemId !== this.reasoningItemId) {
+        this.flushReasoningFallback();
+        this.closeThink();
+        this.resetReasoningItem();
+      }
+      if (itemId) {
+        this.reasoningItemId = itemId;
+      }
+      return;
+    }
+    this.noteReasoningItem(itemId);
+    if (!this.reasoningStreamed && !this.reasoningHasSummary) {
+      this.flushReasoningFallback();
+    }
+    if (!this.thinkHasText) {
+      const summaryParts = reasoningParts(item.summary);
+      if (summaryParts.length > 0) {
+        for (const part of summaryParts) {
+          this.emitThink(part);
+          this.closeThink();
+        }
+      } else {
+        const content = reasoningParts(item.content).join("");
+        if (content) {
+          this.emitThink(content);
+        }
+      }
+    }
+    this.closeThink();
+    this.resetReasoningItem();
+  }
+
+  private flushReasoningFallback(): void {
+    if (this.reasoningHasSummary || this.reasoningStreamed) {
+      this.reasoningBufferedText = "";
+      return;
+    }
+    if (!this.reasoningBufferedText) {
+      return;
+    }
+    const buffered = this.reasoningBufferedText;
+    this.reasoningBufferedText = "";
+    this.emitThink(buffered);
+  }
+
+  private emitThink(delta: string): void {
+    if (!delta) {
+      return;
+    }
+    if (!this.thinkOpen) {
+      this.thinkOpen = true;
+      this.thinkHasText = false;
+      this.onThinkStart?.();
+    }
+    this.thinkHasText = true;
+    this.reasoningStreamed = true;
+    this.onThinkDelta?.(delta);
+  }
+
+  private closeThink(): void {
+    if (!this.thinkOpen) {
+      return;
+    }
+    this.thinkOpen = false;
+    this.thinkHasText = false;
+    this.onThinkEnd?.();
+  }
+
+  private resetReasoningItem(): void {
+    this.reasoningItemId = "";
+    this.reasoningHasSummary = false;
+    this.reasoningStreamed = false;
+    this.reasoningBufferedText = "";
   }
 
   private async handleServerRequest(
@@ -619,6 +773,13 @@ function approvalTitle(params: Record<string, unknown>): string {
 
 function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+function reasoningParts(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((part): part is string => typeof part === "string" && part.length > 0);
 }
 
 function readThreadId(result: unknown): string {
