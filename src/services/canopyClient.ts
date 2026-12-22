@@ -312,10 +312,15 @@ export class CanopyClient {
   }
 
   /**
-   * Canopy 3.3.0 has no project list action, and empty search cannot enumerate
-   * the registry. Read the same sqlite table unregisterProject already uses.
+   * Lists the registry through the daemon (`project` action `list`, Canopy 3.4).
+   * Older daemons do not know the action; only then is the sqlite table read.
    */
   async listProjects(): Promise<CanopyProjectRecord[]> {
+    try {
+      return mapProjectList(await this.callToolJson("project", { action: "list" }));
+    } catch (err) {
+      if (!isUnknownAction(err, "list")) throw err;
+    }
     const home = await resolveCanopyHome();
     return readProjectRegistry(path.join(home.dir, "background_agents.db"), home.wsl);
   }
@@ -335,20 +340,16 @@ export class CanopyClient {
   }
 
   /**
-   * Canopy MCP has no unregister action yet. Remove the registry row from the
-   * local daemon database (same store `project search` reads).
+   * Removes a project through the daemon (`project` action `unregister`,
+   * Canopy 3.4). Older daemons do not know the action; only then is the row
+   * deleted from the sqlite table.
    */
   async unregisterProject(projectHash: string): Promise<void> {
-    const home = await resolveCanopyHome();
-    const dbPath = path.join(home.dir, "background_agents.db");
-    if (!home.wsl && !fs.existsSync(dbPath)) {
-      throw new Error(`Canopy database not found at ${dbPath}`);
-    }
-
-    const stdout = await runRegistryPython(UNREGISTER_SCRIPT, dbPath, [projectHash], home.wsl);
-    const deleted = Number(stdout.trim());
-    if (!deleted) {
-      throw new Error(`No project registry row for hash ${projectHash}`);
+    try {
+      await this.callToolJson("project", { action: "unregister", project_hash: projectHash });
+    } catch (err) {
+      if (!isUnknownAction(err, "unregister")) throw err;
+      await unregisterFromDatabase(projectHash);
     }
 
     try {
@@ -1036,6 +1037,31 @@ export class CanopyClient {
     }
 
     return { sessionId, body: message };
+  }
+}
+
+/** True when the daemon is too old to know this `project` action. */
+function isUnknownAction(err: unknown, action: string): boolean {
+  return err instanceof Error && err.message.startsWith(`Unknown action '${action}'`);
+}
+
+function mapProjectList(raw: unknown): CanopyProjectRecord[] {
+  const projects = (raw as { projects?: unknown } | null)?.projects;
+  if (!Array.isArray(projects)) {
+    throw new Error("Invalid project registry listing");
+  }
+  return projects.map((row) => mapProjectRegistryRow(row as ProjectRegistryRow));
+}
+
+async function unregisterFromDatabase(projectHash: string): Promise<void> {
+  const home = await resolveCanopyHome();
+  const dbPath = path.join(home.dir, "background_agents.db");
+  if (!home.wsl && !fs.existsSync(dbPath)) {
+    throw new Error(`Canopy database not found at ${dbPath}`);
+  }
+  const stdout = await runRegistryPython(UNREGISTER_SCRIPT, dbPath, [projectHash], home.wsl);
+  if (!Number(stdout.trim())) {
+    throw new Error(`No project registry row for hash ${projectHash}`);
   }
 }
 
