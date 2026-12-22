@@ -52,9 +52,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
   const config = vscode.workspace.getConfiguration();
   const port = config.get<number>(SETTINGS.daemonPort, 7755);
+  const daemonUrl = (config.get<string>(SETTINGS.daemonUrl, "") ?? "").trim();
   const pollMs = config.get<number>(SETTINGS.refreshIntervalMs, 5000);
 
-  const canopyClient = new CanopyClient(logger, port);
+  const canopyClient = new CanopyClient(logger, { daemonUrl, daemonPort: port });
   const projects = new ProjectService(logger, canopyClient, pollMs);
   const overview = new ProjectOverviewService(canopyClient, projects, logger, context.workspaceState);
   projects.setAfterAdd(async (hash) => {

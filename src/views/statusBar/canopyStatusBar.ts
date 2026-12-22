@@ -37,7 +37,7 @@ export function createCanopyStatusBar(
     const connection = projects.getConnection();
     const state = connection === "disconnected" ? "offline" : connection;
     const error = projects.getRefreshError() ?? projects.getConnectionError();
-    const { version, port } = projects.getDaemonStatus() ?? {};
+    const { version, port, host, local } = projects.getDaemonStatus() ?? {};
     const active = panels.getActiveProject();
     const path = active && projects.getProject(active.hash)?.path;
     const timestamp = lastSuccess === undefined ? "never" : new Date(lastSuccess).toLocaleString();
@@ -46,7 +46,8 @@ export function createCanopyStatusBar(
     details = state;
     if (state === "connected") {
       if (version) details += ` · ${version}`;
-      if (port !== undefined) details += ` · :${port}`;
+      if (local === false && host) details += ` · ${host}`;
+      else if (port !== undefined) details += ` · :${port}`;
     }
     updateText();
 
@@ -56,7 +57,7 @@ export function createCanopyStatusBar(
       `Connection: ${state}`,
       error && `Last error: ${error}`,
       `Daemon version: ${version ?? "unknown"}`,
-      `Port: ${port ?? "unknown"}`,
+      local === false && host ? `Host: ${host}` : `Port: ${port ?? "unknown"}`,
       path && `Project: ${path}`,
     ].filter(Boolean).join("\n");
     item.accessibilityInformation = {

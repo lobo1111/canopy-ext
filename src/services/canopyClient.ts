@@ -9,6 +9,11 @@ import {
   wslArgs,
   type CanopyHome,
 } from "./canopyHome";
+import {
+  resolveDaemonEndpoint,
+  type DaemonEndpointResult,
+  type DaemonEndpointSettings,
+} from "./daemonEndpoint";
 import type { GraphPendingApproval } from "@shared/protocol";
 
 export interface CanopyProjectRecord {
@@ -214,8 +219,12 @@ export interface DaemonStatus {
   raw?: string;
   version?: string;
   port?: number;
+  host?: string;
+  local?: boolean;
   error?: string;
 }
+
+export type CanopyClientTarget = number | DaemonEndpointSettings;
 
 interface JsonRpcSuccess {
   jsonrpc: "2.0";
@@ -232,17 +241,34 @@ interface JsonRpcError {
 export class CanopyClient {
   private sessionId: string | undefined;
   private nextId = 1;
+  private readonly port: number;
+  private readonly resolved: DaemonEndpointResult;
 
   constructor(
     private readonly logger: Logger,
-    private readonly port: number,
-  ) {}
+    target: CanopyClientTarget,
+  ) {
+    const settings: DaemonEndpointSettings =
+      typeof target === "number"
+        ? { daemonUrl: "", daemonPort: target }
+        : { daemonUrl: target.daemonUrl ?? "", daemonPort: target.daemonPort };
+    this.resolved = resolveDaemonEndpoint(settings);
+    this.port = this.resolved.ok
+      ? (this.resolved.port ?? settings.daemonPort ?? 7755)
+      : (settings.daemonPort ?? 7755);
+  }
 
   get endpoint(): string {
-    return `http://127.0.0.1:${this.port}/mcp`;
+    if (!this.resolved.ok) {
+      throw new Error(this.resolved.error);
+    }
+    return this.resolved.mcpUrl;
   }
 
   async status(): Promise<DaemonStatus> {
+    if (!this.resolved.ok) {
+      return { connected: false, error: this.resolved.error };
+    }
     try {
       const text = await this.callToolText("agent", { action: "status" });
       const version = text.match(/canopy v([\d.]+)/)?.[1];
@@ -252,10 +278,14 @@ export class CanopyClient {
         raw: text,
         version,
         port: portMatch ? Number(portMatch[1]) : this.port,
+        host: this.resolved.host,
+        local: this.resolved.local,
       };
     } catch (err) {
       return {
         connected: false,
+        host: this.resolved.host,
+        local: this.resolved.local,
         error: err instanceof Error ? err.message : String(err),
       };
     }
@@ -959,6 +989,9 @@ export class CanopyClient {
       allowEmpty?: boolean;
     } = {},
   ): Promise<{ sessionId?: string; body: unknown }> {
+    if (!this.resolved.ok) {
+      throw new Error(this.resolved.error);
+    }
     const token = await this.readToken();
     const response = await fetch(this.endpoint, {
       method: "POST",

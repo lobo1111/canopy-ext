@@ -28,6 +28,7 @@ export const COMMANDS = {
 export const SETTINGS = {
   logLevel: "canopy.logLevel",
   daemonPort: "canopy.daemonPort",
+  daemonUrl: "canopy.daemonUrl",
   refreshIntervalMs: "canopy.refreshIntervalMs",
   autoInvestigateBlockers: "canopy.autoInvestigateBlockers",
   aiEnabled: "canopy.ai.enabled",

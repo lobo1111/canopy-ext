@@ -402,7 +402,11 @@ export class ProjectOverviewService {
       ? [
           "connected",
           daemon?.version ? `canopy ${daemon.version}` : undefined,
-          daemon?.port ? `:${daemon.port}` : undefined,
+          daemon?.local === false && daemon.host
+            ? daemon.host
+            : daemon?.port
+              ? `:${daemon.port}`
+              : undefined,
         ]
           .filter(Boolean)
           .join(" · ")

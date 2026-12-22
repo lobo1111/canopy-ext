@@ -23,7 +23,7 @@ Use VS Code (`^1.85.0`) or a compatible editor. Search Extensions for `lobo1111.
 
 If the listing is unavailable, choose **Extensions → … → Install from VSIX…** and select a supplied `.vsix` file.
 
-**Canopy requires a separate daemon.** It is a required runtime dependency — not optional, and not bundled in the VSIX. Install and start it on the extension host, where the extension can reach it over loopback on port `7755` by default (inside WSL for Remote–WSL). See the [repository](https://github.com/UniverLab/harness-canopy), [product page](https://univerlab.org/canopy/), and [documentation](https://univerlab.org/canopy/docs/) for install steps, then run `canopy daemon start`. If Projects appears offline, check the daemon and port on that host, then refresh Projects.
+**Canopy requires a separate daemon.** It is a required runtime dependency — not optional, and not bundled in the VSIX. Install and start it on the extension host, where the extension can reach it over loopback on port `7755` by default (inside WSL for Remote–WSL). See the [repository](https://github.com/UniverLab/harness-canopy), [product page](https://univerlab.org/canopy/), and [documentation](https://univerlab.org/canopy/docs/) for install steps, then run `canopy daemon start`. If Projects appears offline, check the daemon and port on that host, then refresh Projects. To reach a daemon on another host, set `canopy.daemonUrl` (for example `http://vm.example:7755`). The token and project registry still come from Canopy's data directory on the extension host; point `canopy.home` at a copied or mounted `.canopy` folder when that directory is not the local default.
 
 ## Windows with WSL
 
