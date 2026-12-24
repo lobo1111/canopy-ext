@@ -30,8 +30,8 @@ it("scrolls linked cards horizontally with vertical drop markers", () => {
   expect(cardBasis).toBeLessThanOrEqual(160);
   expect(cardBasis).toBe(152);
   expect(css).toMatch(/\.queue-link\s*\{[^}]*width: 21px;[^}]*border-top: 1px solid var\(--canopy-border\)/);
-  expect(css).toContain("inset 2px 0 var(--vscode-focusBorder)");
-  expect(css).toContain("inset -2px 0 var(--vscode-focusBorder)");
+  expect(css).toContain("inset 2px 0 var(--canopy-focus)");
+  expect(css).toContain("inset -2px 0 var(--canopy-focus)");
   expect(css).toMatch(/forced-colors: active[^@]*border-left: 2px solid Highlight[^@]*border-right: 2px solid Highlight/);
   expect(css).toMatch(
     /\.ops-target \.queue-strip li\.problem\s*\{[^}]*(--vscode-charts-red|--vscode-errorForeground)/,

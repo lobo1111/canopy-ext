@@ -55,7 +55,7 @@ it("keeps graph tabs themed in one scrolling row", () => {
     background: "var(--vscode-tab-activeBackground, var(--canopy-bg))",
     color: "var(--vscode-tab-activeForeground, var(--canopy-fg))",
   });
-  expect(declarations(".graph-tabs > button:focus-visible").outline).toContain("--vscode-focusBorder");
+  expect(declarations(".graph-tabs > button:focus-visible").outline).toContain("--canopy-focus");
 });
 
 it("themes attempt controls, scroll regions and keyboard focus", () => {
@@ -65,7 +65,7 @@ it("themes attempt controls, scroll regions and keyboard focus", () => {
   expect(declarations(".step-output")).toMatchObject({
     background: "var(--vscode-textCodeBlock-background)", "max-height": "45vh", overflow: "auto",
   });
-  expect(declarations(".step-output:focus-visible").outline).toBe("1px solid var(--vscode-focusBorder)");
+  expect(declarations(".step-output:focus-visible").outline).toBe("1px solid var(--canopy-focus)");
   expect(declarations(".conversation-actions")["flex-wrap"]).toBe("wrap");
 });
 

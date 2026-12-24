@@ -244,7 +244,7 @@ it("uses chart tokens for new kinds and foreground for route labels", () => {
   expect(css).toMatch(/\.dag-node-rect\.kind-gate[\s\S]*--vscode-charts-red/);
   expect(css).toMatch(/\.dag-node-rect\.kind-deliver[\s\S]*--vscode-charts-foreground/);
   expect(css).toMatch(/\.dag-edge-label\s*\{[^}]*fill:\s*var\(--canopy-fg\)/);
-  expect(css).toMatch(/\.dag-edge\.taken\s*\{[^}]*--vscode-focusBorder/);
+  expect(css).toMatch(/\.dag-edge\.taken\s*\{[^}]*--canopy-focus/);
   expect(css).toMatch(/\.dag-edge\.taken\s*\{[^}]*stroke-width:\s*2\.5/);
   expect(css).toMatch(/@media \(forced-colors: active\)[\s\S]*\.dag-edge\.taken\s*\{[^}]*stroke:\s*Highlight/);
   expect(css).not.toContain(".run-progress .dag-viewport { max-height: 40vh; }");

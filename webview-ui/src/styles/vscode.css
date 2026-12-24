@@ -1,7 +1,26 @@
+/*
+ * Canopy brand (source: canopy-web packages/look/tokens.css).
+ *
+ * The brand is the accent layer only: fills (primary buttons, badges,
+ * progress, selection), text and links, focus rings, graph highlights.
+ * Backgrounds, body text and borders keep following the editor theme.
+ *
+ * Teal #3fb8b0 is a fill, and the ink in dark themes. Light themes use
+ * #1a736e for teal text, links and focus rings, and #1e7a40 for green
+ * text: the lighter values miss WCAG AA on the light sidebar (#f3f3f3),
+ * where #1f7f79 gives 4.33:1 and #1a736e gives 5.09:1. Fill text is
+ * #011d1c on #3fb8b0 (7.28:1).
+ *
+ * The brand tokens sit on body, not :root, so the theme overrides below
+ * recompute the derived tokens. High-contrast themes drop the brand and
+ * use the VS Code contrast tokens.
+ */
 :root {
   color-scheme: light dark;
   --canopy-gap: 8px;
-  --canopy-radius: 4px;
+  --canopy-radius-ctl: 6px;
+  --canopy-radius-card: 16px;
+  --canopy-radius: var(--canopy-radius-ctl);
   --canopy-font: var(--vscode-font-family);
   --canopy-font-size: var(--vscode-font-size);
   --canopy-fg: var(--vscode-foreground);
@@ -10,15 +29,60 @@
   --canopy-input-bg: var(--vscode-input-background);
   --canopy-input-fg: var(--vscode-input-foreground);
   --canopy-input-border: var(--vscode-input-border, transparent);
-  --canopy-button-bg: var(--vscode-button-background);
-  --canopy-button-fg: var(--vscode-button-foreground);
-  --canopy-button-hover: var(--vscode-button-hoverBackground);
   --canopy-secondary-bg: var(--vscode-button-secondaryBackground);
   --canopy-secondary-fg: var(--vscode-button-secondaryForeground);
-  --canopy-badge-bg: var(--vscode-badge-background);
-  --canopy-badge-fg: var(--vscode-badge-foreground);
   --canopy-list-hover: var(--vscode-list-hoverBackground);
   --canopy-description: var(--vscode-descriptionForeground);
+}
+
+body {
+  --canopy-teal: #3fb8b0;
+  --canopy-teal-hover: #52d0c8;
+  --canopy-abyss: #011d1c;
+  --canopy-phosphor: #fde9ff;
+  --canopy-aurora: linear-gradient(90deg, #cbfffc 0%, #edfffe 26.25%, #fffdfa 47.57%, #fad1ff 88.96%);
+  --canopy-run: #3fd07a;
+
+  --canopy-accent: var(--canopy-teal);
+  --canopy-accent-hover: var(--canopy-teal-hover);
+  --canopy-on-accent: var(--canopy-abyss);
+  --canopy-accent-ink: var(--canopy-teal);
+  --canopy-focus: var(--canopy-accent-ink);
+  --canopy-link: var(--canopy-accent-ink);
+  --canopy-cta: var(--canopy-aurora);
+  --canopy-success: var(--canopy-run);
+  --canopy-success-ink: var(--canopy-run);
+  --canopy-stat: var(--canopy-phosphor);
+  --canopy-badge-bg: var(--canopy-accent);
+  --canopy-badge-fg: var(--canopy-on-accent);
+}
+
+body.vscode-light {
+  --canopy-accent-ink: #1a736e;
+  --canopy-success-ink: #1e7a40;
+  --canopy-stat: var(--canopy-fg);
+}
+
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+  --canopy-accent: var(--vscode-button-background);
+  --canopy-accent-hover: var(--vscode-button-hoverBackground);
+  --canopy-on-accent: var(--vscode-button-foreground);
+  --canopy-accent-ink: var(--vscode-textLink-foreground);
+  --canopy-focus: var(--canopy-focus);
+  --canopy-link: var(--vscode-textLink-foreground);
+  --canopy-cta: var(--vscode-button-background);
+  --canopy-success: var(--vscode-charts-green);
+  --canopy-success-ink: var(--vscode-charts-green);
+  --canopy-stat: var(--vscode-foreground);
+  --canopy-badge-bg: var(--vscode-badge-background);
+  --canopy-badge-fg: var(--vscode-badge-foreground);
+}
+
+body.vscode-high-contrast .btn:hover,
+body.vscode-high-contrast-light .btn:hover {
+  background: var(--canopy-accent-hover);
+  filter: none;
 }
 
 *,
@@ -132,7 +196,7 @@ textarea {
 
 .kpi {
   border: 1px solid var(--canopy-border);
-  border-radius: var(--canopy-radius);
+  border-radius: var(--canopy-radius-card);
   padding: 10px 12px;
 }
 
@@ -140,6 +204,7 @@ textarea {
   font-size: 1.4rem;
   font-weight: 600;
   line-height: 1.2;
+  color: var(--canopy-stat);
 }
 
 .kpi-label {
@@ -149,7 +214,7 @@ textarea {
 }
 
 .kpi.tone-info .kpi-value {
-  color: var(--vscode-charts-blue, var(--canopy-fg));
+  color: var(--canopy-accent-ink);
 }
 
 .kpi.tone-warning .kpi-value {
@@ -157,7 +222,7 @@ textarea {
 }
 
 .kpi.tone-success .kpi-value {
-  color: var(--vscode-charts-green, var(--canopy-fg));
+  color: var(--canopy-success-ink);
 }
 
 .pipeline {
@@ -173,7 +238,7 @@ textarea {
 }
 
 .pipeline-seg.tone-info {
-  background: var(--vscode-charts-blue, #3794ff);
+  background: var(--canopy-accent);
 }
 
 .pipeline-seg.tone-warning {
@@ -181,7 +246,7 @@ textarea {
 }
 
 .pipeline-seg.tone-success {
-  background: var(--vscode-charts-green, #89d185);
+  background: var(--canopy-success);
 }
 
 .pipeline-seg.tone-danger {
@@ -255,8 +320,8 @@ textarea {
 .pill.status-active,
 .pill.status-running,
 .pill.status-info {
-  border-color: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 50%, var(--canopy-border));
-  color: var(--vscode-charts-blue, #3794ff);
+  border-color: color-mix(in srgb, var(--canopy-accent) 50%, var(--canopy-border));
+  color: var(--canopy-accent-ink);
 }
 
 .pill.status-queued,
@@ -267,8 +332,8 @@ textarea {
 }
 
 .pill.status-success {
-  border-color: color-mix(in srgb, var(--vscode-charts-green, #89d185) 50%, var(--canopy-border));
-  color: var(--vscode-charts-green, #89d185);
+  border-color: color-mix(in srgb, var(--canopy-success) 50%, var(--canopy-border));
+  color: var(--canopy-success-ink);
 }
 
 .pill.status-failed,
@@ -293,7 +358,7 @@ textarea {
 }
 
 .callout.tone-info {
-  border-color: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 40%, var(--canopy-border));
+  border-color: color-mix(in srgb, var(--canopy-accent) 40%, var(--canopy-border));
 }
 
 .callout.tone-warning {
@@ -333,7 +398,7 @@ textarea {
 
 .scope-bar-fill {
   height: 100%;
-  background: var(--vscode-charts-blue, #3794ff);
+  background: var(--canopy-accent);
 }
 
 .scope-bar-count {
@@ -351,7 +416,7 @@ textarea {
 .queue-card,
 .signal-card {
   border: 1px solid var(--canopy-border);
-  border-radius: var(--canopy-radius);
+  border-radius: var(--canopy-radius-card);
   padding: 10px;
 }
 
@@ -446,7 +511,7 @@ select optgroup {
 }
 
 .chat-controls select:focus {
-  outline: 1px solid var(--vscode-focusBorder, var(--canopy-button-bg));
+  outline: 1px solid var(--canopy-focus);
   outline-offset: -1px;
 }
 
@@ -503,7 +568,7 @@ select optgroup {
 }
 
 .chat-tab.active {
-  background: color-mix(in srgb, var(--canopy-button-bg) 25%, transparent);
+  background: color-mix(in srgb, var(--canopy-accent) 25%, transparent);
 }
 
 .chat-tab-title {
@@ -530,7 +595,7 @@ select optgroup {
 }
 
 .chat-tab-close:focus-visible {
-  outline: 1px solid var(--vscode-focusBorder);
+  outline: 1px solid var(--canopy-focus);
   outline-offset: 1px;
   opacity: 1;
 }
@@ -675,7 +740,7 @@ select optgroup {
 .chat-message.user {
   align-self: flex-end;
   max-width: 90%;
-  background: color-mix(in srgb, var(--canopy-button-bg) 25%, transparent);
+  background: color-mix(in srgb, var(--canopy-accent) 25%, transparent);
 }
 
 .chat-message.think {
@@ -704,7 +769,7 @@ select optgroup {
 }
 
 .chat-message.working {
-  border: 1px solid color-mix(in srgb, var(--canopy-button-bg) 35%, var(--canopy-border));
+  border: 1px solid color-mix(in srgb, var(--canopy-accent) 35%, var(--canopy-border));
 }
 
 .working-indicator {
@@ -720,7 +785,7 @@ select optgroup {
   width: 10px;
   height: 10px;
   border: 2px solid color-mix(in srgb, var(--canopy-description) 35%, transparent);
-  border-top-color: var(--vscode-progressBar-background, var(--canopy-button-bg));
+  border-top-color: var(--canopy-accent);
   border-radius: 50%;
   animation: canopy-spin 0.8s linear infinite;
 }
@@ -803,7 +868,7 @@ select optgroup {
 }
 
 .markdown a {
-  color: var(--vscode-textLink-foreground, var(--canopy-button-bg));
+  color: var(--canopy-link);
 }
 
 .markdown blockquote {
@@ -912,7 +977,7 @@ select optgroup {
 }
 
 .chat-composer textarea:focus {
-  outline: 1px solid var(--vscode-focusBorder);
+  outline: 1px solid var(--canopy-focus);
   outline-offset: -1px;
 }
 
@@ -1018,12 +1083,15 @@ select optgroup {
   border-radius: var(--canopy-radius);
   padding: 6px 12px;
   cursor: pointer;
-  background: var(--canopy-button-bg);
-  color: var(--canopy-button-fg);
+  background: var(--canopy-cta);
+  color: var(--canopy-on-accent);
 }
 
+/* The Aurora CTA: a light gradient, so the ink stays abyss in every theme.
+   Hover brightens the gradient rather than swapping to a solid fill. */
 .btn:hover {
-  background: var(--canopy-button-hover);
+  background: var(--canopy-cta);
+  filter: brightness(1.06);
 }
 
 .btn.secondary {
@@ -1091,8 +1159,8 @@ select optgroup {
 }
 
 .workspace-tab.active {
-  background: var(--canopy-button-bg);
-  color: var(--canopy-button-fg);
+  background: var(--canopy-accent);
+  color: var(--canopy-on-accent);
 }
 
 .tab-count {
@@ -1177,7 +1245,7 @@ select optgroup {
   align-items: center;
   padding: 8px 10px;
   border: 1px solid var(--canopy-border);
-  border-radius: var(--canopy-radius);
+  border-radius: var(--canopy-radius-card);
 }
 
 .queue-summary-item {
@@ -1224,7 +1292,7 @@ select optgroup {
 .specs-detail {
   min-height: 0;
   border: 1px solid var(--canopy-border);
-  border-radius: var(--canopy-radius);
+  border-radius: var(--canopy-radius-card);
   padding: 10px;
   overflow: auto;
 }
@@ -1247,7 +1315,7 @@ select optgroup {
 }
 
 .spec-list-item.selected {
-  border-color: var(--vscode-focusBorder, var(--canopy-button-bg));
+  border-color: var(--canopy-focus);
   background: var(--canopy-list-hover);
 }
 
@@ -1328,7 +1396,7 @@ select optgroup {
 
 .linked-execution-row:hover,
 .linked-execution-row:focus-visible {
-  border-color: var(--vscode-focusBorder, var(--canopy-border));
+  border-color: var(--canopy-focus);
   outline: none;
 }
 
@@ -1342,7 +1410,7 @@ select optgroup {
 
 .collapsible {
   border: 1px solid var(--canopy-border);
-  border-radius: var(--canopy-radius);
+  border-radius: var(--canopy-radius-card);
   padding: 8px 10px;
 }
 
@@ -1369,7 +1437,7 @@ select optgroup {
 .signal-card,
 .event-row {
   border: 1px solid var(--canopy-border);
-  border-radius: var(--canopy-radius);
+  border-radius: var(--canopy-radius-card);
   padding: 10px;
 }
 
@@ -1460,7 +1528,7 @@ select optgroup {
 
 .bar-fill {
   height: 100%;
-  background: var(--vscode-charts-blue, #3794ff);
+  background: var(--canopy-accent);
 }
 
 .bar-value {
@@ -1485,7 +1553,7 @@ select optgroup {
 }
 
 .event-row.tone-success {
-  border-color: color-mix(in srgb, var(--vscode-charts-green, #89d185) 45%, var(--canopy-border));
+  border-color: color-mix(in srgb, var(--canopy-success) 45%, var(--canopy-border));
 }
 
 .payload-preview {
@@ -1502,7 +1570,7 @@ select optgroup {
 .dag-viewport {
   overflow: auto;
   border: 1px solid var(--canopy-border);
-  border-radius: var(--canopy-radius);
+  border-radius: var(--canopy-radius-card);
   background: color-mix(in srgb, var(--canopy-list-hover) 25%, var(--canopy-bg));
   max-height: 520px;
 }
@@ -1535,12 +1603,12 @@ select optgroup {
 }
 
 .dag-edge.taken {
-  stroke: var(--vscode-focusBorder, var(--vscode-charts-blue, #3794ff));
+  stroke: var(--canopy-focus);
   stroke-width: 2.5;
 }
 
 .dag-edge.internal.taken {
-  stroke: var(--vscode-focusBorder, var(--vscode-charts-blue, #3794ff));
+  stroke: var(--canopy-focus);
   stroke-width: 2.5;
   opacity: 1;
 }
@@ -1573,16 +1641,16 @@ select optgroup {
 }
 
 .dag-node-rect.selected {
-  stroke: var(--vscode-focusBorder, var(--canopy-button-bg));
+  stroke: var(--canopy-focus);
   stroke-width: 2.5;
 }
 
 .dag-node-rect.kind-agent {
-  stroke: var(--vscode-charts-blue, #3794ff);
+  stroke: var(--canopy-accent-ink);
 }
 
 .dag-node-rect.kind-check {
-  stroke: var(--vscode-charts-green, #89d185);
+  stroke: var(--canopy-success-ink);
 }
 
 .dag-node-rect.kind-quorum {
@@ -1681,7 +1749,7 @@ select optgroup {
 }
 
 .chat-tab.active { border-bottom: 2px solid currentColor; }
-.chat-tab:focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.chat-tab:focus-visible { outline: 2px solid var(--canopy-focus); outline-offset: -2px; }
 .chat-tab:hover { background: var(--vscode-list-hoverBackground); }
 .chat-error { padding: 8px; border: 1px solid var(--vscode-inputValidation-errorBorder); }
 .chat-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; }
@@ -1735,7 +1803,7 @@ select optgroup {
 .attempt-tabs button:hover { background: var(--canopy-list-hover); }
 .attempt-tabs button[aria-selected="true"] { border-bottom-color: currentColor; }
 .attempt-tabs button:focus-visible, .attempt-panel:focus-visible {
-  outline: 2px solid var(--vscode-focusBorder);
+  outline: 2px solid var(--canopy-focus);
   outline-offset: -2px;
 }
 .attempt-panel { max-height: 45vh; overflow: auto; }
@@ -1748,7 +1816,7 @@ select optgroup {
 .attempt-payload pre { font-family: var(--vscode-editor-font-family, monospace); }
 .attempt-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .conversation-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.step-output:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.step-output:focus-visible { outline: 1px solid var(--canopy-focus); }
 .conversation-list { padding-inline-start: 1.8rem; }
 .conversation-list pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .conversation-list li { margin-block: .6rem; }
@@ -1759,7 +1827,7 @@ select optgroup {
 
 .knowledge-tab :focus-visible,
 .workspace-tab:focus-visible {
-  outline: 1px solid var(--vscode-focusBorder);
+  outline: 1px solid var(--canopy-focus);
   outline-offset: 2px;
 }
 
@@ -1795,7 +1863,7 @@ select optgroup {
 .queue-notices { max-height: 12vh; overflow-y: auto; }
 .queue-notices:empty { display: none; }
 .queue-notices :focus-visible {
-  outline: 2px solid var(--vscode-focusBorder);
+  outline: 2px solid var(--canopy-focus);
   outline-offset: -2px;
 }
 .queue-strip { overflow-x: auto; flex: none; }
@@ -1884,10 +1952,10 @@ select optgroup {
   text-align: left;
 }
 .ops-target [aria-disabled=true] { cursor: default; opacity: .6; }
-.ops-target :focus-visible { outline: 2px solid var(--vscode-focusBorder); outline-offset: -2px; }
+.ops-target :focus-visible { outline: 2px solid var(--canopy-focus); outline-offset: -2px; }
 .ops-target [role=alert] { color: var(--vscode-errorForeground); }
-.ops-target .insert-before { box-shadow: inset 2px 0 var(--vscode-focusBorder); }
-.ops-target :is(.insert-after, .insert-end) { box-shadow: inset -2px 0 var(--vscode-focusBorder); }
+.ops-target .insert-before { box-shadow: inset 2px 0 var(--canopy-focus); }
+.ops-target :is(.insert-after, .insert-end) { box-shadow: inset -2px 0 var(--canopy-focus); }
 .ops-target .insert-before::before { content: "Before"; }
 .ops-target .insert-after::after { content: "After"; }
 .ops-target .insert-end::after { content: "At end"; }
@@ -1927,7 +1995,7 @@ select optgroup {
   margin-block: 4px;
   overflow-wrap: anywhere;
 }
-.run-node-history :focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.run-node-history :focus-visible { outline: 1px solid var(--canopy-focus); }
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1947,16 +2015,16 @@ select optgroup {
   }
 }
 .dag-node-rect:is(.status-pass, .status-passed, .status-completed, .status-done, .status-success) {
-  fill: color-mix(in srgb, var(--vscode-charts-green, #89d185) 22%, var(--canopy-bg));
+  fill: color-mix(in srgb, var(--canopy-success) 22%, var(--canopy-bg));
 }
 .dag-node-rect:is(.status-running, .status-in_progress, .status-started, .status-executing) {
-  fill: color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 25%, var(--canopy-bg));
+  fill: color-mix(in srgb, var(--canopy-accent) 25%, var(--canopy-bg));
 }
 .dag-node-rect.status-blocked {
   fill: color-mix(in srgb, var(--vscode-charts-yellow, #cca700) 25%, var(--canopy-bg));
 }
-.dag-current { fill: none; stroke: var(--vscode-focusBorder); stroke-width: 3; }
-.dag-node:focus-visible { outline: 2px solid var(--vscode-focusBorder); }
+.dag-current { fill: none; stroke: var(--canopy-focus); stroke-width: 3; }
+.dag-node:focus-visible { outline: 2px solid var(--canopy-focus); }
 @media (forced-colors: active) {
   .dag-current { stroke: Highlight; }
   .dag-edge { stroke: CanvasText; opacity: 1; }
@@ -2000,8 +2068,8 @@ select optgroup {
   overflow-wrap: anywhere;
 }
 .queue-option:hover, .queue-option[aria-pressed=true] { background: var(--canopy-list-hover); }
-.queue-option[aria-pressed=true] { border-color: var(--vscode-focusBorder); }
-.queues-tab :focus-visible { outline: 2px solid var(--vscode-focusBorder); }
+.queue-option[aria-pressed=true] { border-color: var(--canopy-focus); }
+.queues-tab :focus-visible { outline: 2px solid var(--canopy-focus); }
 .queues-tab [role=alert] { color: var(--vscode-errorForeground); }
 .queues-tab [aria-disabled=true] { opacity: 0.6; cursor: default; }
 
@@ -2077,19 +2145,19 @@ select optgroup {
 .spec-link {
   border: none;
   background: transparent;
-  color: var(--vscode-textLink-foreground);
+  color: var(--canopy-link);
   font: inherit;
   padding: 2px;
   cursor: pointer;
   text-decoration: underline;
 }
-.graph-tab :focus-visible { outline: 2px solid var(--vscode-focusBorder); }
+.graph-tab :focus-visible { outline: 2px solid var(--canopy-focus); }
 
 .graph-approval {
   margin: 8px 0;
   padding: 8px 10px;
   border: 1px solid var(--canopy-border);
-  border-radius: var(--canopy-radius);
+  border-radius: var(--canopy-radius-card);
   background: var(--canopy-bg);
   color: var(--canopy-fg);
 }
@@ -2102,7 +2170,7 @@ select optgroup {
   border: 1px solid var(--canopy-input-border); border-radius: var(--canopy-radius);
   background: var(--canopy-input-bg); color: var(--canopy-input-fg);
 }
-.graph-approval textarea:focus { outline: 1px solid var(--vscode-focusBorder); }
+.graph-approval textarea:focus { outline: 1px solid var(--canopy-focus); }
 .graph-approval-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 
 .backlog-tab th button {
@@ -2127,7 +2195,7 @@ select optgroup {
 }
 
 .backlog-tab th button:focus-visible {
-  outline: 2px solid var(--vscode-focusBorder);
+  outline: 2px solid var(--canopy-focus);
   outline-offset: -2px;
 }
 
@@ -2146,7 +2214,7 @@ select optgroup {
 }
 
 .backlog-tab :is(button, select):focus-visible {
-  outline: 2px solid var(--vscode-focusBorder);
+  outline: 2px solid var(--canopy-focus);
   outline-offset: -2px;
 }
 
@@ -2200,7 +2268,7 @@ select optgroup {
 }
 
 .knowledge-remove:focus-visible {
-  outline: 1px solid var(--vscode-focusBorder);
+  outline: 1px solid var(--canopy-focus);
 }
 
 .knowledge-remove[aria-disabled="true"]:enabled {
@@ -2227,10 +2295,10 @@ select optgroup {
 }
 
 .backlog-name > :is([role="status"], [role="alert"]) { grid-column: 1 / -1; }
-.backlog-name button:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.backlog-name button:focus-visible { outline: 1px solid var(--canopy-focus); }
 .ops-board .project-queues .queue-chrome [role="tab"].drop-target[aria-selected] {
   background: var(--vscode-list-dropBackground, var(--canopy-input-bg));
-  box-shadow: inset 0 0 0 1px var(--vscode-focusBorder);
+  box-shadow: inset 0 0 0 1px var(--canopy-focus);
 }
 
 .project-queues { min-width: 0; flex: none; }
@@ -2263,7 +2331,7 @@ select optgroup {
   color: var(--vscode-charts-orange, #e2a03f);
 }
 .project-queues [role=tab] .queue-tab-status.status-running {
-  color: var(--vscode-charts-blue, #3794ff);
+  color: var(--canopy-accent-ink);
 }
 .project-queues [role=tab] .queue-tab-status.status-awaiting_approval {
   color: var(--vscode-charts-orange, #e2a03f);
@@ -2277,9 +2345,9 @@ select optgroup {
   background: var(--vscode-tab-activeBackground, var(--canopy-bg));
   color: var(--vscode-tab-activeForeground, var(--canopy-fg));
   font-weight: 600;
-  border-bottom-color: var(--vscode-focusBorder, var(--vscode-tab-activeBorder, currentColor));
+  border-bottom-color: var(--canopy-focus);
 }
-.queue-chrome button:focus-visible, .graph-tabs > button:focus-visible { outline: 1px solid var(--vscode-focusBorder, currentColor); outline-offset: -3px; }
+.queue-chrome button:focus-visible, .graph-tabs > button:focus-visible { outline: 1px solid var(--canopy-focus); outline-offset: -3px; }
 .queue-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .queue-form input {
   min-width: 0; padding: 4px; color: var(--vscode-input-foreground); background: var(--canopy-input-bg);
@@ -2302,4 +2370,4 @@ select optgroup {
 }
 .queue-management li > span { flex: 1 1 12em; }
 .queue-management li > .muted, .queue-management form { flex-basis: 100%; }
-.queue-management :focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.queue-management :focus-visible { outline: 1px solid var(--canopy-focus); }

@@ -11,6 +11,7 @@
 - feat(settings): Configure the Canopy daemon URL with `canopy.daemonUrl`; empty keeps the local `127.0.0.1` plus `canopy.daemonPort` default
 - feat(windows): Find the Canopy daemon files in the WSL home when VS Code runs on Windows, with `canopy.home` and `canopy.wslDistro` settings to override detection
 - fix(windows): Keep probing the WSL Canopy home until `daemon.token` appears, and treat a `canopy.home` WSL UNC path as a WSL install so the registry opens inside that distro
+- Visual pass aligned with Canopy's brand colours
 
 ## v0.4.24
 
